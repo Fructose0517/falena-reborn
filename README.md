@@ -4402,6 +4402,14 @@ several host threads; they are serialised by one mutex, so each entry registers 
 (before, Granite logged "Thread does not exist in thread manager" and fell back to 0,
 `echo-test-866` against `-867`).
 
+**60 fps profile, GPU only (2026-11-23, `fps60-prof-870`, `-871`).** At the Lordlake street
+with `--fps60` (42-51 fps) the game thread's time is spread thin: guest code ~8%, timers
+and scheduler ~6%, IOP/SPU2 ~4%, VIF/DMA ~3%, paraLLEl-GS's front end ~3%, GS front end
+~3%, VU1 ~2% in the listed functions. The largest single items are Granite's per-frame
+work: allocations created and freed inside the NVIDIA driver (~5%) and the wait in
+`Vulkan::Device::PerFrame::wait` at each `next_frame_context` (~2%). No single hotspot
+explains the missing 25%; reaching 60 needs many small gains across the emulation.
+
 Shadow comparisons in other scenes (paraLLEl-GS against the CPU rasteriser, same VBlanks,
 no supersampling; median mean difference / pixels differing by more than 8):
 - Sol-Falena palace dialogue: 3.6 / 5.7% (`pgs-scan-solfalena-spu2-830`).
@@ -4420,3 +4428,23 @@ matches the CPU picture in place and texture; characters, trees, the lamp, the p
 banner and the sandy full-screen haze are missing, so most pixels still differ
 (median 46/255). Next: find why those draws (alpha-tested sprites, blended 2D and the
 full-screen effect) do not appear.
+
+
+## HD textures: hash check (2026-11-23)
+
+The user's PCSX2 texture pack (`resources/SLUS-21291_SuikoV_3.0.7z`, kept local) names its
+7,646 files after PCSX2's replacement key (`GSTextureReplacements.cpp`,
+`GSTextureCache.cpp`): `<TEX0Hash>-<CLUTHash>-<bits>.dds`, where TEX0Hash is XXH3-64 of the
+texture's raw 256-byte GS blocks in row-major block order, CLUTHash is XXH3-64 of the
+palette's 256 (or 16) 32-bit entries in index order (CSM1 unswizzled), and bits holds PSM,
+TW and TH (bit 14 is a legacy field PCSX2 ignores when loading).
+
+Check: the dialogue box texture is PSMT8 64x128 at page 0x3D40 with its palette at 0x3D7C;
+the game uploads it as PSMCT32 32x64 (same blocks) plus a 16x16 PSMCT32 palette at (48,48)
+of the same area. Replaying those uploads from the Georg dialogue recording
+(`dlg-drift-362/gs-packets.bin`) into a virtual VRAM and hashing gives
+`a191c69462b2756d-3d9ff0bf6906d4cc`, and `replacements\UI\a191c69462b2756d-3d9ff0bf6906d4cc-00005d93.dds`
+is in the pack. (A direct VRAM dump did not work: textures are streamed into reused slots,
+so the box is in VRAM only around its draws.) Python's `xxhash` 4.1.0 is installed in
+`.venv` for this (the user agreed). Next: hash textures where paraLLEl-GS caches them and
+sample the replacements (ROADMAP "HD textures by default").
