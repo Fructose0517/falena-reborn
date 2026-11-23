@@ -127,6 +127,7 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | Keyboard/mouse remapping and modern gamepad support (XInput/SDL) | Input currently goes through raylib/GLFW keys | todo |
 | Configurable settings file and in-game overlay menu | Resolution, aspect, speed, keys | todo |
 | Save states | F5/F9 in the window, `save:`/`--load` in probes (README "Save states") | done (debug tool; no in-game menu) |
+| "Echo" pillarboxing (user idea, 2026-11-23, low priority) | Fill black side bands of 4:3 content in widescreen (movies...) with a blurred, darkened, stretched copy of the picture. Drafted and rolled back on request: detect fully black columns of each paraLLEl-GS frame, shrink the content to 256x144 then 32x18 render textures (bilinear blur), draw it over the window box tinted ~43%, then the content on top | todo (low priority) |
 | Skip / fast-forward cutscenes and text | Possibly via the speed-up toggle | todo |
 | Multiple voice tracks (Japanese and English first) | The US disc has English voices; Japanese voices would come from a user-supplied Japanese disc (file mapping of CRI ADX/AFS voice data, lip-sync timing) | todo |
 | Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |

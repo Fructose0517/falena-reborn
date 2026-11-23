@@ -567,6 +567,40 @@ def fix_widescreen(text: str) -> tuple[str, int]:
     return out, n1 + n2
 
 
+_SJ_NULL_METHOD_SITE = re.compile(
+    r"([ \t]*)ctx->pc = jumpTarget;\n[ \t]*if \(!runtime->dispatchGuestBranch\(rdram, ctx, jumpTarget, 0x2C17FCu, 0x2C1804u, "
+    r"PS2Runtime::GuestBranchKind::IndirectCall, \"JALR\"\)\) \{\n[ \t]*return;\n[ \t]*\}\n")
+
+
+def fix_sj_null_method(text: str) -> tuple[str, int]:
+    """Skip a call through a cleared CRI method (README "Boat-transition freeze").
+
+    0x2C1788 walks a list of CRI stream entries and calls method +0x20 of each entry's
+    ring-buffer object (0x2C17FC). Once in 18 real-time runs at the Options -> boat
+    transition (audio-route1-763) the object had already been destroyed (its method
+    table cleared) and the call went to address 0, a missing target that froze the game.
+    CRI's lock here is only a counter (no lock function registered at 0x9BD720), so only
+    thread order protects the list; on a PS2 this cannot happen. A null target now skips
+    the call (the destroyed buffer has nothing left to do) and logs once.
+    """
+    def repl(m: re.Match) -> str:
+        ind = m.group(1)
+        return (f"{ind}if (jumpTarget == 0u) {{\n"
+                f"{ind}    static bool logged = false;\n"
+                f"{ind}    if (!logged) {{ logged = true; std::fprintf(stderr, \"[SJFIX] null CRI method at 0x2C17FC skipped (a0=%08X)\\n\", GPR_U32(ctx, 4)); }}\n"
+                f"{ind}}} else {{\n"
+                f"{ind}ctx->pc = jumpTarget;\n"
+                f"{ind}if (!runtime->dispatchGuestBranch(rdram, ctx, jumpTarget, 0x2C17FCu, 0x2C1804u, "
+                f"PS2Runtime::GuestBranchKind::IndirectCall, \"JALR\")) {{\n"
+                f"{ind}    return;\n"
+                f"{ind}}}\n"
+                f"{ind}}}\n")
+    out, n = _SJ_NULL_METHOD_SITE.subn(repl, text)
+    if n and "#include <cstdio>" not in out:
+        out = "#include <cstdio>\n" + out
+    return out, n
+
+
 GENERATED_FIXES = (
     ("basic blocks counted for EE timing", "    // 0x", fix_count_instructions),
     ("SQRT.S operands (R5900 uses ft)", "FPU_SQRT_S(", fix_r5900_sqrt),
@@ -576,6 +610,7 @@ GENERATED_FIXES = (
     ("opt-in 60 fps walk speed", "// 0x247664: 0x3c023f80", fix_fps60_walk_speed),
     ("opt-in widescreen field of view and movie size", "// 0x1b8820: 0xe4820068", fix_widescreen),
     ("opt-in widescreen movie size", "// 0x256e08: 0x46800360", fix_widescreen),
+    ("null CRI method skipped at 0x2C17FC", "jumpTarget, 0x2C17FCu", fix_sj_null_method),
 )
 
 

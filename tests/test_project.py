@@ -311,3 +311,22 @@ class PreparationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SjNullMethodFixTest(unittest.TestCase):
+    def test_guards_the_call_at_0x2c17fc(self):
+        import project
+        text = (
+            "    {\n"
+            "        const uint32_t jumpTarget = GPR_U32(ctx, 2);\n"
+            "        ctx->pc = jumpTarget;\n"
+            "        if (!runtime->dispatchGuestBranch(rdram, ctx, jumpTarget, 0x2C17FCu, 0x2C1804u, "
+            "PS2Runtime::GuestBranchKind::IndirectCall, \"JALR\")) {\n"
+            "            return;\n"
+            "        }\n"
+            "    }\n")
+        out, n = project.fix_sj_null_method(text)
+        self.assertEqual(n, 1)
+        self.assertIn("if (jumpTarget == 0u)", out)
+        self.assertIn("dispatchGuestBranch", out)
+        self.assertEqual(project.fix_sj_null_method(out.replace("jumpTarget, 0x2C17FCu", "jumpTarget, 0x2C1000u"))[1], 0)

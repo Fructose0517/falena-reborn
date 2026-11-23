@@ -4291,6 +4291,18 @@ entry, as a destroyed CRI SJ-style object would. It occurs with
 `SUIKODEN_IOP_RPC_PRIORITY` on and off in the passing runs, so it is not attributed to
 that fix.
 
+**Boat-transition freeze: guarded (2026-11-23).** The loop at `0x2C1788` walks a list of CRI
+stream entries and calls method +0x20 of each entry's ring-buffer object; CRI's lock there
+is only a nesting counter (no lock function is registered at `0x9BD720`, read in
+`sj-lock-854`), so only thread order protects the list. Ten more real-time runs of the
+transition passed (`boat-repro-855` to `-864`); the cause (which thread destroys the
+object while the loop runs) could not be caught. `fix_sj_null_method` (`tools/project.py`,
+in `GENERATED_FIXES`, test in `tests/test_project.py`) now skips the call when the method
+pointer is 0 and logs `[SJFIX]` once. The first run after the change hit it at the same
+moment and on the same object (`a0=004DB268`, just before the boat movie's stream starts)
+and went on to the boat scene (`boat-sjfix-865`), where the same event had frozen the game
+before.
+
 ## GPU renderer: paraLLEl-GS (in progress)
 
 Plan in ROADMAP "GPU renderer plan". paraLLEl-GS (Arntzen Software, LGPL-3.0+, Granite MIT)
@@ -4384,6 +4396,11 @@ Checks:
   changed nothing (`fps60-gpu-841`): the game thread is now the limit (VU1, VIF, IOP and
   game code; a profile spreads it thin, with ~4% in Vulkan allocations made and freed,
   `fps60-prof-840`).
+
+Granite keys its command pools by a per-thread index, and paraLLEl-GS calls come from
+several host threads; they are serialised by one mutex, so each entry registers index 0
+(before, Granite logged "Thread does not exist in thread manager" and fell back to 0,
+`echo-test-866` against `-867`).
 
 Shadow comparisons in other scenes (paraLLEl-GS against the CPU rasteriser, same VBlanks,
 no supersampling; median mean difference / pixels differing by more than 8):

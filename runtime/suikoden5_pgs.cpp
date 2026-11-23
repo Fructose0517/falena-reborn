@@ -17,6 +17,7 @@
 #include "gs_dump_generator.hpp"
 #include "gs_dump_parser.hpp"
 #include "gs_renderer.hpp"
+#include "thread_id.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -74,6 +75,10 @@ namespace
 
     Pgs *pgs()
     {
+        // Granite keys its command pools by a per-thread index; our calls come from several
+        // host threads but are serialised by g_pgsMutex, so all of them use index 0 (without
+        // this Granite logs "Thread does not exist in thread manager" and falls back to 0).
+        Util::register_thread_index(0);
         if (g_pgsTried)
             return g_pgs.get();
         g_pgsTried = true;

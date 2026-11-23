@@ -197,6 +197,7 @@ before changing anything. Every claim there is backed by an archived run in
   destroyed. The RPC bridge ran server functions at once; now a request waits until no
   IOP thread of higher priority than its server thread (recorded at sifcmd 17; states
   keep/rebuild it) is ready. `SUIKODEN_IOP_RPC_PRIORITY=0` disables.
+- **Boat-transition freeze guarded (README "Boat-transition freeze: guarded"):** a call through a cleared CRI ring-buffer method at 0x2C17FC (object 0x4DB268, Options -> boat) is skipped by `fix_sj_null_method` (`[SJFIX]` in the log); the race behind it is not found.
 - **Free movement reached (Lordlake, attempts 397-401).**
   `private/config/route-lordlake.steps` with `--speed 4 --game 1700
   --fast-until 1250` reaches the Lordlake field (`Exit Lordlake` label);
