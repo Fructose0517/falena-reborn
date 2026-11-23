@@ -1,0 +1,7 @@
+/external/
+/build/
+/private/
+/.venv*/
+__pycache__/
+*.pyc
+/resources/

@@ -1,0 +1,133 @@
+# Suikoden5-PC roadmap
+
+Tracked plan for the port. README.md remains the source of truth for what is
+verified (with evidence in `private/attempts/`); this file lists what is planned
+and its status. Update both when an item changes state.
+
+Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
+
+## 1. Reach and verify gameplay (before any alpha)
+
+| Item | Status |
+| --- | --- |
+| Boot, intro movie, title, New Game, name entry, Options | done (README "Title screen and New Game", "Name entry ignores input") |
+| Opening boat scene and its dialogue | done (attempts 179-181, 205) |
+| Boat-scene movie end / dock transition | done (attempts 203-205: MPEG Nodata + `sceMpegIsEnd`) |
+| Name entry and harbour geometry (wrong MMI `PEXEW`) | done (attempts 228, 236) |
+| DMA chain tag limit truncating harbour frames | done (attempt 247) |
+| Harbour field scene textures (VIF V2/V3 unpack lanes, PATH3 mask granularity) | done (attempts 265-269) |
+| Harbour character shadows (soft-float libm stubs with wrong ABI) | done (attempt 284) |
+| Harbour water foam along the quay (SQRT.S operand: frustum planes unnormalised) | done (attempt 325) |
+| Grey 1px line on portraits/dialogue boxes, garbage bottom row (GS attribute sampling) | done (attempt 332) |
+| Flicker in intro/title/boat cutscene (presentation latch, window vsync) | done; user reports it gone (2026-11-18; vsync confirmed active, attempt 372) |
+| FPU translation audit (`tools/audit_fpu.py`) | done; SQRT.S fixed, others match |
+| Translation fixes from transformers-armada-recomp (MOVZ/MOVN 64-bit, sign branches bit 63, PHMADH lanes, VIF V4-5) | applied (README "Other PS2 recompilation ports"); in-game regression pending |
+| Harbour field scene frame rate | in progress; ~3.9 game frames/s (3.2x, attempts 358/365), VU1 still ~50% of the EE thread |
+| Get past the harbour scene | done; reaches the Sol-Falena panorama and a palace interior (attempt 370, `route-harbour-showall.steps`) |
+| Dialogue-box 1 px steps | done: box geometry matches a PS2 video frame of the same scene within ~1 px (`boat-lyon-743`); the video cannot show single-pixel steps |
+| Prince's face renders cyan on name entry (`CVT.W.S` rounding) | done (attempt 241) |
+| Player-controlled movement on a field map | done: Lordlake field, D-pad walks the Prince (attempt 400) |
+| Menus (status, items, equipment, formation) | opens on Select, cursor moves (attempt 403); submenus untested |
+| First battle (overlay `OVL/BATLE.ROM`) | done: Withered Forest battles run, eight in a row at ~30 fps (`battles-polish-716`) |
+| Saving and loading (memory card) | done: the user's save loads, saving works, entry times correct (README "Memory card saves", attempts 724-728) |
+| Lordlake field colour wash (hue-cycling full-screen haze/glow) | done: game heap + translated float trig kernels; table matches PCSX2 (attempt 422); lamp glow colour: the save point's own 6-colour cycle, not a defect (README) |
+| Palace freeze, second form: ADX "Specified handle is invalid", IOP thread spins with interrupts suspended at CRI_ADXI +0xB160 (attempt 461, 1 in ~11 runs) | fixed: RPC servers now wait for higher-priority IOP threads (README "Palace freeze: RPC server priority"); 3 full routes clean (`rpc-route-759`-`761`) |
+| Palace freeze on a dialogue line (~900-1140 s, about half the runs) | done: IOP emulator ignored `CpuSuspendIntr`, CRI ADX list went circular; 3/3 runs pass (attempts 393-395) |
+| SPU2 RAM + voice emulation (key-on, ADPCM end/loop flags, ENDX) | done, opt-in (`--sound` / `SUIKODEN_SPU2=1`; README "Sound: SPU2 model"): transformers-armada-recomp model under our IOP; the ENDX stopgap stays for the default path |
+| Audio output (BGM, SFX, voices; CRI ADX + SSM) | in progress, opt-in: title music, menu effects, intro and boat-scene movie audio produce output (not yet listened to); harbour/Lordlake silence to check |
+| Other movies end correctly | todo |
+| Longer play sessions without stalls (checkpoint/resume stress) | todo |
+| Name-entry background vs a real PS2 reference | todo |
+
+**Alpha criteria (proposal):** a new game can be played from the opening through
+the first town, one battle and one save/reload without crashes, at full speed,
+with audio.
+
+## 2. Debugging iteration speed (highest priority)
+
+| Item | Status |
+| --- | --- |
+| In-game input scripts on emulated time (`--game`), framebuffer captures, `quit` | done (attempts 213-214) |
+| Speed multiplier for probes (`--speed N`) | done; `--speed 16` Lordlake route in ~7 min (`route-lordlake-fast.steps`, attempt 454); presses wait for game pad reads |
+| Saved routes (`private/config/route-*.steps`), `steps.txt` per attempt | done |
+| Complete GS trace (`--gs-trace`), VU1 statistics (`--vu1-stats`), disc log (`--cd-log`) | done |
+| GS packet recording with ordering markers (`--gs-record`), diff against PCSX2 dumps (`tools/gsdump_parse.py`) | done (attempts 264-269) |
+| **Save states**: snapshot at a scheduler checkpoint, resume a probe at the harbour scene in seconds | done (README "Save states"): `save:NAME` / `--load NAME`, F5/F9 in the window; Lordlake street in 18 s instead of 11 min; states in `private/states/` |
+| Play recordings (`pad.txt` every run, `--play`, `--free`) | done (README "Recording and replaying play sessions"); stick axes recorded since 2026-11-19 night; lockstep VBlank replay opt-in only |
+| VU1/GS host performance (also needed for full speed) | in progress; harbour ~3.9 fps (3.2x), see section 3 |
+| VU1 snapshot + offline disassembler/simulator (`--vu1-snapshot`, `tools/vu_*.py`) | done |
+| EE data watchpoint (`--write-watch`, `--write-watch-values`), read watchpoint (`--read-watch`), GS texture decoder (`tools/gs_texdump.py`) | done |
+| DMA chain / scratchpad DMA log (`--dma-log`) | done |
+
+Save-state plan: snapshot only at an EE scheduler boundary (all guest threads
+in context structures, no native guest frames on the host stack). State to
+serialize: EE RAM and scratchpad; EE threads, semaphores, event flags,
+alarms, INTC/DMAC handlers and the scheduler clock; COP0/FPU/VU0 registers;
+GS registers and VRAM; VU1 memory, registers and pipeline; VIF1/DMA
+registers; SIF RPC client/server tables; IOP RAM, CPU, kernel objects
+(threads, semaphores, event flags, VPLs, heap) and module list; SPU2; CD
+stream and pad state; HLE stub state (MPEG playback refused in v1: no saving
+while a movie decodes). Version every block, verify by save → load → compare
+the next N frames against an uninterrupted run.
+
+## 3. Performance
+
+| Item | Status |
+| --- | --- |
+| 60 vsyncs/s in menus and the opening | done (README "Run speed") |
+| VU1 replay harness (`--vu1-corpus`, `suikoden_vu1_replay`) | done; harbour corpus replays exactly (attempt 352) |
+| VU1 lean run loop + specialised upper/lower instructions + per-pair cache + slot bitmasks | done; exact on the corpus, ~3.3x in replay |
+| Presentation latch queued on the GS worker + 3-VBlank backpressure | done: harbour ~5.9 → ~7 flips/s (attempts 430/434) |
+| Band-parallel rasterisation across primitives (rows owned per thread, as transformers-armada-recomp) | done: 8 band threads, exact page hazards, 2-flip backpressure; harbour ~14.5 flips/s (attempts 437-444) |
+| GS queue as vector, CLUT loads in band order, scheduler fast paths | done: harbour ~24 flips/s in the w20-w60 window (attempt 449) |
+| Texture uploads without a full barrier (~1,400/s, most frequent remaining) | todo; GS is no longer the limit (attempt 450) |
+| VIF1/VU1/GS front end on its own thread (EE thread is now the limit: ~1.1 s of each 2 s in VIF1 kicks) | todo; structural, as transformers-armada-recomp (GIF_STAT catch-up) |
+| IOP emulation on its own thread (~12% of the EE thread) | todo; structural |
+| On-screen FPS overlay (F3, `SUIKODEN_SHOW_FPS=1`) | done |
+| GS rasterisation on a worker thread (`runtime/suikoden5_gs_async.cpp`) | done; with the VU1 work 3.2x VU1 throughput at the harbour (attempt 365); batching the queue was slower (373/374) |
+| VU1+VIF1 on a worker thread (MTVU-style) | set aside: the game reads GIF_STAT right after each VIF1 kick, so it would sync immediately (attempts 375-377) |
+| Block-level VU1 translation (`tools/vu1_blocks.py`, `runtime/suikoden5_vu1_lean.h`) | done but disabled by default: exact, no gain in game (attempt 378); engine floor ~40 ns per VU1 cycle |
+| SIMD lane arithmetic / flag classification for the VU1 templates | done: exact, no gain (bookkeeping dominates, ~45 ns per pair) |
+| VU1 flag liveness + per-block static timing | superseded by the JIT below |
+| VU1 JIT from transformers-armada-recomp (`tools/vu1-jit.cmake`, xbyak) | done, default: harbour VIF1-kick time 1.68 s → 0.30 s per 2 s window, VU1 calls +45% (attempts 424/425); `SUIKODEN_VU1_JIT=OFF` restores the lean engine |
+| C++ exception unwinding for checkpoints/waits (`_NLG_Return2` in profiles) | todo |
+| GPU (hardware) GS renderer instead of the software rasterizer | done: paraLLEl-GS, the default renderer (GPU only, 16x supersampling; plan below) |
+
+### GPU renderer plan: paraLLEl-GS (2026-11-23)
+
+[paraLLEl-GS](https://github.com/Arntzen-Software/parallel-gs) (Arntzen Software,
+LGPL-3.0+, depends on Granite, MIT) emulates the GS in Vulkan compute with the accuracy
+of a software renderer, plus 2x/4x/8x/16x supersampling. Shaders ship precompiled; a
+`PARALLEL_GS_STANDALONE` build is a static library with a null Granite platform.
+API (`gs/gs_interface.hpp`): `gif_transfer(path, data, size)`, `write_register`,
+`map_vram_write/read`, `get_priv_register_state()` (PMODE, SMODE, DISPFB, DISPLAY...),
+`vsync(VSyncInfo)` returning the scanout as a Vulkan image. Tested by its authors on
+Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
+
+| Step | What | Status |
+| --- | --- | --- |
+| A. Source | Clone with its Granite submodule into `external/parallel-gs` (ignored, like PS2Recomp); LGPL, so linking it keeps our code separable | done (commit `cc6184a`) |
+| B. Build | Static library in the Windows build (`PARALLEL_GS_STANDALONE=ON`), headless Vulkan device | done (`tools/parallel-gs.cmake`, `tools/pgs/`; harbour dump renders, `pgs-harbour-775`) |
+| C. Shadow mode | Tee every raw GIF packet (`GS::processGIFPacket`, image uploads, register writes) and the privileged registers to paraLLEl-GS beside the CPU rasteriser; at each latched frame read its scanout back and compare it with ours (`--present-dump`, `tools/present_vs_reference.py`) | done: same picture as the CPU rasteriser, mean difference 4.8/255 (`pgs-shadow-788`) |
+| D. Present | `SUIKODEN_PGS=present` / `probe.sh --gpu N`: its scanout in the window through an async readback, supersampling factor option | done: 30 fps at 4x and 16x; the user checked the window picture |
+| E. Readbacks | Local-to-host transfers, `sceGsExecStoreImage`, SIGNAL/FINISH from paraLLEl-GS; then drop the CPU rasteriser when it is on | done as GPU-only mode (`--gpu-only`): CPU VRAM refreshed from paraLLEl-GS at readbacks, saves, captures; front end still decodes registers (`gpu-only-834`-`837`) |
+| F. Direct Vulkan presentation | Swap chain instead of readback + OpenGL, if the readback costs too much | todo |
+
+
+
+| Feature | Notes | Status |
+| --- | --- | --- |
+| Internal resolution x2/x3/x4 | Needs a hardware GS backend or a supersampling software path; watch for post-effects that read the framebuffer | todo |
+| Widescreen (16:9, 21:9) | 16:9 done (opt-in `--widescreen`): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed (README "Display aspect and widescreen"); 21:9 todo | in progress |
+| Speed-up x2/x3 (fast-forward toggle) | `SUIKODEN_SPEED=N` exists for probes; needs a hotkey, audio handling, and faster VU1/GS emulation to reach N× in 3D scenes | in progress |
+| Dynamic shadows | Engine-level change (shadow maps on the GPU backend); research how the game draws its blob shadows first | todo |
+| Uncapped / higher frame rate | Opt-in 60 fps (`SUIKODEN_FPS60=1`): frame interval 1 and halved walk speed, as the community PCSX2 code; needs ~2x rasteriser throughput (GPU renderer) | in progress |
+| Texture filtering / upscaled texture packs | Depends on the GPU backend; texture dumping/replacement by hash. Reference: PCSX2 HD texture pack in `resources/SLUS-21291_SuikoV_3.0.7z` (PCSX2 hashes may not match this renderer's) | todo |
+| Anti-aliasing (MSAA/FXAA/SMAA) | GPU backend | todo |
+| Keyboard/mouse remapping and modern gamepad support (XInput/SDL) | Input currently goes through raylib/GLFW keys | todo |
+| Configurable settings file and in-game overlay menu | Resolution, aspect, speed, keys | todo |
+| Save states | F5/F9 in the window, `save:`/`--load` in probes (README "Save states") | done (debug tool; no in-game menu) |
+| Skip / fast-forward cutscenes and text | Possibly via the speed-up toggle | todo |
+| Multiple voice tracks (Japanese and English first) | The US disc has English voices; Japanese voices would come from a user-supplied Japanese disc (file mapping of CRI ADX/AFS voice data, lip-sync timing) | todo |
+| Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |
+| Packaging: installer or zip, user supplies their own ISO | No game data is distributed | todo |

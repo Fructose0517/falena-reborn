@@ -1,0 +1,124 @@
+function(suikoden_patch_runtime_disc_image input output)
+    file(READ "${input}" source)
+    suikoden_replace_once(source
+        "#include \"ps2_runtime.h\""
+        "#include \"ps2_runtime.h\"\n#include <cstdlib>")
+    suikoden_replace_once(source
+        "    setIoPaths(paths);\n}\n\nnamespace\n{\n    bool generatedFunctionTableSlot"
+        "    if (const char *image = std::getenv(\"SUIKODEN_DISC_IMAGE\"); image && *image)\n        paths.cdImage = std::filesystem::path(image);\n    setIoPaths(paths);\n}\n\nnamespace\n{\n    bool generatedFunctionTableSlot")
+    if(EXISTS "${output}")
+        file(READ "${output}" previous)
+    endif()
+    if(NOT DEFINED previous OR NOT previous STREQUAL source)
+        file(WRITE "${output}" "${source}")
+    endif()
+endfunction()
+
+function(suikoden_patch_ee_cd_image runtime_root)
+    set(stubs "${runtime_root}/src/lib/Kernel/Stubs")
+    file(READ "${stubs}/CD.cpp" cd)
+    suikoden_replace_once(cd
+        "#include \"CD.h\""
+        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include <cstdlib>\n#include <mutex>")
+    string(REGEX MATCHALL "readCdSectors\\(" calls "${cd}")
+    list(LENGTH calls count)
+    if(NOT count EQUAL 3)
+        message(FATAL_ERROR "Unexpected upstream EE CD read calls")
+    endif()
+    string(REPLACE "readCdSectors(" "suikodenReadCdSectors(" cd "${cd}")
+    suikoden_replace_once(cd "    void sceCdRead(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)"
+        [=[    static bool suikodenReadCdSectors(uint32_t lbn, uint32_t sectors, uint8_t *dst, size_t byteCount)
+    {
+        static const bool logReads = [] { const char *v = std::getenv("SUIKODEN_CD_LOG"); return v && v[0] == '1'; }();
+        if (logReads)
+            std::cerr << "[CDLOG] ee lbn=0x" << std::hex << lbn << " sectors=" << std::dec << sectors << std::endl;
+        const auto image = getCdImagePath();
+        if (image.empty())
+            return readCdSectors(lbn, sectors, dst, byteCount);
+        uint64_t total = 0;
+        if (!tryGetCdImageTotalSectors(total) || uint64_t(lbn) + sectors > total)
+        {
+            std::cerr << "[CD] invalid ISO image or sector range" << std::endl;
+            g_lastCdError = -1;
+            return false;
+        }
+        // Keep one open image stream: opening the ISO for every read (streamed audio
+        // issues many small reads) cost about a third of the EE thread's time.
+        static std::mutex imageMutex;
+        static std::ifstream input;
+        static std::filesystem::path openedImage;
+        std::lock_guard<std::mutex> lock(imageMutex);
+        if (!input.is_open() || openedImage != image)
+        {
+            input.close();
+            input.clear();
+            input.open(image, std::ios::binary);
+            openedImage = image;
+        }
+        input.clear();
+        if (!input || !input.seekg(static_cast<std::streamoff>(uint64_t(lbn) * kCdSectorSize)) ||
+            !input.read(reinterpret_cast<char *>(dst), static_cast<std::streamsize>(byteCount)))
+        {
+            input.close();
+            std::cerr << "[CD] ISO sector read failed" << std::endl;
+            g_lastCdError = -1;
+            return false;
+        }
+        g_lastCdError = 0;
+        return true;
+    }
+
+    void sceCdRead(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)]=])
+    suikoden_replace_once(cd
+        "        const std::string path = readPs2CStringBounded(rdram, pathAddr, 260);"
+        [=[        const std::string path = readPs2CStringBounded(rdram, pathAddr, 260);
+        const auto imagePath = getCdImagePath();
+        if (!imagePath.empty())
+        {
+            std::ifstream image(imagePath, std::ios::binary | std::ios::ate);
+            const auto imageSize = image ? image.tellg() : std::streampos(-1);
+            const uint32_t offset = fileAddr & PS2_RAM_MASK;
+            if (imageSize < 0 || fileAddr == 0 || offset > PS2_RAM_SIZE - 32u)
+            {
+                std::cerr << "[CD] invalid ISO image or search destination" << std::endl;
+                g_lastCdError = -1;
+                setReturnS32(ctx, 0);
+                return;
+            }
+            auto read = [&](uint64_t position, void *destination, size_t size)
+            {
+                image.seekg(static_cast<std::streamoff>(position));
+                return static_cast<bool>(image.read(static_cast<char *>(destination), static_cast<std::streamsize>(size)));
+            };
+            const auto result = suikoden::searchIso9660(read, static_cast<uint64_t>(imageSize), path, 0);
+            if (result.status != suikoden::IsoSearchStatus::Found)
+            {
+                if (result.status == suikoden::IsoSearchStatus::UnsupportedLayout)
+                    std::cerr << "[CD] unsupported ISO extent layout" << std::endl;
+                else if (result.status != suikoden::IsoSearchStatus::NotFound)
+                    std::cerr << "[CD] invalid ISO image or search path" << std::endl;
+                g_lastCdError = -1;
+                setReturnS32(ctx, 0);
+                return;
+            }
+            std::memcpy(rdram + offset, result.data.data(), 32);
+            g_lastCdError = 0;
+            g_cdStreamingLbn = suikoden::isoLe32(result.data.data());
+            g_cdStreamingEndLbn = g_cdStreamingLbn + sectorsForBytes(suikoden::isoLe32(result.data.data() + 4));
+            setReturnS32(ctx, 1);
+            return;
+        }]=])
+    set(output "${CMAKE_BINARY_DIR}/suikoden_ee_cd.cpp")
+    if(EXISTS "${output}")
+        file(READ "${output}" previous)
+    endif()
+    if(NOT DEFINED previous OR NOT previous STREQUAL cd)
+        file(WRITE "${output}" "${cd}")
+    endif()
+    get_target_property(sources ps2_runtime SOURCES)
+    list(FILTER sources EXCLUDE REGEX "(^|/)src/lib/Kernel/Stubs/CD\\.cpp$")
+    set_property(TARGET ps2_runtime PROPERTY SOURCES "${sources}")
+    target_sources(ps2_runtime PRIVATE "${output}")
+    target_include_directories(ps2_runtime PRIVATE
+        "${stubs}" "${CMAKE_SOURCE_DIR}/ps2xIOP/src/emulator" "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+endfunction()

@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# One-command diagnosis round from WSL: incremental Windows rebuild, a bounded
+# interactive run with optional diagnostics, archiving into
+# private/attempts/<name>-<NN>/, and a short summary. A run is evidence of what
+# happened in that run only; it does not establish playability.
+#
+#   tools/probe.sh -n title-check -s "wait:68,key:ENTER:300,wait:20,cap:after" --ee --iop
+#
+# Options:
+#   -n NAME          attempt name (default: probe)
+#   -s STEPS         interactive steps (default: "wait:30,cap:end"); see
+#                    tools/interactive-probe-windows.ps1
+#   -B               skip the rebuild
+#   -h, --help       print this help
+#   --skip-intro     press Start at 20-32 s to skip the intro movie (title at ~37 s);
+#                    STEPS then continue from there
+#   --ee             EE sampler              --iop             IOP sampler
+#   --ee-watch A,B   EE words to print       --iop-watch A,B   IOP words to print
+#   --trace A,B      call tracer             --vram S,S        VRAM dumps at seconds
+#   --raw-vram       dump the full 4 MiB GS VRAM at --vram times
+#   --gs S,S         GS event history at seconds
+#   --profile S,D    host sampling profiler: start at S seconds for D seconds
+#   --io-watch A,B   EE I/O registers printed by the EE sampler (needs --ee)
+#   --cd-log         log every disc sector request ([CDLOG] lines)
+#   --vu1-stats      per-microprogram VU1 call/cycle/budget statistics ([VU1STAT])
+#   --speed N        run emulated time up to N times faster (host pacing / N)
+#   --gs-trace S,D   write every GS event from emulated second S for D seconds
+#                    to gs-trace.txt (needs a low event rate to be complete)
+#   --vif-log        VIF1 UNPACK form statistics ([VIFLOG])
+#   --ee-dump S[,S2]  dump the 32 MiB EE RAM to ee-ram-<S.s>.bin at emulated seconds
+#   --fast-until S   skip VU1 programs (geometry, XGKICK draws) until emulated
+#                    second S, to reach late scenes faster
+#   --vu1-corpus S,N record N VU1 calls from second S to vu1-corpus.bin
+#                    (replayed by suikoden_vu1_replay)
+#   --present-dump S,D  every frame latched for the window from emulated second S
+#                    for D seconds, raw RGBA, to present-frames.bin
+#   --vu1-snapshot S[,N]  VU1 memory/registers before+after N MSCALs from second S
+#   --write-watch A,N  log translated EE stores into [A, A+N) ([EEWATCH])
+#   --write-watch-at S  arm --write-watch only from emulated second S
+#   --write-watch-show A,B  guest words printed with each --write-watch hit
+#   --write-watch-values H,H  report only --write-watch stores of these 32-bit words (hex)
+#   --read-watch A,N  report each guest PC loading from [A, A+N) ([EEREAD]); arms at --write-watch-at
+#   --gs-record S,D  record raw GIF packets (emulated seconds) to gs-packets.bin
+#   --dma-log        log every VIF1/GIF DMA chain walk ([DMALOG])
+#   --game [SECS]    run the steps inside the game on emulated time (end with
+#                    "quit"); the host waits up to SECS (default 1200) for exit
+#   --free           play by hand: no time limit, the run ends when the window is
+#                    closed (Esc); -s / --skip-intro steps still run first
+#   --load FILE|NAME start from a save state (script step save:NAME writes
+#                    <attempt>/NAME.state; F5 in the window writes quick.state, F9
+#                    loads it); a bare NAME means private/states/NAME.state
+#   --no-sound       without the SPU2 model (the HLE stubs: silent, and the IOP timing
+#                    of runs before 2026-11-21). Sound is on by default (SUIKODEN_SPU2=1,
+#                    README "Sound: SPU2 model"); --sound is accepted and changes nothing
+#   --fullscreen     start in borderless full screen (F11 toggles it in the window)
+#   --widescreen     16:9 (the default since 2026-11-23): wider camera, 2D kept at 4:3,
+#                    4:3 movies pillarboxed, 16:9 window
+#   --4x3            the original 4:3 picture (SUIKODEN_WIDESCREEN=0)
+#   --fps60          experimental 60 fps (frame interval 1, halved walk speed)
+#   (default)        the game's default renderer: paraLLEl-GS alone (GPU only, 16x
+#                    supersampling); with --present-dump, shadow mode instead (both
+#                    renderers, frames from each for tools/pgs_compare.py)
+#   --cpu            the CPU rasteriser only (SUIKODEN_PGS=cpu)
+#   --gpu [N]        show paraLLEl-GS's picture (Vulkan GPU renderer, README "GPU renderer:
+#                    paraLLEl-GS"), N = supersampling 1|2|4|8|16 (default 4); the CPU
+#                    rasteriser still runs for the game's VRAM readbacks
+#   --gpu-only [N]   paraLLEl-GS alone: the CPU rasteriser stops drawing, its VRAM is
+#                    copied from the GPU at readbacks, save states and captures
+#   --voice-filter   replace CRI's linear 24 -> 48 kHz voice resampling by a half-band
+#                    filter (SUIKODEN_VOICE_FILTER=1; an enhancement, README "Voices checked")
+#   --play FILE      replay a pad recording (pad.txt of an earlier attempt), then
+#                    hand control to the keyboard
+# Every run records the buttons the game sees to <attempt>/pad.txt ("FLIP MASK"
+# lines, timed in game frames), replayable at any --speed with --play.
+#
+# Steps (comma-separated). Host steps, wall-clock: wait:S, cap:NAME,
+# key:NAME[:MS]. With --game they run inside the game on emulated time and also
+# accept untilf:N (wait for game frame N), waitload (after --load), save:NAME
+# (<attempt>/NAME.state), key:NAME:#N (hold for N pad reads) and quit.
+# Keys: ENTER=Start X=Cross C=Circle V=Triangle Z=Square TAB=Select, UP DOWN
+# LEFT RIGHT; combos with + (key:DOWN+LEFT:#300).
+set -euo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd)"
+name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; in_game=0; game_timeout=1200
+free=0; play=""; steps_given=0; load_state=""; sound=1
+args=()
+while (($#)); do
+    case "$1" in
+        -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;s/^#$//;p}' "$0"; exit 0 ;;
+        -n) name="$2"; shift 2 ;;
+        -s) steps="$2"; steps_given=1; shift 2 ;;
+        --free) free=1; shift ;;
+        --sound) sound=1; shift ;;
+        --no-sound) sound=0; shift ;;
+        --voice-filter) export SUIKODEN_VOICE_FILTER=1; export WSLENV="SUIKODEN_VOICE_FILTER:${WSLENV:-}"; shift ;;
+        --fullscreen) export SUIKODEN_FULLSCREEN=1; export WSLENV="SUIKODEN_FULLSCREEN:${WSLENV:-}"; shift ;;
+        --widescreen) export SUIKODEN_WIDESCREEN=1; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
+        --4x3) export SUIKODEN_WIDESCREEN=0; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
+        --fps60) export SUIKODEN_FPS60=1; export WSLENV="SUIKODEN_FPS60:${WSLENV:-}"; shift ;;
+        --cpu) export SUIKODEN_PGS=cpu; export WSLENV="SUIKODEN_PGS:${WSLENV:-}"; shift ;;
+        --gpu-only) export SUIKODEN_PGS=gpu; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then export SUIKODEN_PGS_SS=$2; shift 2; else export SUIKODEN_PGS_SS=4; shift; fi
+               export WSLENV="SUIKODEN_PGS:SUIKODEN_PGS_SS:${WSLENV:-}" ;;
+        --gpu) export SUIKODEN_PGS=present; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then export SUIKODEN_PGS_SS=$2; shift 2; else export SUIKODEN_PGS_SS=4; shift; fi
+               export WSLENV="SUIKODEN_PGS:SUIKODEN_PGS_SS:${WSLENV:-}" ;;
+        --play) play="$(realpath "$2")"; shift 2 ;;
+        --load) if [[ -f "$2" ]]; then load_state="$(realpath "$2")"; else load_state="$root/private/states/$2.state"; fi
+                 [[ -f "$load_state" ]] || { echo "no state $2 (or $load_state)" >&2; exit 2; }
+                 shift 2 ;;
+        -B) build=0; shift ;;
+        --skip-intro) skip_intro=1; shift ;;
+        --ee) args+=(-SampleEe); shift ;;
+        --iop) args+=(-SampleIop); shift ;;
+        --ee-watch) args+=(-EeWatch "$2"); shift 2 ;;
+        --iop-watch) args+=(-IopWatch "$2"); shift 2 ;;
+        --trace) args+=(-TraceCalls "$2"); shift 2 ;;
+        --vram) args+=(-VramDumpAt "$2"); shift 2 ;;
+        --raw-vram) args+=(-RawVramDump); shift ;;
+        --gs) args+=(-GsHistoryAt "$2"); shift 2 ;;
+        --profile) args+=(-HostProfile "$2"); shift 2 ;;
+        --io-watch) args+=(-EeIoWatch "$2"); shift 2 ;;
+        --cd-log) args+=(-CdLog); shift ;;
+        --vu1-stats) args+=(-Vu1Stats); shift ;;
+        --speed) args+=(-Speed "$2"); shift 2 ;;
+        --gs-trace) args+=(-GsTrace "$2"); shift 2 ;;
+        --vif-log) args+=(-VifLog); shift ;;
+        --write-watch) args+=(-WriteWatch "$2"); shift 2 ;;
+        --dma-log) args+=(-DmaLog); shift ;;
+        --gs-record) args+=(-GsRecord "$2"); shift 2 ;;
+        --present-dump) args+=(-PresentDump "$2"); shift 2 ;;
+        --vu1-corpus) args+=(-Vu1Corpus "$2"); shift 2 ;;
+        --fast-until) args+=(-FastUntil "$2"); shift 2 ;;
+        --ee-dump) args+=(-EeDump "$2"); shift 2 ;;
+        --write-watch-at) args+=(-WriteWatchAt "$2"); shift 2 ;;
+        --write-watch-show) args+=(-WriteWatchShow "$2"); shift 2 ;;
+        --write-watch-values) args+=(-WriteWatchValues "$2"); shift 2 ;;
+        --read-watch) args+=(-ReadWatch "$2"); shift 2 ;;
+        --vu1-snapshot) args+=(-Vu1Snapshot "$2"); shift 2 ;;
+        --game) in_game=1; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then game_timeout=$2; shift 2; else shift; fi ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+
+if ((free)) && ((!steps_given)); then steps=""; fi
+# --present-dump reads the CPU rasteriser's frames: run both renderers unless one was chosen.
+if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
+    export SUIKODEN_PGS=shadow
+    export WSLENV="SUIKODEN_PGS:${WSLENV:-}"
+fi
+if ((skip_intro)); then
+    steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
+fi
+iso="$(ls "$root"/private/disc/*.iso | head -1)"
+local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
+exe="$local_app\\Suikoden5-PC\\build\\windows-runtime\\ps2xRuntime\\Suikoden5.exe"
+win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"
+cd "$win_tmp" # cmd.exe and the linker cannot run from a UNC working directory
+
+if ((build)); then
+    start=$(date +%s)
+    if ! powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$root/tools/rebuild-windows.ps1")" \
+        -Target ps2EntryRunner >"$win_tmp/s5-probe-build.log" 2>&1; then
+        grep -i " error\|CMake Error\|Unexpected" "$win_tmp/s5-probe-build.log" | head -20 >&2 || true
+        echo "build failed; log: $win_tmp/s5-probe-build.log" >&2
+        exit 1
+    fi
+    echo "build: $(( $(date +%s) - start ))s"
+fi
+
+steps="${steps%,}"
+if ((free)); then
+    step_args=(-Steps "waitexit:86400")
+    [[ -n "$steps" ]] && step_args+=(-InGameSteps "$steps")
+elif ((in_game)); then
+    [[ "$steps" == *quit* ]] || steps="$steps,quit"
+    step_args=(-Steps "waitexit:$game_timeout" -InGameSteps "$steps")
+else
+    step_args=(-Steps "$steps")
+fi
+last=$(ls "$root/private/attempts" | sed -n 's/.*-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
+out="$root/private/attempts/$name-$(( ${last:-0} + 1 ))"
+mkdir -p "$out"
+printf '%s\n' "$steps" >"$out/steps.txt"
+export SUIKODEN_PAD_RECORD="$out/pad.txt"
+export WSLENV="SUIKODEN_PAD_RECORD/p:${WSLENV:-}"
+if ((sound)); then
+    export SUIKODEN_SPU2=1
+    export WSLENV="SUIKODEN_SPU2:$WSLENV"
+fi
+if [[ -n "$load_state" ]]; then
+    export SUIKODEN_LOAD_STATE="$load_state"
+    export WSLENV="SUIKODEN_LOAD_STATE/p:$WSLENV"
+fi
+if [[ -n "$play" ]]; then
+    cp "$play" "$out/played.txt"
+    export SUIKODEN_PAD_PLAY="$play"
+    export WSLENV="SUIKODEN_PAD_PLAY/p:$WSLENV"
+fi
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$root/tools/interactive-probe-windows.ps1")" \
+    -Executable "$exe" -DiscImage "$(wslpath -w "$iso")" -OutputDir "$(wslpath -w "$out")" \
+    "${step_args[@]}" "${args[@]}" 2>&1 | tr -d '\r' | grep -v '^\s*$' | sed 's/\\\\wsl[^ ]*\\//' || true
+shopt -s nullglob
+bmps=("$out"/*.bmp)
+if ((${#bmps[@]})); then python3 -I "$root/tools/bmp2png.py" "${bmps[@]}" && rm -f "${bmps[@]}"; fi
+
+err="$out/stderr.log"
+echo "== $out"
+echo "missing targets: $(grep -c 'missing-target' "$err" || true)  unhandled RPC: $(grep -c 'trace:unhandled' "$err" || true)"
+grep -h 'warning\|Error' "$err" | cut -c1-160 | sort | uniq -c | sort -rn | head -5 || true
+grep 'EESAMPLE\] n=' "$err" | tail -1 | cut -c1-200 || true
+grep '\[PROFILE\]' "$err" | head -50 || true
+grep 'watch\|EESAMPLE\]   io' "$err" | sed 's/\[[A-Z]*SAMPLE\]   //' | tail -4 || true
+ls "$out" | grep -E '\.png$' | tr '\n' ' ' || true
+echo

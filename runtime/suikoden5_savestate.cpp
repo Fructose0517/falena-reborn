@@ -1,0 +1,1089 @@
+// Save states (README "Save states", plan in private/notes/savestate-plan.md).
+//
+// A state is written at the top of the EE dispatcher loop (patched EeScheduler::run,
+// tools/runtime-integration.cmake), where every guest thread is a register context,
+// and only when no host closure is pending (thread wait/resume completions, nested
+// or pending invocations): 92% of one-second samples on the Lordlake route qualify
+// (private/attempts/saveprobe-492). Loading happens at the same point in a freshly
+// booted process. Private members are readable here through
+// runtime/savestate/open_access.h; state inside other .cpp files is serialized by
+// appendices in those files (tools/savestate.cmake).
+//
+// Adapted from kayliox/transformers-armada-recomp (GPL-3.0), ps2_savestate.cpp of
+// patches/ps2recomp/0005 at f3957b9c, for this runtime's classes.
+//
+//   script step save:NAME      write <capture dir>/NAME.state at the next clean point
+//   SUIKODEN_LOAD_STATE=FILE   load FILE at the first clean point after boot
+
+#include "savestate/open_access.h" // first: private members readable in this file only
+#include "ps2_runtime.h"
+#include "ps2_iop_host.h"
+#include "runtime/ee_scheduler.h"
+#include "ps2x/iop/iop_subsystem.h"
+#include "savestate/state_stream.h"
+#include "Kernel/Syscalls/Helpers/State.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <mutex>
+#include <string>
+#include <variant>
+#include <vector>
+
+// Defined in the appendices and our own files.
+void suikodenIopSubsystemSave(ps2x::iop::IopSubsystem &subsystem, ps2x::StateWriter &out);
+bool suikodenIopSubsystemLoad(ps2x::iop::IopSubsystem &subsystem, ps2x::StateReader &in);
+bool suikodenGsBackendSave(GSRasterBackend *backend, ps2x::StateWriter &out); // runtime/suikoden5_gs_async.cpp
+bool suikodenGsBackendLoad(GSRasterBackend *backend, ps2x::StateReader &in);
+void suikoden5OverridesSave(ps2x::StateWriter &out); // runtime/suikoden5_overrides.cpp
+void suikoden5OverridesLoad(ps2x::StateReader &in);
+// HLE library appendices (runtime/savestate/stub_*.inc).
+void suikodenSsSif(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsCd(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsDma(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsAudio(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsPad(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsMc(ps2x::StateWriter *out, ps2x::StateReader *in);
+void suikodenSsMpeg(ps2x::StateWriter *out, ps2x::StateReader *in);
+bool suikodenSsMcBusy();
+bool suikodenSsMpegBusy(uint64_t vsyncTick);
+
+namespace
+{
+    constexpr char kMagic[8] = {'S', 'K', '5', 'S', 'T', 'A', 'T', 'E'};
+    constexpr uint32_t kVersion = 1u;
+
+    constexpr uint32_t tag(char a, char b, char c, char d)
+    {
+        return static_cast<uint32_t>(static_cast<uint8_t>(a)) | (static_cast<uint32_t>(static_cast<uint8_t>(b)) << 8u) |
+               (static_cast<uint32_t>(static_cast<uint8_t>(c)) << 16u) | (static_cast<uint32_t>(static_cast<uint8_t>(d)) << 24u);
+    }
+
+    // Sizes of the structures stored as raw bytes: a build that lays one out
+    // differently refuses the file.
+    uint64_t layoutFingerprint()
+    {
+        const uint64_t sizes[] = {sizeof(R5900Context), sizeof(GSContext), sizeof(GSPrimReg), sizeof(GSVertex),
+                                  sizeof(VU1State), sizeof(VIFRegisters), sizeof(DMARegisters), sizeof(GSBitBltBuf),
+                                  sizeof(GSTrxPos), sizeof(EeAlarm), sizeof(EeIrqHandler), sizeof(EeEvent)};
+        uint64_t hash = 1469598103934665603ull;
+        for (const uint64_t size : sizes)
+            hash = (hash ^ size) * 1099511628211ull;
+        return hash;
+    }
+
+    std::mutex g_requestMutex;
+    std::string g_saveRequest;
+    std::atomic<bool> g_saveRequested{false};
+    std::atomic<bool> g_loadDone{false};
+    std::atomic<bool> g_loadFinished{false};
+    uint64_t g_saveRequestTick = 0;
+}
+
+// On-screen message for the window (tools/runtime-integration.cmake draws it while
+// the current host time is before g_suikodenToastUntilMs).
+std::mutex g_suikodenToastMutex;
+std::string g_suikodenToast;
+std::atomic<int64_t> g_suikodenToastUntilMs{0};
+
+static void suikodenToast(const std::string &text)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_suikodenToastMutex);
+        g_suikodenToast = text;
+    }
+    g_suikodenToastUntilMs.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                     std::chrono::steady_clock::now().time_since_epoch()).count() + 2500,
+                                 std::memory_order_release);
+}
+
+// Window hotkeys (tools/runtime-integration.cmake): F5 saves <capture dir>/quick.state,
+// F9 loads it (or the SUIKODEN_LOAD_STATE file when there is no quick state yet).
+namespace
+{
+    std::atomic<bool> g_hotLoadRequested{false};
+    std::string stateDir()
+    {
+        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        if (dir && dir[0])
+            return std::string(dir);
+        // tools/probe.sh always gives the attempt folder through the pad recording path
+        // (--free runs set no dump directory; F5 wrote into the build folder).
+        if (const char *pad = std::getenv("SUIKODEN_PAD_RECORD"); pad && pad[0])
+        {
+            const std::string path(pad);
+            const size_t slash = path.find_last_of("/\\");
+            if (slash != std::string::npos)
+                return path.substr(0, slash);
+        }
+        return std::string(".");
+    }
+}
+
+void suikoden5HotkeySaveState()
+{
+    void suikoden5RequestSaveState(const std::string &path);
+    suikoden5RequestSaveState(stateDir() + "/quick.state");
+}
+
+void suikoden5HotkeyLoadState()
+{
+    g_hotLoadRequested.store(true, std::memory_order_release);
+}
+
+// Script step waitload: true once SUIKODEN_LOAD_STATE has been applied (or when none is set).
+bool suikoden5StateLoadFinished()
+{
+    static const bool wanted = [] { const char *v = std::getenv("SUIKODEN_LOAD_STATE"); return v && v[0]; }();
+    return !wanted || g_loadFinished.load(std::memory_order_acquire);
+}
+
+// Script step save:NAME (runtime/suikoden5_diagnostics.cpp).
+void suikoden5RequestSaveState(const std::string &path)
+{
+    std::lock_guard<std::mutex> lock(g_requestMutex);
+    g_saveRequest = path;
+    g_saveRequestTick = 0;
+    g_saveRequested.store(true, std::memory_order_release);
+}
+
+struct PS2StateAccess
+{
+    // ---------------------------------------------------------------- clean point
+    static std::string busyReason(PS2Runtime &runtime, EeScheduler &s)
+    {
+        // Invocations are plain data unless they carry a host completion.
+        for (const GuestInvocation &invocation : s.m_pendingInvocations)
+            if (invocation.onComplete)
+                return "a pending guest invocation has a host completion";
+        for (const auto &[id, thread] : s.m_threads)
+        {
+            if (thread.wait.completion || thread.resumeCompletion)
+                return "a thread waits with a host completion";
+            for (const GuestInvocation &invocation : thread.invocations)
+                if (invocation.onComplete)
+                    return "a nested invocation has a host completion";
+        }
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_vfs.m_mutex);
+            if (!runtime.m_vfs.m_descriptors.empty())
+                return "EE files are open";
+        }
+        if (suikodenSsMpegBusy(s.m_vsyncTick))
+            return "a movie decodes";
+        if (suikodenSsMcBusy())
+            return "memory-card files are open";
+        return {};
+    }
+
+    // ---------------------------------------------------------------- EE memory
+    static void saveMemory(PS2Runtime &runtime, ps2x::StateWriter &out)
+    {
+        PS2Memory &memory = runtime.m_memory;
+        out.blob(memory.m_rdram, PS2_RAM_SIZE);
+        out.blob(memory.m_scratchpad, PS2_SCRATCHPAD_SIZE);
+        out.boolean(memory.m_seenGifCopy);
+        out.podMap(memory.m_ioRegisters);
+        const GSRegisters &gs = memory.gs_regs;
+        const uint64_t privileged[] = {gs.pmode, gs.smode1, gs.smode2, gs.srfsh, gs.synch1, gs.synch2, gs.syncv,
+                                       gs.dispfb1, gs.display1, gs.dispfb2, gs.display2, gs.extbuf, gs.extdata,
+                                       gs.extwrite, gs.bgcolor, gs.csr.load(), gs.vsyncTick.load(), gs.imr,
+                                       gs.busdir, gs.siglblid};
+        out.pod(privileged);
+        out.pod(memory.vif0_regs);
+        out.pod(memory.vif1_regs);
+        out.pod(memory.dma_regs);
+        out.u64(memory.m_tlbEntries.size());
+        for (const auto &entry : memory.m_tlbEntries)
+            out.pod(entry);
+        out.blob(memory.m_vu0Code, PS2_VU0_CODE_SIZE);
+        out.blob(memory.m_vu0Data, PS2_VU0_DATA_SIZE);
+        out.blob(memory.m_vu1Code, PS2_VU1_CODE_SIZE);
+        out.blob(memory.m_vu1Data, PS2_VU1_DATA_SIZE);
+        out.boolean(memory.m_path3Masked);
+        out.u32(memory.m_vif1PendingPath2ImageQwc);
+        out.boolean(memory.m_vif1PendingPath2DirectHl);
+        out.u64(memory.m_path3MaskedFifo.size());
+        for (const std::vector<uint8_t> &packet : memory.m_path3MaskedFifo)
+            out.podVector(packet);
+        for (const auto *transfers : {&memory.m_pendingGifTransfers, &memory.m_pendingVif0Transfers,
+                                      &memory.m_pendingVif1Transfers})
+        {
+            out.u64(transfers->size());
+            for (const auto &transfer : *transfers)
+            {
+                out.boolean(transfer.fromScratchpad);
+                out.u32(transfer.srcAddr);
+                out.u32(transfer.qwc);
+                out.podVector(transfer.chainData);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(memory.m_completedDmacMutex);
+            out.podVector(memory.m_completedDmacCauses);
+        }
+        out.pod(memory.m_eeTimers);
+        const GifArbiter &arbiter = runtime.m_gifArbiter;
+        out.u64(arbiter.m_queue.size());
+        for (const GifArbiterPacket &packet : arbiter.m_queue)
+        {
+            out.pod(packet.pathId);
+            out.boolean(packet.path2DirectHl);
+            out.boolean(packet.path3Image);
+            out.podVector(packet.data);
+        }
+    }
+
+    static void loadMemory(PS2Runtime &runtime, ps2x::StateReader &in)
+    {
+        PS2Memory &memory = runtime.m_memory;
+        in.blob(memory.m_rdram, PS2_RAM_SIZE);
+        in.blob(memory.m_scratchpad, PS2_SCRATCHPAD_SIZE);
+        memory.m_seenGifCopy = in.boolean();
+        in.podMap(memory.m_ioRegisters);
+        uint64_t p[20] = {};
+        in.pod(p);
+        GSRegisters &gs = memory.gs_regs;
+        gs.pmode = p[0]; gs.smode1 = p[1]; gs.smode2 = p[2]; gs.srfsh = p[3]; gs.synch1 = p[4];
+        gs.synch2 = p[5]; gs.syncv = p[6]; gs.dispfb1 = p[7]; gs.display1 = p[8]; gs.dispfb2 = p[9];
+        gs.display2 = p[10]; gs.extbuf = p[11]; gs.extdata = p[12]; gs.extwrite = p[13]; gs.bgcolor = p[14];
+        gs.csr.store(p[15]);
+        gs.vsyncTick.store(p[16]);
+        gs.imr = p[17]; gs.busdir = p[18]; gs.siglblid = p[19];
+        in.pod(memory.vif0_regs);
+        in.pod(memory.vif1_regs);
+        in.pod(memory.dma_regs);
+        memory.m_tlbEntries.clear();
+        const size_t tlb = in.count(4u);
+        for (size_t i = 0; i < tlb && in.ok(); ++i)
+            in.pod(memory.m_tlbEntries.emplace_back());
+        in.blob(memory.m_vu0Code, PS2_VU0_CODE_SIZE);
+        in.blob(memory.m_vu0Data, PS2_VU0_DATA_SIZE);
+        in.blob(memory.m_vu1Code, PS2_VU1_CODE_SIZE);
+        in.blob(memory.m_vu1Data, PS2_VU1_DATA_SIZE);
+        memory.m_vu0CodeGeneration.fetch_add(1, std::memory_order_relaxed); // decoder caches key on these
+        memory.m_vu1CodeGeneration.fetch_add(1, std::memory_order_relaxed);
+        memory.m_path3Masked = in.boolean();
+        memory.m_vif1PendingPath2ImageQwc = in.u32();
+        memory.m_vif1PendingPath2DirectHl = in.boolean();
+        memory.m_path3MaskedFifo.clear();
+        const size_t masked = in.count(8u);
+        for (size_t i = 0; i < masked && in.ok(); ++i)
+            in.podVector(memory.m_path3MaskedFifo.emplace_back());
+        for (auto *transfers : {&memory.m_pendingGifTransfers, &memory.m_pendingVif0Transfers,
+                                &memory.m_pendingVif1Transfers})
+        {
+            transfers->clear();
+            const size_t count = in.count(17u);
+            for (size_t i = 0; i < count && in.ok(); ++i)
+            {
+                auto &transfer = transfers->emplace_back();
+                transfer.fromScratchpad = in.boolean();
+                transfer.srcAddr = in.u32();
+                transfer.qwc = in.u32();
+                in.podVector(transfer.chainData);
+            }
+        }
+        {
+            std::lock_guard<std::mutex> lock(memory.m_completedDmacMutex);
+            in.podVector(memory.m_completedDmacCauses);
+        }
+        in.pod(memory.m_eeTimers);
+        GifArbiter &arbiter = runtime.m_gifArbiter;
+        arbiter.m_queue.clear();
+        const size_t queued = in.count(11u);
+        for (size_t i = 0; i < queued && in.ok(); ++i)
+        {
+            GifArbiterPacket &packet = arbiter.m_queue.emplace_back();
+            in.pod(packet.pathId);
+            packet.path2DirectHl = in.boolean();
+            packet.path3Image = in.boolean();
+            in.podVector(packet.data);
+        }
+    }
+
+    // ---------------------------------------------------------------- runtime kernel state
+    static void saveKernel(PS2Runtime &runtime, ps2x::StateWriter &out)
+    {
+        out.pod(runtime.m_cpuContext);
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_eeKernelStateMutex);
+            const std::map<int, std::vector<PS2Runtime::EeExitHandlerRegistration>> handlers(
+                runtime.m_eeExitHandlers.begin(), runtime.m_eeExitHandlers.end());
+            out.u64(handlers.size());
+            for (const auto &[thread, registrations] : handlers)
+            {
+                out.i32(thread);
+                out.podVector(registrations);
+            }
+            out.podMap(runtime.m_eeSyscallOverrides);
+            std::vector<uint32_t> mirrors(runtime.m_eeSyscallMirrorAddresses.begin(), runtime.m_eeSyscallMirrorAddresses.end());
+            std::sort(mirrors.begin(), mirrors.end());
+            out.podVector(mirrors);
+        }
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_guestHeapMutex);
+            out.podVector(runtime.m_guestHeapBlocks);
+            out.u32(runtime.m_guestHeapBase);
+            out.u32(runtime.m_guestHeapEnd);
+            out.u32(runtime.m_guestHeapLimit);
+            out.u32(runtime.m_guestHeapSuggestedBase);
+            out.boolean(runtime.m_guestHeapConfigured);
+        }
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_asyncCallbackStackMutex);
+            out.u32(runtime.m_asyncCallbackStackFloor);
+            out.u32(runtime.m_asyncCallbackStackTop);
+        }
+        out.u64(runtime.m_loadedModules.size());
+        for (const auto &module : runtime.m_loadedModules)
+        {
+            out.string(module.name);
+            out.u32(module.baseAddress);
+            out.u64(module.size);
+            out.boolean(module.active);
+        }
+    }
+
+    static void loadKernel(PS2Runtime &runtime, ps2x::StateReader &in)
+    {
+        in.pod(runtime.m_cpuContext);
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_eeKernelStateMutex);
+            runtime.m_eeExitHandlers.clear();
+            const size_t handlers = in.count(12u);
+            for (size_t i = 0; i < handlers && in.ok(); ++i)
+            {
+                const int thread = in.i32();
+                in.podVector(runtime.m_eeExitHandlers[thread]);
+            }
+            in.podMap(runtime.m_eeSyscallOverrides);
+            std::vector<uint32_t> mirrors;
+            in.podVector(mirrors);
+            runtime.m_eeSyscallMirrorAddresses = std::unordered_set<uint32_t>(mirrors.begin(), mirrors.end());
+        }
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_guestHeapMutex);
+            in.podVector(runtime.m_guestHeapBlocks);
+            runtime.m_guestHeapBase = in.u32();
+            runtime.m_guestHeapEnd = in.u32();
+            runtime.m_guestHeapLimit = in.u32();
+            runtime.m_guestHeapSuggestedBase = in.u32();
+            runtime.m_guestHeapConfigured = in.boolean();
+        }
+        {
+            std::lock_guard<std::mutex> lock(runtime.m_asyncCallbackStackMutex);
+            runtime.m_asyncCallbackStackFloor = in.u32();
+            runtime.m_asyncCallbackStackTop = in.u32();
+        }
+        runtime.m_loadedModules.clear();
+        const size_t modules = in.count(17u);
+        for (size_t i = 0; i < modules && in.ok(); ++i)
+        {
+            auto &module = runtime.m_loadedModules.emplace_back();
+            module.name = in.string();
+            module.baseAddress = in.u32();
+            module.size = static_cast<size_t>(in.u64());
+            module.active = in.boolean();
+        }
+    }
+
+    // ---------------------------------------------------------------- scheduler
+    static void saveWait(const EeWaitState &wait, ps2x::StateWriter &out)
+    {
+        out.pod(wait.reason);
+        out.u8(static_cast<uint8_t>(wait.payload.index()));
+        std::visit([&](const auto &payload) {
+            using T = std::decay_t<decltype(payload)>;
+            if constexpr (!std::is_same_v<T, std::monostate>)
+                out.pod(payload);
+        }, wait.payload);
+    }
+
+    static void loadWait(EeWaitState &wait, ps2x::StateReader &in)
+    {
+        in.pod(wait.reason);
+        wait.completion = {};
+        switch (in.u8())
+        {
+        case 1: { EeSemaphoreWait w{}; in.pod(w); wait.payload = w; break; }
+        case 2: { EeEventFlagWait w{}; in.pod(w); wait.payload = w; break; }
+        case 3: { EeVSyncWait w{}; in.pod(w); wait.payload = w; break; }
+        case 4: { EeExternalWait w{}; in.pod(w); wait.payload = w; break; }
+        default: wait.payload = std::monostate{}; break;
+        }
+    }
+
+    static void saveInvocations(const std::vector<GuestInvocation> &list, ps2x::StateWriter &out)
+    {
+        out.u64(list.size());
+        for (const GuestInvocation &invocation : list)
+        {
+            out.pod(invocation.kind);
+            out.u64(invocation.sequence);
+            out.u64(invocation.tag);
+            out.pod(invocation.context);
+        }
+    }
+
+    static void loadInvocations(std::vector<GuestInvocation> &list, ps2x::StateReader &in)
+    {
+        list.clear();
+        const size_t count = in.count(17u);
+        for (size_t i = 0; i < count && in.ok(); ++i)
+        {
+            GuestInvocation &invocation = list.emplace_back();
+            in.pod(invocation.kind);
+            invocation.sequence = in.u64();
+            invocation.tag = in.u64();
+            in.pod(invocation.context);
+        }
+    }
+
+    static void saveScheduler(EeScheduler &s, ps2x::StateWriter &out)
+    {
+        for (const auto &queue : s.m_readyQueues)
+            out.podVector(std::vector<int>(queue.begin(), queue.end()));
+        const std::map<int, const GuestThread *> threads = [&] {
+            std::map<int, const GuestThread *> m;
+            for (const auto &[id, t] : s.m_threads)
+                m.emplace(id, &t);
+            return m;
+        }();
+        out.u64(threads.size());
+        for (const auto &[id, t] : threads)
+        {
+            out.i32(id);
+            out.i32(t->id);
+            out.pod(t->context);
+            out.u32(t->entry); out.u32(t->stack); out.u32(t->stackSize); out.u32(t->gp);
+            out.u32(t->attr); out.u32(t->option); out.u32(t->arg);
+            out.i32(t->initialPriority); out.i32(t->currentPriority);
+            out.pod(t->status);
+            out.i32(t->suspendCount);
+            out.u32(t->wakeupCount);
+            out.boolean(t->ownsStack);
+            out.u32(t->tlsBase);
+            saveWait(t->wait, out);
+            saveInvocations(t->invocations, out);
+        }
+        auto saveObjects = [&](const auto &map, auto writeOne) {
+            std::map<int, const typename std::decay_t<decltype(map)>::mapped_type *> ordered;
+            for (const auto &[id, object] : map)
+                ordered.emplace(id, &object);
+            out.u64(ordered.size());
+            for (const auto &[id, object] : ordered)
+            {
+                out.i32(id);
+                writeOne(*object);
+            }
+        };
+        saveObjects(s.m_semaphores, [&](const EeSemaphore &x) {
+            out.i32(x.id); out.i32(x.count); out.i32(x.maxCount); out.i32(x.initCount);
+            out.u32(x.attr); out.u32(x.option);
+            out.podVector(std::vector<int>(x.waiters.begin(), x.waiters.end()));
+        });
+        saveObjects(s.m_eventFlags, [&](const EeEventFlag &x) {
+            out.i32(x.id); out.u32(x.attr); out.u32(x.option); out.u32(x.initBits); out.u32(x.bits);
+            out.podVector(std::vector<int>(x.waiters.begin(), x.waiters.end()));
+        });
+        out.podMap(s.m_alarms);
+        out.podMap(s.m_intcHandlers);
+        out.podMap(s.m_dmacHandlers);
+        const int ints[] = {s.m_nextThreadId, s.m_nextInvocationThreadId, s.m_nextSemaphoreId, s.m_nextEventFlagId,
+                            s.m_nextAlarmId, s.m_nextIntcHandlerId, s.m_nextDmacHandlerId, s.m_intcHeadOrder,
+                            s.m_intcTailOrder, s.m_dmacHeadOrder, s.m_dmacTailOrder, s.m_currentThreadId};
+        out.pod(ints);
+        out.u32(s.m_enabledIntcMask);
+        out.u32(s.m_enabledDmacMask);
+        out.boolean(s.m_rescheduleRequested);
+        out.boolean(s.m_timeSliceExpired);
+        out.boolean(s.m_insideInterrupt);
+        out.u32(s.m_pendingEeTimerInterrupts);
+        out.u64(s.m_eeCycle);
+        out.u64(s.m_sliceEndCycle);
+        {
+            std::lock_guard<std::mutex> lock(s.m_eventMutex);
+            out.podVector(std::vector<EeEvent>(s.m_events.begin(), s.m_events.end()));
+            // Host deadlines are kept relative to the moment of the save.
+            const auto now = std::chrono::steady_clock::now();
+            out.u64(s.m_deadlines.size());
+            for (const auto &d : s.m_deadlines)
+            {
+                out.u64(d.deadlineCycle);
+                out.i64(std::chrono::duration_cast<std::chrono::nanoseconds>(d.hostDeadline - now).count());
+                out.pod(d.event);
+                out.u64(d.sequence);
+            }
+            out.u64(s.m_eventSequence);
+        }
+        saveInvocations(std::vector<GuestInvocation>(s.m_pendingInvocations.begin(), s.m_pendingInvocations.end()), out);
+        out.u64(s.m_invocationSequence);
+        out.u64(s.m_vsyncTick);
+        out.u32(s.m_vsyncFlagAddress);
+        out.u32(s.m_vsyncTickAddress);
+        out.u32(s.m_gsVSyncCallback);
+        out.u32(s.m_gsVSyncCallbackGp);
+        out.u32(s.m_gsVSyncCallbackSp);
+        out.podMap(s.m_invocationStackTops);
+    }
+
+    static void loadScheduler(EeScheduler &s, ps2x::StateReader &in)
+    {
+        for (auto &queue : s.m_readyQueues)
+        {
+            std::vector<int> ids;
+            in.podVector(ids);
+            queue.assign(ids.begin(), ids.end());
+        }
+        s.m_threads.clear();
+        const size_t threads = in.count(16u);
+        for (size_t i = 0; i < threads && in.ok(); ++i)
+        {
+            const int key = in.i32();
+            GuestThread &t = s.m_threads[key];
+            t.id = in.i32();
+            in.pod(t.context);
+            t.entry = in.u32(); t.stack = in.u32(); t.stackSize = in.u32(); t.gp = in.u32();
+            t.attr = in.u32(); t.option = in.u32(); t.arg = in.u32();
+            t.initialPriority = in.i32(); t.currentPriority = in.i32();
+            in.pod(t.status);
+            t.suspendCount = in.i32();
+            t.wakeupCount = in.u32();
+            t.ownsStack = in.boolean();
+            t.tlsBase = in.u32();
+            loadWait(t.wait, in);
+            t.resumeCompletion = {};
+            loadInvocations(t.invocations, in);
+        }
+        s.m_semaphores.clear();
+        const size_t semaphores = in.count(8u);
+        for (size_t i = 0; i < semaphores && in.ok(); ++i)
+        {
+            EeSemaphore &x = s.m_semaphores[in.i32()];
+            x.id = in.i32(); x.count = in.i32(); x.maxCount = in.i32(); x.initCount = in.i32();
+            x.attr = in.u32(); x.option = in.u32();
+            std::vector<int> waiters;
+            in.podVector(waiters);
+            x.waiters.assign(waiters.begin(), waiters.end());
+        }
+        s.m_eventFlags.clear();
+        const size_t flags = in.count(8u);
+        for (size_t i = 0; i < flags && in.ok(); ++i)
+        {
+            EeEventFlag &x = s.m_eventFlags[in.i32()];
+            x.id = in.i32(); x.attr = in.u32(); x.option = in.u32(); x.initBits = in.u32(); x.bits = in.u32();
+            std::vector<int> waiters;
+            in.podVector(waiters);
+            x.waiters.assign(waiters.begin(), waiters.end());
+        }
+        in.podMap(s.m_alarms);
+        in.podMap(s.m_intcHandlers);
+        in.podMap(s.m_dmacHandlers);
+        int ints[12] = {};
+        in.pod(ints);
+        s.m_nextThreadId = ints[0]; s.m_nextInvocationThreadId = ints[1]; s.m_nextSemaphoreId = ints[2];
+        s.m_nextEventFlagId = ints[3]; s.m_nextAlarmId = ints[4]; s.m_nextIntcHandlerId = ints[5];
+        s.m_nextDmacHandlerId = ints[6]; s.m_intcHeadOrder = ints[7]; s.m_intcTailOrder = ints[8];
+        s.m_dmacHeadOrder = ints[9]; s.m_dmacTailOrder = ints[10]; s.m_currentThreadId = ints[11];
+        s.m_enabledIntcMask = in.u32();
+        s.m_enabledDmacMask = in.u32();
+        s.m_rescheduleRequested = in.boolean();
+        s.m_timeSliceExpired = in.boolean();
+        s.m_insideInterrupt = in.boolean();
+        s.m_pendingEeTimerInterrupts = in.u32();
+        s.m_eeCycle = in.u64();
+        s.m_sliceEndCycle = in.u64();
+        std::vector<EeEvent> restoredEvents;
+        {
+            std::lock_guard<std::mutex> lock(s.m_eventMutex);
+            std::vector<EeEvent> events;
+            in.podVector(events);
+            s.m_events.clear();
+            // Queued events are re-posted below (outside the lock): postEvent also sets
+            // the scheduler's "events queued" flag (tools/runtime-integration.cmake).
+            restoredEvents = std::move(events);
+            const auto now = std::chrono::steady_clock::now();
+            s.m_deadlines.clear();
+            const size_t deadlines = in.count(24u);
+            for (size_t i = 0; i < deadlines && in.ok(); ++i)
+            {
+                auto &d = s.m_deadlines.emplace_back();
+                d.deadlineCycle = in.u64();
+                d.hostDeadline = now + std::chrono::nanoseconds(in.i64());
+                in.pod(d.event);
+                d.sequence = in.u64();
+            }
+            s.m_eventSequence = in.u64();
+            // As EeScheduler::updateNextDeadline (not called: see loadVu).
+            uint64_t next = 0u;
+            bool any = false;
+            for (const auto &d : s.m_deadlines)
+                if (!any || d.deadlineCycle < next)
+                {
+                    next = d.deadlineCycle;
+                    any = true;
+                }
+            s.m_nextDeadlineCycle.store(any ? next : 0u, std::memory_order_release);
+        }
+        {
+            std::vector<GuestInvocation> pending;
+            loadInvocations(pending, in);
+            s.m_pendingInvocations.clear();
+            for (GuestInvocation &invocation : pending)
+                s.m_pendingInvocations.push_back(std::move(invocation));
+        }
+        s.m_invocationSequence = in.u64();
+        s.m_vsyncTick = in.u64();
+        s.m_vsyncFlagAddress = in.u32();
+        s.m_vsyncTickAddress = in.u32();
+        s.m_gsVSyncCallback = in.u32();
+        s.m_gsVSyncCallbackGp = in.u32();
+        s.m_gsVSyncCallbackSp = in.u32();
+        in.podMap(s.m_invocationStackTops);
+        for (const EeEvent &event : restoredEvents)
+            s.postEvent(event);
+    }
+
+    // ---------------------------------------------------------------- GS
+    static bool saveGs(PS2Runtime &runtime, ps2x::StateWriter &out)
+    {
+        GS &gs = runtime.m_gs;
+        std::lock_guard<std::recursive_mutex> lock(gs.m_stateMutex);
+        if (!suikodenGsBackendSave(gs.m_backend.get(), out)) // drains the GS worker first
+            return false;
+        {
+            void suikodenPgsCopyVram(uint8_t *dst, size_t size); // GPU-only mode: its VRAM is the real one
+            suikodenPgsCopyVram(gs.m_localMemoryStorage, gs.m_localMemorySize);
+        }
+        out.blob(gs.m_localMemoryStorage, gs.m_localMemorySize);
+        out.pod(gs.m_ctx);
+        out.pod(gs.m_prim);
+        out.pod(gs.m_primRegister);
+        out.pod(gs.m_prmodeRegister);
+        const uint8_t colors[] = {gs.m_curR, gs.m_curG, gs.m_curB, gs.m_curA, gs.m_curFog, gs.m_fogR, gs.m_fogG, gs.m_fogB};
+        out.pod(colors);
+        out.pod(gs.m_curQ); out.pod(gs.m_curS); out.pod(gs.m_curT);
+        out.u16(gs.m_curU); out.u16(gs.m_curV);
+        out.boolean(gs.m_prmodecont); out.boolean(gs.m_pabe);
+        out.u64(gs.m_scanmsk); out.u64(gs.m_dimx); out.u64(gs.m_dthe); out.u64(gs.m_colclamp);
+        out.pod(gs.m_texa); out.pod(gs.m_texclut); out.pod(gs.m_bitbltbuf); out.pod(gs.m_trxpos); out.pod(gs.m_trxreg);
+        out.u32(gs.m_trxdir);
+        out.pod(gs.m_vtxQueue);
+        out.i32(gs.m_vtxCount); out.i32(gs.m_vtxIndex);
+        out.u32(gs.m_lastDisplayBaseBytes);
+        out.pod(gs.m_preferredDisplaySourceFrame);
+        out.u32(gs.m_preferredDisplayDestFbp);
+        out.boolean(gs.m_hasPreferredDisplaySource);
+        return true;
+    }
+
+    static bool loadGs(PS2Runtime &runtime, ps2x::StateReader &in)
+    {
+        GS &gs = runtime.m_gs;
+        std::lock_guard<std::recursive_mutex> lock(gs.m_stateMutex);
+        if (!suikodenGsBackendLoad(gs.m_backend.get(), in))
+            return false;
+        in.blob(gs.m_localMemoryStorage, gs.m_localMemorySize);
+        in.pod(gs.m_ctx);
+        in.pod(gs.m_prim);
+        in.pod(gs.m_primRegister);
+        in.pod(gs.m_prmodeRegister);
+        uint8_t c[8] = {};
+        in.pod(c);
+        gs.m_curR = c[0]; gs.m_curG = c[1]; gs.m_curB = c[2]; gs.m_curA = c[3];
+        gs.m_curFog = c[4]; gs.m_fogR = c[5]; gs.m_fogG = c[6]; gs.m_fogB = c[7];
+        in.pod(gs.m_curQ); in.pod(gs.m_curS); in.pod(gs.m_curT);
+        gs.m_curU = in.u16(); gs.m_curV = in.u16();
+        gs.m_prmodecont = in.boolean(); gs.m_pabe = in.boolean();
+        gs.m_scanmsk = in.u64(); gs.m_dimx = in.u64(); gs.m_dthe = in.u64(); gs.m_colclamp = in.u64();
+        in.pod(gs.m_texa); in.pod(gs.m_texclut); in.pod(gs.m_bitbltbuf); in.pod(gs.m_trxpos); in.pod(gs.m_trxreg);
+        gs.m_trxdir = in.u32();
+        in.pod(gs.m_vtxQueue);
+        gs.m_vtxCount = in.i32(); gs.m_vtxIndex = in.i32();
+        gs.m_lastDisplayBaseBytes = in.u32();
+        in.pod(gs.m_preferredDisplaySourceFrame);
+        gs.m_preferredDisplayDestFbp = in.u32();
+        gs.m_hasPreferredDisplaySource = in.boolean();
+        return true;
+    }
+
+    // ---------------------------------------------------------------- VU
+    static void saveVu(PS2Runtime &runtime, ps2x::StateWriter &out)
+    {
+        for (const VU1Interpreter *unit : {&runtime.m_vu0, &runtime.m_vu1})
+        {
+            out.pod(unit->m_state);
+            out.u64(unit->m_cycle);
+        }
+    }
+
+    static void loadVu(PS2Runtime &runtime, ps2x::StateReader &in)
+    {
+        for (VU1Interpreter *unit : {&runtime.m_vu0, &runtime.m_vu1})
+        {
+            in.pod(unit->m_state);
+            unit->m_cycle = in.u64();
+            // A microprogram drains its pipelines when it ends (states are taken between
+            // programs) and every MSCAL resets them. Private member functions are not
+            // called from this file: MSVC mangles access into their names.
+            unit->m_decodedCodeCacheValid = false;
+        }
+    }
+
+    // ---------------------------------------------------------------- HLE libraries
+    static void hle(ps2x::StateWriter *out, ps2x::StateReader *in)
+    {
+        suikodenSsSif(out, in);
+        suikodenSsCd(out, in);
+        suikodenSsDma(out, in);
+        suikodenSsAudio(out, in);
+        suikodenSsPad(out, in);
+        suikodenSsMc(out, in);
+        suikodenSsMpeg(out, in);
+        // Syscall-level state (Kernel/Syscalls/Helpers/State.h), as in the transformers port.
+        if (out)
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_rpc_mutex);
+                out->podMap(g_rpc_servers);
+                out->podMap(g_rpc_clients);
+                out->boolean(g_rpc_initialized);
+                out->u32(g_rpc_next_id);
+                out->u32(g_rpc_packet_index);
+                out->u32(g_rpc_server_index);
+                out->u32(g_rpc_active_queue);
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_bootmode_mutex);
+                out->boolean(g_bootmode_initialized);
+                out->u32(g_bootmode_pool_offset);
+                out->podMap(g_bootmode_addresses);
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_tls_mutex);
+                out->u32(g_tls_index);
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_osd_mutex);
+                out->boolean(g_osd_config_initialized);
+                out->u32(g_osd_config_raw);
+                out->u32(g_osd_config2_raw);
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_ps2_path_mutex);
+                out->string(g_ps2_cwd_device);
+            }
+            std::lock_guard<std::mutex> lock(g_sif_module_mutex);
+            const std::map<int32_t, const SifModuleRecord *> modules = [] {
+                std::map<int32_t, const SifModuleRecord *> m;
+                for (const auto &[id, record] : g_sif_modules_by_id)
+                    m.emplace(id, &record);
+                return m;
+            }();
+            out->u64(modules.size());
+            for (const auto &[id, record] : modules)
+            {
+                out->i32(id);
+                out->i32(record->id);
+                out->string(record->path);
+                out->string(record->pathKey);
+                out->u32(record->refCount);
+                out->boolean(record->loaded);
+            }
+            const std::map<std::string, int32_t> ids(g_sif_module_id_by_path.begin(), g_sif_module_id_by_path.end());
+            out->u64(ids.size());
+            for (const auto &[key, id] : ids)
+            {
+                out->string(key);
+                out->i32(id);
+            }
+            out->i32(g_next_sif_module_id);
+            return;
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_rpc_mutex);
+            in->podMap(g_rpc_servers);
+            in->podMap(g_rpc_clients);
+            g_rpc_initialized = in->boolean();
+            g_rpc_next_id = in->u32();
+            g_rpc_packet_index = in->u32();
+            g_rpc_server_index = in->u32();
+            g_rpc_active_queue = in->u32();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_bootmode_mutex);
+            g_bootmode_initialized = in->boolean();
+            g_bootmode_pool_offset = in->u32();
+            in->podMap(g_bootmode_addresses);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_tls_mutex);
+            g_tls_index = in->u32();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_osd_mutex);
+            g_osd_config_initialized = in->boolean();
+            g_osd_config_raw = in->u32();
+            g_osd_config2_raw = in->u32();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_ps2_path_mutex);
+            g_ps2_cwd_device = in->string();
+        }
+        std::lock_guard<std::mutex> lock(g_sif_module_mutex);
+        g_sif_modules_by_id.clear();
+        g_sif_module_id_by_path.clear();
+        const size_t modules = in->count(21u);
+        for (size_t i = 0; i < modules && in->ok(); ++i)
+        {
+            const int32_t id = in->i32();
+            SifModuleRecord record;
+            record.id = in->i32();
+            record.path = in->string();
+            record.pathKey = in->string();
+            record.refCount = in->u32();
+            record.loaded = in->boolean();
+            g_sif_modules_by_id.emplace(id, std::move(record));
+        }
+        const size_t ids = in->count(8u);
+        for (size_t i = 0; i < ids && in->ok(); ++i)
+        {
+            std::string key = in->string();
+            const int32_t id = in->i32();
+            g_sif_module_id_by_path.emplace(std::move(key), id);
+        }
+        g_next_sif_module_id = in->i32();
+    }
+
+    // ---------------------------------------------------------------- whole machine
+    static bool save(PS2Runtime &runtime, EeScheduler &scheduler, const std::string &path, std::string &reason)
+    {
+        std::vector<std::pair<uint32_t, ps2x::StateWriter>> sections;
+        auto section = [&](uint32_t t) -> ps2x::StateWriter & { return sections.emplace_back(t, ps2x::StateWriter{}).second; };
+        {
+            auto &info = section(tag('I', 'N', 'F', 'O'));
+            info.u64(layoutFingerprint());
+            info.u64(scheduler.m_vsyncTick);
+        }
+        saveMemory(runtime, section(tag('E', 'E', 'M', 'M')));
+        saveKernel(runtime, section(tag('E', 'E', 'K', 'N')));
+        saveScheduler(scheduler, section(tag('S', 'C', 'H', 'D')));
+        if (!saveGs(runtime, section(tag('G', 'S', ' ', ' '))))
+        {
+            reason = "the GS backend cannot be saved";
+            return false;
+        }
+        saveVu(runtime, section(tag('V', 'U', ' ', ' ')));
+        suikodenIopSubsystemSave(*runtime.m_iopSubsystem, section(tag('I', 'O', 'P', ' ')));
+        hle(&section(tag('H', 'L', 'E', ' ')), nullptr);
+        suikoden5OverridesSave(section(tag('O', 'V', 'R', 'D')));
+
+        std::ofstream file(path, std::ios::binary);
+        if (!file)
+        {
+            reason = "cannot write " + path;
+            return false;
+        }
+        file.write(kMagic, sizeof(kMagic));
+        file.write(reinterpret_cast<const char *>(&kVersion), sizeof(kVersion));
+        const uint32_t count = static_cast<uint32_t>(sections.size());
+        file.write(reinterpret_cast<const char *>(&count), sizeof(count));
+        for (const auto &[t, writer] : sections)
+        {
+            const uint64_t size = writer.data().size();
+            file.write(reinterpret_cast<const char *>(&t), sizeof(t));
+            file.write(reinterpret_cast<const char *>(&size), sizeof(size));
+            file.write(reinterpret_cast<const char *>(writer.data().data()), static_cast<std::streamsize>(size));
+        }
+        return static_cast<bool>(file);
+    }
+
+    static bool load(PS2Runtime &runtime, EeScheduler &scheduler, const std::string &path, std::string &reason)
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (bytes.size() < 16u || std::memcmp(bytes.data(), kMagic, sizeof(kMagic)) != 0)
+        {
+            reason = "not a state file: " + path;
+            return false;
+        }
+        uint32_t version = 0, count = 0;
+        std::memcpy(&version, bytes.data() + 8, 4);
+        std::memcpy(&count, bytes.data() + 12, 4);
+        if (version != kVersion)
+        {
+            reason = "state version " + std::to_string(version) + ", this build reads " + std::to_string(kVersion);
+            return false;
+        }
+        std::map<uint32_t, std::pair<const uint8_t *, size_t>> sections;
+        size_t position = 16u;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (bytes.size() - position < 12u)
+            {
+                reason = "truncated state";
+                return false;
+            }
+            uint32_t t = 0;
+            uint64_t size = 0;
+            std::memcpy(&t, bytes.data() + position, 4);
+            std::memcpy(&size, bytes.data() + position + 4, 8);
+            position += 12u;
+            if (size > bytes.size() - position)
+            {
+                reason = "truncated state";
+                return false;
+            }
+            sections[t] = {bytes.data() + position, static_cast<size_t>(size)};
+            position += static_cast<size_t>(size);
+        }
+        auto reader = [&](uint32_t t) {
+            const auto it = sections.find(t);
+            return it == sections.end() ? ps2x::StateReader{} : ps2x::StateReader(it->second.first, it->second.second);
+        };
+        {
+            auto info = reader(tag('I', 'N', 'F', 'O'));
+            if (info.u64() != layoutFingerprint())
+            {
+                reason = "state made by a build with another structure layout";
+                return false;
+            }
+        }
+        bool ok = true;
+        auto apply = [&](uint32_t t, const char *name, auto read) {
+            auto in = reader(t);
+            read(in);
+            if (!in.ok() || !in.atEnd())
+            {
+                std::fprintf(stderr, "[STATE] section %s did not load cleanly (%zu bytes left)\n", name, in.remaining());
+                ok = false;
+            }
+        };
+        apply(tag('E', 'E', 'M', 'M'), "EEMM", [&](ps2x::StateReader &in) { loadMemory(runtime, in); });
+        apply(tag('E', 'E', 'K', 'N'), "EEKN", [&](ps2x::StateReader &in) { loadKernel(runtime, in); });
+        apply(tag('S', 'C', 'H', 'D'), "SCHD", [&](ps2x::StateReader &in) { loadScheduler(scheduler, in); });
+        apply(tag('G', 'S', ' ', ' '), "GS", [&](ps2x::StateReader &in) { if (!loadGs(runtime, in)) in.fail(); });
+        apply(tag('V', 'U', ' ', ' '), "VU", [&](ps2x::StateReader &in) { loadVu(runtime, in); });
+        apply(tag('I', 'O', 'P', ' '), "IOP", [&](ps2x::StateReader &in) { suikodenIopSubsystemLoad(*runtime.m_iopSubsystem, in); });
+        apply(tag('H', 'L', 'E', ' '), "HLE", [&](ps2x::StateReader &in) { hle(nullptr, &in); });
+        apply(tag('O', 'V', 'R', 'D'), "OVRD", [&](ps2x::StateReader &in) { suikoden5OverridesLoad(in); });
+        {
+            // The frame counter compares DISPFB1 with its value at the last VBlank.
+            extern std::atomic<uint64_t> g_suikodenLastDispfb;
+            g_suikodenLastDispfb.store(runtime.m_memory.gs_regs.dispfb1, std::memory_order_relaxed);
+        }
+        if (!ok)
+            reason = "some sections did not load cleanly";
+        return ok;
+    }
+
+    // Called at the top of every EE dispatcher loop iteration.
+    static void hook(EeScheduler &scheduler)
+    {
+        PS2Runtime &runtime = scheduler.m_runtime;
+        static const std::string loadPath = [] { const char *v = std::getenv("SUIKODEN_LOAD_STATE"); return std::string(v ? v : ""); }();
+        if (!loadPath.empty() && !g_loadDone.load(std::memory_order_relaxed))
+        {
+            if (!busyReason(runtime, scheduler).empty())
+                return;
+            g_loadDone.store(true, std::memory_order_relaxed);
+            std::string reason;
+            const auto start = std::chrono::steady_clock::now();
+            const bool ok = load(runtime, scheduler, loadPath, reason);
+            extern std::atomic<uint64_t> g_suikodenFlipCount;
+            std::fprintf(stderr, "[STATE] load %s: %s (%lld ms, VBlank %llu, frame %llu)\n", loadPath.c_str(), ok ? "ok" : reason.c_str(),
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
+                         static_cast<unsigned long long>(scheduler.m_vsyncTick), static_cast<unsigned long long>(g_suikodenFlipCount.load()));
+            std::fflush(stderr);
+            if (!ok)
+                std::abort(); // a half-loaded machine must not run on
+            g_loadFinished.store(true, std::memory_order_release);
+            return;
+        }
+        if (g_hotLoadRequested.load(std::memory_order_acquire) && busyReason(runtime, scheduler).empty())
+        {
+            g_hotLoadRequested.store(false, std::memory_order_release);
+            std::string path = stateDir() + "/quick.state";
+            if (!std::ifstream(path, std::ios::binary) && !loadPath.empty())
+                path = loadPath;
+            std::string reason;
+            const bool ok = load(runtime, scheduler, path, reason);
+            extern std::atomic<uint64_t> g_suikodenFlipCount;
+            std::fprintf(stderr, "[STATE] hotkey load %s: %s (frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),
+                         static_cast<unsigned long long>(g_suikodenFlipCount.load()));
+            suikodenToast(ok ? "State loaded" : "State load failed: " + reason);
+            std::fflush(stderr);
+            if (!ok)
+                std::abort(); // a half-loaded machine must not run on
+            return;
+        }
+        if (!g_saveRequested.load(std::memory_order_acquire))
+            return;
+        std::string path;
+        {
+            std::lock_guard<std::mutex> lock(g_requestMutex);
+            path = g_saveRequest;
+            if (g_saveRequestTick == 0)
+                g_saveRequestTick = scheduler.m_vsyncTick + 1u;
+        }
+        const std::string busy = busyReason(runtime, scheduler);
+        static uint64_t reportedFor = 0;
+        if (!busy.empty() && scheduler.m_vsyncTick > g_saveRequestTick + 120u && reportedFor != g_saveRequestTick)
+        {
+            reportedFor = g_saveRequestTick;
+            std::fprintf(stderr, "[STATE] save %s waiting: %s\n", path.c_str(), busy.c_str());
+        }
+        if (!busy.empty())
+        {
+            if (scheduler.m_vsyncTick > g_saveRequestTick + 600u)
+            {
+                std::fprintf(stderr, "[STATE] save %s refused: %s for 600 VBlanks\n", path.c_str(), busy.c_str());
+                suikodenToast("State not saved: " + busy);
+                g_saveRequested.store(false, std::memory_order_release);
+            }
+            return;
+        }
+        g_saveRequested.store(false, std::memory_order_release);
+        std::string reason;
+        const auto start = std::chrono::steady_clock::now();
+        const bool ok = save(runtime, scheduler, path, reason);
+        extern std::atomic<uint64_t> g_suikodenFlipCount;
+        std::fprintf(stderr, "[STATE] save %s: %s (%lld ms, VBlank %llu, frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),
+                     static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
+                     static_cast<unsigned long long>(scheduler.m_vsyncTick), static_cast<unsigned long long>(g_suikodenFlipCount.load()));
+        std::fflush(stderr);
+        const size_t slash = path.find_last_of("/\\");
+        suikodenToast(ok ? "State saved: " + path.substr(slash == std::string::npos ? 0 : slash + 1) : "State not saved: " + reason);
+    }
+};
+
+void suikodenSaveStateHook(EeScheduler &scheduler)
+{
+    PS2StateAccess::hook(scheduler);
+}
+
+// For runtime/suikoden5_pgs.cpp (paraLLEl-GS shadow mode): the GS front end's global
+// registers as raw GS register values, to give a paraLLEl-GS started mid-game (after a
+// state load) the settings the game wrote at boot. Order: PRMODECONT, COLCLAMP, DIMX, DTHE,
+// PABE, SCANMSK, TEXA, TEXCLUT, FOGCOL.
+void suikodenGsGlobalRegisters(void *gsPointer, uint64_t out[9])
+{
+    GS &gs = *static_cast<GS *>(gsPointer);
+    std::lock_guard<std::recursive_mutex> lock(gs.m_stateMutex);
+    out[0] = gs.m_prmodecont ? 1u : 0u;
+    out[1] = gs.m_colclamp;
+    out[2] = gs.m_dimx;
+    out[3] = gs.m_dthe;
+    out[4] = gs.m_pabe ? 1u : 0u;
+    out[5] = gs.m_scanmsk;
+    out[6] = uint64_t(gs.m_texa.ta0) | (uint64_t(gs.m_texa.aem ? 1u : 0u) << 15) | (uint64_t(gs.m_texa.ta1) << 32);
+    out[7] = uint64_t(gs.m_texclut.cbw) | (uint64_t(gs.m_texclut.cou) << 6) | (uint64_t(gs.m_texclut.cov) << 12);
+    out[8] = uint64_t(gs.m_fogR) | (uint64_t(gs.m_fogG) << 8) | (uint64_t(gs.m_fogB) << 16);
+}

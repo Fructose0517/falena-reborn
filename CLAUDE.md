@@ -1,0 +1,333 @@
+# Suikoden5-PC: instructions for agents
+
+Static recompilation of the US Suikoden V PS2 ELF (`SLUS_212.91`) to a native
+Windows x64 runtime, using PS2Recomp. **README.md is the source of truth** (ROADMAP.md tracks planned work and
+features): read
+"Current boot blocker" (newest sections at the end) and "Remaining port work"
+before changing anything. Every claim there is backed by an archived run in
+`private/attempts/<name>-<NN>/`; keep that standard.
+
+## Current state (2026-11-18)
+
+- Boot → intro movie (Enter skips) → title → New Game → name entry → Options →
+  opening boat scene → harbour field scene → Sol-Falena panorama → palace
+  audience → **Lordlake scene with Georg** (attempts 393-395, after the
+  IOP critical-section fix). The harbour runs at about 3.9 game frames
+  per second (3.2x the original).
+- The title emblem's cyan/black flecks are present in its PSMT8 source texture
+  (`private/attempts/gs-title-raw-vram-163/`). The name-entry red/black
+  background changes substantially between same-run captures 2.1 seconds apart.
+  The four observed PSMT8 texture/CLUT pages (`0x3100`/`0x311C`,
+  `0x3120`/`0x313C`, `0x3140`/`0x315C`, `0x3160`/`0x317C`) are byte-identical
+  across t=40/t=42 VRAM dumps (`private/attempts/gs-name-motion-vram-166/`).
+  Five further screenshots about one second apart
+  (`private/attempts/gs-name-motion-1s-168/`) each show a different pattern;
+  the displayed framebuffer base changes between samples. Whether the effect
+  matches the original PS2 remains unverified.
+- **Recent runtime fix, needs continued stress testing:** a failure trace caught
+  the dispatcher treating a recursive checkpoint-resume PC as a completed call.
+  The live `0x001C3D20`/`0x001C3780`/`0x001C2F90` frames total 0x90 bytes and
+  were left on the guest stack, making render routine `0x001C3F90` return to PC
+  0. The checked runtime patch only converts an unchanged target PC to the call
+  fallthrough when guest `$sp` and `$ra` are unchanged too. The Windows EE
+  regression passes; 15 selected post-fix probes (152-153 and 169-181),
+  including nine repeated name-confirmation runs through Options and three
+  later dialogue probes, showed no recurrence of the main-thread
+  `pc=00000000 run=0` failure signature, missing targets, or unhandled RPCs.
+  Continue longer play-session stress tests; this does not prove the
+  intermittent issue cannot recur.
+- **IRQ masking update:** generated `di`/`ei` instructions change COP0 Status
+  EIE (bit 16). The checked runtime integration now defers IRQ callbacks until
+  both EIE and IE (bit 0) are set and coalesces repeated pending occurrences of
+  the same registered handler while masked. The `suikoden_priority_test`
+  regression passes; post-patch probe 178 reached Options without missing
+  targets, unhandled RPCs, or the prior main-thread failure signature. Probes
+  179-181 reached the opening boat scene and advanced its dialogue across
+  multiple speakers; the longest ran to 188 seconds with no missing targets,
+  unhandled RPCs, or `pc=00000000 run=0` in their logs. All three report the
+  IOP warning `unhandled import modload:22`; the observed lookup for the loaded
+  CRI driver currently takes the zero fallback's "present" path, but a faithful
+  module-ID return is still outstanding. Player-controlled gameplay and
+  broader interrupt behavior remain unverified.
+- **Dock-transition black screen: diagnosed and fixed (README "The boat scene
+  is a movie background").** The boat scene draws 3D characters over the
+  streamed movie `/MOVIE/MOV1_01.PSS`; the black frames were the MPEG HLE's
+  blank picture. Two port defects: (1) `sceMpegGetPicture` parked the only
+  demux thread when frames ran out instead of calling the game's Nodata
+  callback, so `tools/ee-mpeg-nodata.cmake` now invokes it; (2) the statically
+  linked `sceMpegIsEnd` (`0x202968`) read a flag the HLE never sets, so the
+  movie never ended. `runtime/suikoden5_overrides.cpp` now routes it to the HLE,
+  which also treats sequence/program end as the end. Then two untranslated
+  targets were recovered (`0x28B1C0`, `0x172DC0`). The opening now passes the
+  movie end (`sceMpegReset` at ~306 s) to a later deck dialogue (Lyon and the
+  Prince).
+- **Fixed: wrong MMI `PEXEW` macro** (`tools/mmi-macros.cmake`; README "Cause:
+  wrong MMI PEXEW macro"). It corrupted VIF packets built on the EE, breaking
+  the name-entry background/Prince model and all harbour geometry. Header
+  changes need the PCH rebuilt: delete
+  `ps2xRuntime/CMakeFiles/ps2EntryRunner.dir/cmake_pch.cxx.pch` in the build dir
+  (about 10 minutes of rebuild).
+- **Fixed: `CVT.W.S` rounding** (now truncates/saturates like the R5900;
+  `tools/mmi-macros.cmake`): fixed the Prince's cyan face and the START icon.
+  Audit other FPU/MMI translations the same way (`tests/test_mmi_macros.py`).
+- **Fixed: DMA chain tag limit** (4096 → 2^20 in `tools/dma-chain-log.cmake`);
+  harbour frames have ~4.8k-tag VIF1 chains whose tail was dropped.
+- **Fixed: harbour visuals** (README "Harbour visuals fixed: two VIF/PATH3
+  defects"): VIF `UNPACK` V2 now writes X,Y,X,Y; V3 W follows PCSX2's memory
+  (V3-8/16: 0; V3-32: next source word on even vectors, 0 on odd; checked
+  against the harbour save state), and a PATH3 unmask (`MSKPATH3 0`) releases only one
+  EOP-terminated GIF packet; the game opens one window per draw batch to
+  stream textures into reused VRAM slots. Both are in
+  `tools/vif-unpack-log.cmake`. Harbour now matches the PCSX2 screenshot
+  (`private/attempts/harbour-path3-eop-269/`). Reference dump:
+  `private/reference/harbour-pcsx2.gs.zst` (`zstd -d`).
+- **Fixed: elliptical shadows** (README "Elliptical shadows: wrong-ABI libm
+  stubs"): the game's `fabs`/`cos`/`sin`/`atan`/`floor` are soft-float double
+  functions ($a0/$v0); the runtime's HLE stubs use $f12/$f0. `tools/project.py`
+  excludes them (`SOFT_FLOAT_DOUBLE_LIBM`) so guest code is translated. Check
+  any other libm/HLE stub against the guest ABI before trusting it.
+- **Fixed: IOP module arena leak** (README "IOP module arena leak"): stopped
+  modules now give their image space back; repeated CRI_ADXI loads had
+  exhausted the arena and hung the game on a black screen.
+- **Fixed: SQRT.S operand** (README "Cause found and fixed: SQRT.S operand"):
+  the R5900 takes SQRT.S from ft; PS2Recomp used fs for 43 of 92 sites.
+  `tools/project.py` rewrites them after every recompile. This fixed frustum
+  planes and the missing harbour foam. Audit other FPU encodings the same way.
+- **Fixed: grey 1px line on portraits/dialogue boxes and garbage bottom row**
+  (README "Grey line across portraits and dialogue boxes"): the GS interpolates
+  attributes at integer pixel coordinates; the rasterizer used pixel centres.
+  Fixed in `tools/gs-parallel-raster.cmake` (attempt 332).
+- **FPU audit:** `tools/audit_fpu.py` checks every translated COP1 instruction's
+  operands against its word; rerun after recompiles (all ~42,000 match).
+  Known remaining difference: EE FPU rounds toward zero, host to nearest.
+- **Movie flicker (user reports it gone since the split latch, 2026-11-18;
+  README "Movie flicker: presentation timing"):** decode (bit-identical to ffmpeg), GS drawing
+  (deterministic replay) and the frames handed to the window
+  (`--present-dump` + `tools/present_vs_reference.py`) are all verified
+  correct. Fixed a DISPFB/VRAM latch race (now latched on the EE thread at
+  VBlankStart) and a window without vsync (`FLAG_VSYNC_HINT`). `--vram`
+  captures are lock-free and can show half-drawn frames: never use them as
+  evidence of tearing. The bundled `ffmpeg.exe`/`ffprobe.exe` are in the build
+  dir under `ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin`.
+- **PCSX2 reference save state** at the harbour:
+  `private/reference/harbour-pcsx2.p2s` (zip with zstd members, extracted to
+  `private/reference/p2s/`: eeMemory.bin, vu1Memory.bin, GS.bin, ...). Used to
+  diff DMA chains, mesh lists and VU1 memory against our dumps.
+- **Read watchpoint:** `--read-watch ADDR,SIZE` (armed at `--write-watch-at`)
+  reports each guest PC that loads from a range; it found the culling path.
+- **Perf, 2026-11-19 (README "Harbour speed", "Band-parallel rasterisation"):**
+  harbour 3.9 → ~24 displayed frames per host second at `--speed 4` (attempt 449).
+  `SUIKODEN_HOST_PROFILE_CALLERS=Func,...` prints the calling chains of profiler
+  samples; the symbol `_NLG_Return2` is really memcpy.
+  Changes: the VU1 JIT from transformers-armada-recomp (`tools/vu1-jit.cmake`), the
+  presentation latch queued on the GS worker, 8 band rasteriser threads
+  (`SUIKODEN_GS_BANDS`), and backpressure of 2 game frames. Measure with
+  `SUIKODEN_FPS=1` (stderr) or F3 in the window. `SUIKODEN_GS_STATS=1` prints GS
+  barriers and producer waits. Captures now wait for the GS worker. Story timing at
+  a given emulated second changes with host speed: routes may need extra presses.
+- **Perf (older notes):** VU1 interpreter is ~70% of the EE thread at the
+  harbour (`harbour-profile-271`); cheap pipeline micro-optimisations gave
+  nothing (rejected patch in `private/notes/`). Plan: translate the game's VU1
+  microprograms ahead of time, with the interpreter as fallback. The replay
+  harness is ready (README "VU1 replay harness"): `--vu1-corpus S,N` records
+  calls, `suikoden_vu1_replay [--engine reference|lean] [--no-gs]` re-runs
+  them and diffs data, registers, cycles and XGKICK hashes. Reference corpus:
+  `private/attempts/vu1-corpus-harbour-352/vu1-corpus.bin` (exact replay).
+  Stage A done: lean run loop (`tools/vu1-lean.cmake`, default). Stage B in
+  progress: upper instructions specialised per word
+  (`runtime/suikoden5_vu1_upper.h`, table from `tools/vu1_translate.py` into
+  `private/generated/vu1/`; regenerate after new corpora). Exact on the
+  corpus. Per-pair cache, specialised lower ops, full-image tables and a
+  flag-slot bitmask: ~3.1x in replay; with the async GS backend 3.2x VU1
+  throughput in game (attempt 365). `--fallbacks`/`--profile` in
+  `suikoden_vu1_replay` show what remains. Later trims (store bitmask, XGKICK
+  memcpy) are exact but flat in game (attempt 371); lazy flag commit and GS
+  queue batching were tried and reverted. At the harbour 72% of the game
+  thread is inside VIF1 kicks ([VIF1KICK] with `--vu1-stats`); an MTVU-style
+  worker is ruled out (GIF_STAT read right after each kick, attempts
+  375-377). Block translation was built (`tools/vu1_blocks.py`, shared
+  helpers in `runtime/suikoden5_vu1_lean.h`): exact, but no gain in game
+  (attempt 378), so it is disabled by default (generated file moved to
+  `private/generated/vu1/disabled/`). The engine is at about 40 ns per VU1
+  cycle. SIMD lane math (`SUIKODEN_VU1_SIMD`) is exact but gave nothing:
+  ~45 ns per pair, ~58% bookkeeping in many small pieces. Only flag
+  liveness + static timing remains, at high complexity. Judge changes in game:
+  replay timings vary ~10% between runs. Only flags, Q, P, stores
+  and XGKICK are timing-visible. To pass env vars to the game from WSL,
+  `export VAR=...; export WSLENV="VAR:$WSLENV"` (inline assignment fails).
+- **Tracing EE data whose address moves between runs:**
+  `--write-watch 0x100000,0x1F00000 --write-watch-at S --write-watch-values HEX,HEX`
+  reports only stores of those exact 32-bit words.
+- **GS stream diffing:** `--gs-record S,D` writes our GIF packets plus ordering
+  markers (MSKPATH3/FLUSH/PATH3 queue) in PCSX2-dump record format;
+  `tools/gsdump_parse.py FILE --kicks --verts --state --xfers --markers`
+  dumps both formats; `suikoden_gs_replay` can replay ours after prefixing the
+  reference dump's header/state.
+- **Current blockers:** the harbour is still slow (about 3.9 game frames
+  per host second, 3.2x the original; VU1 is about half of the game thread),
+  but the game now gets past it. With `private/config/route-harbour-showall.steps`
+  (Message Spd "Show All") and `key:X:3000,wait:4` presses, it reaches a
+  Sol-Falena panorama, the palace audience and the Lordlake scene
+  (`harbour-showall-370`, `palace-iopcs-393`; steps in
+  `private/attempts/palace-fix-390/steps.txt`). GS
+  rasterisation runs on a worker thread (`runtime/suikoden5_gs_async.cpp`,
+  `SUIKODEN_GS_ASYNC=0` disables). Free movement is still untested. Name entry's cursor starts on "End"; the
+  route presses Triangle first.
+- **Other PS2Recomp ports:** transformers-armada-recomp (same PS2Recomp base,
+  137 patches) gave the MOVZ/MOVN, sign-branch, PHMADH and VIF V4-5 fixes (now
+  rewrites in `tools/project.py` / `tools/vif-unpack-log.cmake`). Its save
+  states (patch 0005) and `iop_spu2.cpp` (patch 0001) are the next candidates
+  to port (README "Other PS2 recompilation ports").
+- **Debug method that worked:** `--vu1-snapshot` + `tools/vu_sim.py` to separate
+  VU1 emulation faults from bad input data, then trace inputs back to EE code.
+- **Palace freeze: fixed (README "Palace freeze: IOP critical sections").**
+  The IOP emulator ignored `CpuSuspendIntr`. It preempted threads, ran HLE
+  callbacks and let EE RPCs in during critical sections. A CRI ADX request
+  list became circular, and IOP thread 27 spun at `CRI_ADXI .text+0x8248`.
+  `tools/iop-cd-buffer.cmake` now keeps the thread running until it resumes
+  interrupts. Three runs passed into the Lordlake scene (`palace-iopcs-393`
+  to `-395`); before, about half froze. Lesson: when the game "freezes" but
+  EE threads still run, check IOP threads (`--iop`) and disc reads
+  (`--cd-log`) first. Opt-in logs: `SUIKODEN_SPU_LOG=1`,
+  `SUIKODEN_IRQ_REPORT=1`. SPU2 voices are still not emulated (ENDX
+  stopgap).
+- **Palace freeze, second form: fixed (README "Palace freeze: RPC server priority").**
+  "E2004090216 : Specified handle is invalid." was CRI_ADXI stopping itself (+0xB140
+  fatal loop) after a stream thread (priority 39) used a ring buffer that an EE RPC had
+  destroyed. The RPC bridge ran server functions at once; now a request waits until no
+  IOP thread of higher priority than its server thread (recorded at sifcmd 17; states
+  keep/rebuild it) is ready. `SUIKODEN_IOP_RPC_PRIORITY=0` disables.
+- **Free movement reached (Lordlake, attempts 397-401).**
+  `private/config/route-lordlake.steps` with `--speed 4 --game 1700
+  --fast-until 1250` reaches the Lordlake field (`Exit Lordlake` label);
+  the D-pad walks the Prince. Story timing drifts between runs (one run was
+  ~100 s behind). **Colour wash fixed (attempt 422):** the sine/cosine table
+  at `*(gp+0x4354)+0x60` was wrong. The fix was the game's own newlib heap
+  plus translating newlib's float trig kernels (`__ieee754_rem_pio2f`,
+  `__kernel_sinf`, `__kernel_cosf`; `GUEST_SEMANTICS` in `tools/project.py`).
+  The table now matches the user's PCSX2 save state
+  `private/reference/lordlake-pcsx2.p2s` (extracted to `p2s-lordlake/`; zip
+  members are zstd, extract with Python + `zstd -d`). The street lamp's changing glow colour is the game's own 6-colour cycle (palette at 0x514DA0, README), not a defect. Lesson: runtime stubs that
+  replace game functions are suspect even when their ABI matches; prefer
+  translating the guest code.
+  The game's own newlib heap now runs instead of the runtime malloc stubs
+  (`tools/ee-guest-heap.cmake`, runtime heap at 0x1E80000-0x1F00000).
+  New tools: `--ee-dump S` (32 MiB EE RAM), `SUIKODEN_HOST_PACE=0@S`. `gsdump_parse.py --kicks` now
+  prints abe/tme/rgba (rgba printed as A,B,G,R hex).
+- **Fast-forward:** `--fast-until S` skips VU1 programs (no 3D drawn) until
+  emulated second S. The palace route with `--fast-until 850` takes about
+  11 minutes instead of 25.
+- **Dialogue-box 1 px steps (user report):** the steps reproduced in our frames
+  come from the box texture itself (attempt 362, README); a PCSX2 screenshot
+  of the same line is needed to show any real difference. User observation
+  (2026-11-18): the steps only appear when a portrait is next to the box, so
+  check the portrait-frame pieces first. 2026-11-23: box geometry matches a PS2 video frame of the same scene within ~1 px (`boat-lyon-743`); the video cannot show 1 px steps.
+- **Next priority (user request): faster iteration.** Save states are planned
+  in ROADMAP.md section 2; always prefer work that shortens debug rounds.
+- **Deterministic routes (use these):** `SUIKODEN_SCRIPT_CLOCK=flips SUIKODEN_SCRIPT_READS_PER_SEC=30` (pass via WSLENV) + `--speed 16 --game 6000` + `private/config/route-lordlake-det.steps` reaches Lordlake in ~10 min; identical runs give identical pictures. Moves: `key:DIR:#N` (N game frames). README "Deterministic routes: the flip clock".
+- **Save states (README "Save states"): use them.** Script step `save:NAME` writes `<attempt>/NAME.state`; `tools/probe.sh --load FILE -s "waitload,..."` starts there (Lordlake street in 18 s instead of 11 min). `untilf:N` waits for absolute frame N. States are refused while a movie decodes or a host closure is pending. Never call private member functions from `runtime/suikoden5_savestate.cpp` (MSVC mangles access).
+- **Sound (README "Sound: SPU2 model"), on by default in `tools/probe.sh` since 2026-11-21 (`--no-sound` for the old silent HLE stubs and IOP timing; routes and recordings made before may drift):** `SUIKODEN_SPU2=1` runs the transformers port's SPU2 model under the IOP and plays it through raylib (`SUIKODEN_AUDIO=0` no device, `SUIKODEN_AUDIO_DUMP=FILE` raw 48 kHz stereo, `SUIKODEN_SPU2_STATS=1` key-ons/voices/level). Title music (ADX AutoDMA stream), menu effects and movie audio (libsd remote translated from the game, `GUEST_SEMANTICS`; stubs restored without the model) produce output; nobody has listened yet (`private/audio/*.wav`). Full speed at Lordlake (30 fps). **Track-change hang fixed (2026-11-20, README "Sound: the SSM tick and the stop poll"):** IOP hardware timers now restart at the compare match, not at service time (`tools/iop-timer-period.cmake`); SSM's tick had phase-locked with its own stop poll. The host audio no longer re-inits the device (crash in `ma_device_stop__wasapi`). **DelayThread latency (README "Sound: DelayThread latency"):** the real kernel's DelayThread resumes a thread 1,466 cycles after its delay (measured by `tools/iop_delay_cost.py`, an R3000 interpreter over the PCSX2 states' IOP RAM; `SUIKODEN_IOP_DELAY_LATENCY`); the silence at track changes went from ~10-14 s to ~6 s. PCSX2 has 3-7.6 s silences at the same scene changes, so ~6 s is the original (README "Sound compared with a PCSX2 recording"; reference `private/reference/pcsx2-rec-1124/`). Judge sound only from real-time runs: at `--speed 16` streams underrun. Open: our reverb makes the stereo ~3 dB wider than PCSX2. States saved without the model now get the game's mixer/master/reverb settings and core 0's AutoDMA bit on load (they had stayed muted for good); banks loaded before the save are still missing until the game reloads them. Without the AutoDMA bit the ADX stream's libsd transfers completed at once (8,700 callbacks/s instead of 94) and the IOP saturated: 15-18 fps; now 30 fps with sound in forest and battle. Title music matches an ffmpeg decode of its ADX track in `DATA.PAK` (LBN 1039475; gain 0.52, ~36 dB SNR, exact rate). Voices (AHX, decoded on the EE, mixed by CRI's PSM on the IOP) match the disc exactly: `tools/ahx_to_mp2.py` + ffmpeg mp2; the user's "crackle" is the game's own linear 24->48 kHz resampling images (README "Voices checked"); `--voice-filter` (`SUIKODEN_VOICE_FILTER=1`, `tools/cri-voice-resample.cmake`) replaces CRI's resampler at `CRI_ADXI .text+0xA3BC` with a half-band filter (images −30 dB). Diagnose IOP load with a temporary guest-PC histogram in the IOP build copy (README "Sound halved the frame rate"). IOP code reading: `SSM.IRX` base 0x83300, MODHSYN 0x58C00 (in these states); the IOP RAM of a `.state` file is a flat copy (find its offset by matching module text).
+- **Overlays (README "Overlays"):** `OVL/*.ROM` are LZSS-packed Metrowerks overlays at `0xA51600`. Pipeline: `tools/overlays.py` (unpack + ELF) → Ghidra (`private/ghidra-ovl`) → `tools/overlay_seeds.py` + `RecoverIndirectTargets.java` → `tools/project.py recompile-overlay STEM` → `private/generated-ovl/STEM/`. The runtime picks the table by the `MWo3` id at `0xA51604` (magic at `0xA51600`; the first extraction was 4 bytes off, fixed 2026-11-20) (`runtime/suikoden5_overlays.cpp`). New overlay code can still hit missing targets: add the address to the seeds and redo the Ghidra/recompile steps.
+- **Battles run (2026-11-20, README "First battle runs"):** state `forest-before-battle` gets into a Withered Forest encounter within seconds (`key:DOWN+LEFT:#300`, then Up, X = auto battle). Untranslated code reached only from overlays: run `tools/overlay_main_calls.py private/config/instruction-ranges.csv private/overlays/*.bin` (main) and `tools/overlay_seeds.py` (per overlay), recover, re-export, recompile. Never seed the main ELF's data area (code ends ~0x44xxxx); `clearListing` there destroys pointer tables (`RestorePointers.java`). The battle transition's blocks were the runtime's `sceGsExecStoreImage` HLE scaling `vram_addr` by 8 (`tools/ee-gs-image.cmake`). `tools/present_frames.py` turns `--present-dump` into PPM frames.
+- **Forest speed (2026-11-20, README "Forest speed: split functions and EE cycle charge"):**
+  forest 12 -> ~30 fps. `tools/split_functions.py` merges Ghidra ranges that are pieces
+  of one function (applied by `project.py recompile`, output
+  `private/config/instruction-ranges.merged.csv`); generated code counts executed
+  instructions per basic block (`g_suikodenEeInstructions`) and checkpoints charge
+  that instead of a flat 32/8 cycles (`SUIKODEN_EE_COUNT=0` for the old charge).
+  "Game thread waits in processDueDeadlines" means emulated time is the limit, not
+  the host.
+- **Palace speed (README "Palace speed: chain buffer reuse"):** with sound 21-25 -> 26-28 fps; DMA source chains reuse one buffer per thread (`tools/dma-chain-log.cmake`). The 60 VBlanks/s in `SUIKODEN_FPS` hide host slowness (pacing jumps the EE clock); flips/s is the measure. After the UNPACK fast path (`SUIKODEN_VIF_FAST=0` disables; exact, `vifu*-667..669`) the GS is the limit (worker 69% in band barriers, producer waits on frame backpressure, README "Palace speed: UNPACK fast path"). Reproducible captures: flip clock + `untilf:N` steps, not `wait:`. Then partial band barriers (wait only for the last queued user of the conflicting pages; `SUIKODEN_GS_PARTIAL_BARRIER=0` disables) gave a steady 30 fps at the palace with sound and at the Lordlake street (README "Palace speed: partial band barriers").
+- **Memory card (README "Memory card saves"):** loading and saving work (the user's 11-19 save loads; it was "corrupt" because `sceMcGetDir` listed a named directory; fixed in `tools/savestate.cmake` with Japan-time entry dates). `SUIKODEN_MC_LOG=1` logs libmc calls. Card dir `private/game/mc0`, backup `mc0.backup-2026-11-22`; never leave test saves in it. State at the save point: `user-lordlake-savepoint`.
+- **Display aspect (README "Display aspect and widescreen"):** window now 4:3 (was square pixels, 7% too wide; `SUIKODEN_ASPECT=square` old). Opt-in 16:9 `--widescreen`/`SUIKODEN_WIDESCREEN=1` = PCSX2 pnach widescreen (extent at 0x1B8820 divided by 0.75, not multiplied: fixed 2026-11-23; movies 480x448) via `fix_widescreen` rewrites. 2D at Z=0xFFFF (all draws come from VU1) is narrowed to a centred 4:3 layer in `runtime/suikoden5_widescreen_hud.cpp` (hook in `submitGifPacket`, `SUIKODEN_WIDESCREEN_HUD=0` off; full-width and >=400 px tall tags kept; edge-touching box pieces continued 24 px (`SUIKODEN_WIDESCREEN_FADE_LEN`) with their own edge texture, fading; narrowed x snapped to whole pixels (even text); narrowed nearest-filtered 2D packets switched to bilinear around them (TEX1, `SUIKODEN_WIDESCREEN_LINEAR=0` off); WIDESCREEN IS THE DEFAULT since 2026-11-23 (`--4x3` / `SUIKODEN_WIDESCREEN=0`); `SUIKODEN_WIDESCREEN_FADE=0` off). GPU renderer (DEFAULT since 2026-11-23: GPU only, x16; `--cpu`/`SUIKODEN_PGS=cpu` for the CPU rasteriser; `--present-dump` runs shadow mode): README "GPU renderer: paraLLEl-GS", `probe.sh --gpu N` (shown, CPU rasteriser still runs) or `--gpu-only N` (CPU draws off; CPU VRAM refreshed from the GPU at StoreImage, save states, captures; 60 fps street 42-51 vs 28-32). F5 in `--free` runs now writes quick.state into the attempt folder. Captures without `--game` are white (PrintWindow on OpenGL).
+- **60 fps (opt-in `SUIKODEN_FPS60=1`, README "60 fps: the frame interval"):** frame interval at gp+0x3EB8/gp+0x3BE8 forced 1 via overrides of 0x2318A0/0x229CC0, walk factor 0x247664 halved via `fix_fps60_walk_speed` (matches the community PCSX2 code). Title 60, street 31-38: rasteriser-bound, needs ~2x band throughput. NPC/cutscene/battle speed unverified.
+- **Lordlake speed (README "Lordlake speed: rasteriser hand-offs"):** street 24-27 -> 30
+  fps. Uploads wait for the bands only when their pages overlap queued reads/draws
+  (`SUIKODEN_GS_UPLOAD_BARRIER=1` for the old behaviour); default bands = CPUs - 4, max
+  12. `SUIKODEN_GS_STATS=1` prints worker barrier/idle % and per-band busy %. Offline GS
+  benchmark: `suikoden_gs_replay private/attempts/street-gsrec-592/street-replay.gs OUT
+  --repeat 4` (bit-exact check via the OUT VRAM, `SUIKODEN_HOST_PROFILE=1,6` profiles it).
+- **Play recordings:** every probe writes `pad.txt` (button changes keyed on the game's pad-read count); `--play FILE` replays it at any `--speed`, then hands over to the keyboard; `--free` plays by hand without a time limit (README "Recording and replaying play sessions").
+- **Input script:** `key:A+B:MS` (button combos), `key:NAME:#N` (hold for N game pad reads, speed-independent). Waits are emulated seconds, so routes drift with host speed; Lordlake town routes: `route-lordlake-town/canal/dock.steps` (dock scene, then stuck; README "Lordlake town navigation").
+- **Fastest Lordlake round (about 7 min):** `tools/probe.sh -n NAME --skip-intro --speed 16 --game 2800 --fast-until 1250 -s "$(cat private/config/route-lordlake-fast.steps)"`; the field is at capture `x180`. Script presses now wait for two game pad reads, and routes timed for one `--speed` drift at another.
+- Fastest current round (about 4.3 min to the harbour scene, older timing):
+  `tools/probe.sh -n NAME --skip-intro --speed 4 --game 1800 -s "$(cat private/config/route-harbour.steps)"`
+  (`--game` runs steps inside the game on emulated time; host-time steps break
+  with `--speed`).
+- Route to the boat scene and through its dialogue (≈330 s emulated):
+  `--skip-intro` then
+  `key:X:300,wait:8,key:ENTER:300,wait:4,key:X:300,wait:2,key:X:300,wait:2,key:X:300,wait:18`,
+  nine `key:DOWN:200,wait:0.6`, `key:X:300,wait:15`, then about 94 repetitions of
+  `key:X:200,wait:2.8`. Each attempt saves its steps in `steps.txt`
+  (`private/attempts/dock-after-recover-205/steps.txt`).
+- Verified since: walking, forest battles (`battles-polish-716`), memory card load and
+  save (`load-game-724`, `save-test-725`). Not yet verified: sequenced music and sound
+  effects against a reference, most overlays, other movies' endings, the MPEG
+  Background callback (type 4, still never invoked), and the name-entry
+  background against a known-good PS2 reference.
+
+## Environment and rules
+
+- WSL (Linux) for analysis/translation; Windows MSVC for the build, driven from
+  WSL through `powershell.exe`. Build dir:
+  `%LOCALAPPDATA%\Suikoden5-PC\build\windows-runtime`.
+- **Never modify `external/PS2Recomp` directly.** All runtime/IOP changes are
+  checked build-copy patches applied by `tools/*.cmake` (`suikoden_replace_once`
+  fails the configure if upstream text changes). Game-specific behavior goes in
+  `runtime/suikoden5_overrides.cpp` (game-override mechanism); opt-in
+  diagnostics in `runtime/suikoden5_diagnostics.cpp` and
+  `runtime/suikoden5_profiler.cpp`.
+- The upstream checkout carries older uncommitted CDVDFSV edits, so
+  `tools/build-windows.ps1` refuses to run; use `tools/rebuild-windows.ps1`
+  (incremental) on the existing configured build directory.
+- No game data, ISO, BIOS, generated C++, or binaries may leave the machine or
+  be committed. `private/` and `external/` are ignored. `resources/` holds a
+  user-supplied PCSX2 widescreen/HD-texture archive (derived game assets): keep
+  it local, never commit or upload it.
+- Report results faithfully: a capture or a running process is not proof of
+  correct behavior. Archive evidence and cite it in README.
+
+## Build, translate, test
+
+```sh
+tools/probe.sh ...                       # incremental rebuild + run (see below)
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w tools/rebuild-windows.ps1)"
+.venv/bin/python tools/project.py recompile --ghidra-csv private/config/instruction-ranges.csv --update
+.venv/bin/python -m unittest discover -s tests          # 16 Python tests
+cmake --build build/iop-cd-buffer && ctest --test-dir build/iop-cd-buffer   # 7 IOP tests
+```
+
+Run `powershell.exe` from a Windows directory (e.g. `cd /mnt/c/Users/<you>/AppData/Local/Temp`),
+not from the UNC WSL path. The EE kernel regression test is
+`ps2xRuntime\suikoden_priority_test.exe` in the build directory.
+
+Recovering untranslated indirect targets: `RecoverIndirectTargets.java` (Ghidra
+headless, see README), re-export with `ExportInstructionRanges.java`, then
+`recompile --update`. `tools/scan_code_pointers.py` lists static candidates.
+
+## Probing (one command per round)
+
+```sh
+tools/probe.sh -n <name> --skip-intro -s "key:X:300,wait:8,key:ENTER:300,wait:4,key:X:300,wait:2,key:X:300,wait:2,key:X:300,wait:8,cap:after" --ee
+```
+
+- `-B` skips the rebuild; `--skip-intro` presses Start during the movie (title
+  at ~37 s). Steps: `wait:S`, `cap:NAME`, `key:NAME[:MS]` (ENTER=Start,
+  X=Cross, C=Circle, V=Triangle, Z=Square, TAB=Select, arrows). Esc quits.
+- Diagnostics: `--ee` (EE sampler), `--iop` (IOP threads), `--ee-watch`,
+  `--iop-watch`, `--io-watch` (EE I/O regs, needs `--ee`), `--trace ADDRS`
+  (call tracer, use on functions that return), `--vram SECONDS`,
+  `--gs SECONDS` (GS event history), `--raw-vram` (full 4 MiB GS VRAM at
+  `--vram` times), `--cd-log` (every disc sector request), `--vu1-stats`,
+  `--gs-trace S,D` (all GS events, emulated seconds, to gs-trace.txt),
+  `--present-dump S,D` (every frame latched for the window, raw RGBA),
+  `--vu1-corpus S,N` (N VU1 calls for `suikoden_vu1_replay`),
+  `--speed N`, `--game [SECS]` (in-game emulated-time steps; `cap:` dumps the
+  framebuffer, `quit` exits),
+  `--profile START,DURATION` (host profiler).
+- Results go to the next numbered `private/attempts/<name>-<NN>/`; a summary is
+  printed. Probes open a real game window on the desktop.
+- For temporary instrumentation, edit `private/generated/*.cpp` or the build
+  copies (`suikoden_*.cpp` in the build dir), keep a clean copy, and remove it
+  afterwards (`touch tools/runtime-integration.cmake` forces build copies to
+  regenerate). Verify with `strings ... | grep PROBE`.

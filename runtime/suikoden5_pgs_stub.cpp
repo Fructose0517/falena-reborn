@@ -1,0 +1,12 @@
+// Built when external/parallel-gs is absent (tools/parallel-gs.cmake): the hooks do nothing.
+#include <cstdint>
+#include <vector>
+#include <cstddef>
+void suikodenPgsGif(const uint8_t *, uint32_t) {}
+void suikodenPgsVblank(void *, const uint64_t *, const uint8_t *, uint64_t, double, bool) {}
+void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, uint32_t) {}
+void suikodenPgsRegister(uint8_t, uint64_t) {}
+bool suikodenPgsPresenting() { return false; }
+bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
+bool suikodenPgsGpuOnly() { return false; }
+void suikodenPgsCopyVram(uint8_t *, size_t) {}

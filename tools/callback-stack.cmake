@@ -1,0 +1,17 @@
+function(suikoden_patch_callback_stack input output)
+    file(READ "${input}" source)
+    string(REGEX MATCHALL "m_asyncCallbackStackTop = PS2_RAM_SIZE" matches "${source}")
+    list(LENGTH matches count)
+    if(NOT count EQUAL 2)
+        message(FATAL_ERROR "Unexpected upstream callback-stack initialization")
+    endif()
+    string(REPLACE "m_asyncCallbackStackTop = PS2_RAM_SIZE"
+                   "m_asyncCallbackStackTop = 0x01fc0000u"
+                   patched "${source}")
+    if(EXISTS "${output}")
+        file(READ "${output}" previous)
+    endif()
+    if(NOT DEFINED previous OR NOT previous STREQUAL patched)
+        file(WRITE "${output}" "${patched}")
+    endif()
+endfunction()

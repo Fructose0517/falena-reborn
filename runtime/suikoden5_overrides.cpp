@@ -1,0 +1,337 @@
+// Game-specific runtime bindings for the verified US SLUS_212.91 ELF.
+//
+// The analyzer identifies sceSifStopModule and sceSifUnloadModule in this ELF,
+// but the pinned runtime has no handlers under those SCE names, so the guest
+// SDK code ran instead. That code binds the IOP LOADFILE RPC server (SID
+// 0x80000006), which the emulated IOP never registers, and retries forever
+// (observed after the Konami logo, when 0x0026CB90 stops and unloads the CRI ADX
+// driver). Module loading is already handled by runtime bindings; these route
+// stop/unload to the same runtime module state instead of an absent RPC server.
+
+#include "game_overrides.h"
+#include "ps2_runtime.h"
+#include "ps2_stubs.h"
+#include "ps2_syscalls.h"
+#include "runtime/ps2_pad.h"
+#include "savestate/state_stream.h"
+
+#include <algorithm>
+#include <array>
+#include <vector>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
+#include <mutex>
+#include <unordered_set>
+
+// Buttons pressed by the opt-in in-game input script (suikoden5_diagnostics.cpp).
+uint16_t suikoden5ScriptButtons();
+void suikoden5NotePadRead(uint64_t vsyncTick);
+void suikoden5RecordPad(uint16_t pressed);
+void suikoden5CountPadRead(uint64_t vsyncTick);
+void suikoden5PadAxes(uint8_t *axes);
+
+namespace ps2x::iop::detail
+{
+    bool suikodenSpu2Enabled(); // runtime/suikoden5_spu2_glue.cpp
+}
+
+// Opt-in 60 fps (SUIKODEN_FPS60=1): read by the generated walk-speed constant at
+// 0x247664 (tools/project.py fix_fps60_walk_speed).
+int g_suikodenFps60 = 0;
+// 16:9 (default; SUIKODEN_WIDESCREEN=0 for 4:3): read by the generated code at 0x1B8820 and
+// 0x256E08 (tools/project.py fix_widescreen) and by the window's display aspect.
+// Default on since 2026-11-23 (user decision); SUIKODEN_WIDESCREEN=0 gives the original 4:3.
+int g_suikodenWidescreen = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN"); return v && v[0] == '0' ? 0 : 1; }();
+
+namespace
+{
+    constexpr uint32_t kSceSifStopModule = 0x001F7DB0u;
+    constexpr uint32_t kSceSifUnloadModule = 0x001F7FB8u;
+    constexpr int32_t kUnknownModule = -202; // KE_UNKNOWN_MODULE
+
+    std::mutex g_stoppedMutex;
+    std::unordered_set<int32_t> g_stoppedModules;
+
+    // int sceSifStopModule(int modid, int arglen, const char *args, int *result)
+    void sceSifStopModuleOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const int32_t moduleId = static_cast<int32_t>(getRegU32(ctx, 4));
+        ctx->pc = getRegU32(ctx, 31); // return like a generated runtime binding
+        ps2_syscalls::SifStopModule(rdram, ctx, runtime);
+        const int32_t status = static_cast<int32_t>(getRegU32(ctx, 2));
+        if (status >= 0)
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_stoppedMutex);
+                g_stoppedModules.insert(moduleId);
+            }
+            // IOP StopModule reports the stopped module's ID on success.
+            setReturnS32(ctx, moduleId);
+        }
+    }
+
+    // int sceSifUnloadModule(int modid)
+    // The emulated IOP does not reclaim module memory; this only completes the
+    // request for modules this runtime has stopped.
+    void sceSifUnloadModuleOverride(uint8_t *, R5900Context *ctx, PS2Runtime *)
+    {
+        const int32_t moduleId = static_cast<int32_t>(getRegU32(ctx, 4));
+        bool stopped = false;
+        {
+            std::lock_guard<std::mutex> lock(g_stoppedMutex);
+            stopped = g_stoppedModules.erase(moduleId) != 0;
+        }
+        ctx->pc = getRegU32(ctx, 31);
+        setReturnS32(ctx, stopped ? moduleId : kUnknownModule);
+    }
+
+    // int sceSifFreeIopHeap(void *addr): the analyzer binds sceSifAllocIopHeap
+    // to the runtime allocator but did not name this routine (IOP heap RPC
+    // function 2; sceSifFreeSysMemory at 0x001F7680 calls it). Left as guest
+    // code, frees never reached the allocator, so the CRI PS2RNA buffer leaked
+    // when the game stopped and reloaded CRI_ADXI.IRX, and the next
+    // sceSifAllocIopHeap(0x41040) failed ("E01112903" at 0x002BCC08).
+    constexpr uint32_t kSceSifFreeIopHeap = 0x001F7608u;
+
+    void sceSifFreeIopHeapOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        ctx->pc = getRegU32(ctx, 31);
+        ps2_stubs::sceSifFreeIopHeap(rdram, ctx, runtime);
+    }
+
+    // int sceMpegIsEnd(sceMpeg *mp) is statically linked as guest code
+    // (return mp->sys->isEnd). The runtime's MPEG HLE never sets that internal
+    // flag, so the boat-scene movie loop never left MOV1_01.PSS and showed black
+    // (private/attempts/mpeg-nodata-202). Route it to the HLE implementation.
+    constexpr uint32_t kSceMpegIsEnd = 0x00202968u;
+
+    void sceMpegIsEndOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        ctx->pc = getRegU32(ctx, 31);
+        ps2_stubs::sceMpegIsEnd(rdram, ctx, runtime);
+    }
+
+    // ---------------------------------------------------------------------
+    // libpad2 input. The game reads its controller through libpad2 (scePad2*)
+    // on top of libdbc. On hardware, the IOP DBCMAN/DS2U_D drivers DMA each
+    // socket's state into a double buffer the game supplies; here those
+    // drivers are only load-emulated, so sceDbcGetDepNumber fails and the
+    // socket never links. These overrides replace the two lowest libpad2
+    // helpers that touch that buffer, filling it from the host pad backend.
+    // Everything above them (GetState, Read, GetButtonProfile, button-order
+    // parsing, and the game's input code) remains translated guest code.
+    //
+    // Socket record: 0x006FA200 + socket * 0x334; +0x04 linked flag,
+    // +0x0C dependency number, +0x10 guest address of two 0x80-byte halves.
+    // Half: +0x00 state, +0x02 data length, +0x03 profile length,
+    // +0x04 valid flag, +0x1C data then profile, +0x7C sequence (newest wins).
+    constexpr uint32_t kPad2LinkDriver = 0x00207870u;
+    constexpr uint32_t kPad2GetSide = 0x002078C8u;
+    constexpr uint32_t kPad2GetSideForProfile = 0x00207930u;
+    constexpr uint32_t kPad2SocketTable = 0x006FA200u;
+    constexpr uint32_t kPad2SocketStride = 0x334u;
+    constexpr int kPad2Sockets = 16;
+    constexpr uint8_t kPad2StateConnected = 1u; // the game waits for GetState() == 1
+
+    // DualShock 2 profile: bits 0-15 digital buttons, bits 16-31 8-bit analog
+    // values (sticks RX RY LX LY, then 12 button pressures).
+    constexpr std::array<uint8_t, 5> kPad2Profile{0xFFu, 0xFFu, 0xFFu, 0xFFu, 0x00u};
+    constexpr uint8_t kPad2DataLength = 18u;
+
+    std::array<uint32_t, kPad2Sockets> g_pad2Sequence{};
+
+    uint8_t *guestPtr(uint8_t *rdram, uint32_t address)
+    {
+        return rdram + (address & 0x01FFFFFFu);
+    }
+
+    uint32_t readGuest32(uint8_t *rdram, uint32_t address)
+    {
+        uint32_t value = 0;
+        std::memcpy(&value, guestPtr(rdram, address), sizeof(value));
+        return value;
+    }
+
+    void writeGuest32(uint8_t *rdram, uint32_t address, uint32_t value)
+    {
+        std::memcpy(guestPtr(rdram, address), &value, sizeof(value));
+    }
+
+    // int scePad2LinkDriver(int socket): records the dependency number and
+    // marks the socket linked. The host pad backend is always available.
+    void pad2LinkDriverOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        const uint32_t socket = getRegU32(ctx, 4);
+        ctx->pc = getRegU32(ctx, 31);
+        if (socket >= static_cast<uint32_t>(kPad2Sockets))
+        {
+            setReturnS32(ctx, -1);
+            return;
+        }
+        const uint32_t record = kPad2SocketTable + socket * kPad2SocketStride;
+        writeGuest32(rdram, record + 0x0Cu, 0u);
+        writeGuest32(rdram, record + 0x04u, 1u);
+        setReturnS32(ctx, 0);
+    }
+
+    // Returns the newest half after refreshing it with the current pad state.
+    void pad2GetSideOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t socket = getRegU32(ctx, 4);
+        ctx->pc = getRegU32(ctx, 31);
+        const uint32_t record = kPad2SocketTable + (socket % kPad2Sockets) * kPad2SocketStride;
+        const uint32_t buffer = readGuest32(rdram, record + 0x10u);
+        if (socket >= static_cast<uint32_t>(kPad2Sockets) || buffer == 0u)
+        {
+            setReturnS32(ctx, 0);
+            return;
+        }
+
+        const uint32_t sequence = ++g_pad2Sequence[socket];
+        const uint32_t half = buffer + ((sequence & 1u) ? 0x80u : 0u);
+        uint8_t *out = guestPtr(rdram, half);
+        std::memset(out, 0, 0x80);
+
+        // Only port 0 has a controller; other sockets report no device.
+        std::array<uint8_t, 32> pad{};
+        const bool present = socket == 0u && runtime &&
+                             runtime->padBackend().readState(0, 0, pad.data(), pad.size());
+        if (present)
+        {
+            out[0x00] = kPad2StateConnected;
+            out[0x02] = kPad2DataLength;
+            out[0x03] = static_cast<uint8_t>(kPad2Profile.size());
+            writeGuest32(rdram, half + 0x04u, 1u);
+            uint8_t *data = out + 0x1C;
+            suikoden5NotePadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
+            suikoden5CountPadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
+            const uint16_t scripted = suikoden5ScriptButtons();
+            pad[2] = static_cast<uint8_t>(pad[2] & ~(scripted & 0xFFu));
+            pad[3] = static_cast<uint8_t>(pad[3] & ~(scripted >> 8));
+            suikoden5RecordPad(static_cast<uint16_t>(~(pad[2] | (pad[3] << 8))));
+            suikoden5PadAxes(pad.data() + 4);
+            data[0] = pad[2]; // SELECT L3 R3 START UP RIGHT DOWN LEFT (active low)
+            data[1] = pad[3]; // L2 R2 L1 R1 TRIANGLE CIRCLE CROSS SQUARE (active low)
+            data[2] = pad[4]; // RX
+            data[3] = pad[5]; // RY
+            data[4] = pad[6]; // LX
+            data[5] = pad[7]; // LY
+            // Pressures: RIGHT LEFT UP DOWN TRIANGLE CIRCLE CROSS SQUARE L1 R1 L2 R2.
+            const uint16_t buttons = static_cast<uint16_t>(pad[2] | (pad[3] << 8));
+            constexpr std::array<uint16_t, 12> pressureBits{
+                0x0020u, 0x0080u, 0x0010u, 0x0040u, 0x1000u, 0x2000u,
+                0x4000u, 0x8000u, 0x0400u, 0x0800u, 0x0100u, 0x0200u};
+            for (size_t i = 0; i < pressureBits.size(); ++i)
+                data[6 + i] = (buttons & pressureBits[i]) ? 0x00u : 0xFFu;
+            std::memcpy(data + kPad2DataLength, kPad2Profile.data(), kPad2Profile.size());
+        }
+        writeGuest32(rdram, half + 0x7Cu, sequence);
+        setReturnS32(ctx, static_cast<int32_t>(half));
+    }
+
+    // Frame interval (README "60 fps: the frame interval"). 0x2318A0 is the game's
+    // "set frame interval in VBlanks": it stores a0 at gp+0x3EB8 (the main loop at
+    // 0x2317C0 waits until that many VBlanks have passed) and, through 0x1C3770, as
+    // a byte at gp+0x3BE8 (the VBlank handler 0x1C3500 swaps buffers only after that
+    // many VBlanks). The game sets 2 (30 fps). Opt-in SUIKODEN_FPS60=1 turns 2 into 1.
+    constexpr uint32_t kSetFrameInterval = 0x002318A0u;
+
+    bool fps60Enabled()
+    {
+        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_FPS60"); return v && v[0] == '1'; }();
+        return enabled;
+    }
+
+    void setFrameIntervalOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        uint32_t interval = getRegU32(ctx, 4);
+        if (interval == 2u)
+            interval = 1u;
+        const uint32_t gp = getRegU32(ctx, 28);
+        writeGuest32(rdram, gp + 0x3EB8u, interval);
+        *guestPtr(rdram, gp + 0x3BE8u) = static_cast<uint8_t>(interval);
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
+    // 0x229CC0 returns the VBlank counter (gp+0x3E7C); the main loop calls it while
+    // it waits out the interval. With SUIKODEN_FPS60=1 it also turns an interval of 2
+    // that is already in memory (a save state made at 30 fps) into 1.
+    constexpr uint32_t kVBlankCount = 0x00229CC0u;
+
+    void vblankCountOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        const uint32_t gp = getRegU32(ctx, 28);
+        if (readGuest32(rdram, gp + 0x3EB8u) == 2u)
+        {
+            writeGuest32(rdram, gp + 0x3EB8u, 1u);
+            *guestPtr(rdram, gp + 0x3BE8u) = 1u;
+        }
+        setReturnS32(ctx, static_cast<int32_t>(readGuest32(rdram, gp + 0x3E7Cu)));
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
+    void applySuikoden5Overrides(PS2Runtime &runtime)
+    {
+        g_suikodenFps60 = fps60Enabled() ? 1 : 0;
+        if (fps60Enabled())
+        {
+            runtime.replaceFunction(kSetFrameInterval, &setFrameIntervalOverride);
+            runtime.replaceFunction(kVBlankCount, &vblankCountOverride);
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_stoppedMutex);
+            g_stoppedModules.clear();
+        }
+        runtime.replaceFunction(kSceSifStopModule, &sceSifStopModuleOverride);
+        runtime.replaceFunction(kSceSifUnloadModule, &sceSifUnloadModuleOverride);
+        runtime.replaceFunction(kSceSifFreeIopHeap, &sceSifFreeIopHeapOverride);
+        runtime.replaceFunction(kSceMpegIsEnd, &sceMpegIsEndOverride);
+        g_pad2Sequence.fill(0u);
+        runtime.replaceFunction(kPad2LinkDriver, &pad2LinkDriverOverride);
+        runtime.replaceFunction(kPad2GetSide, &pad2GetSideOverride);
+        runtime.replaceFunction(kPad2GetSideForProfile, &pad2GetSideOverride);
+        // The libsd remote functions are translated from the game (tools/project.py
+        // GUEST_SEMANTICS) so that, with the SPU2 model, the IOP's SDRDRV gets the
+        // game's sound commands (movie audio). Without the model, keep the HLE stubs.
+        // SUIKODEN_SPU2_SDREMOTE=0 keeps the stubs with the model too (diagnosis).
+        const char *sdRemote = std::getenv("SUIKODEN_SPU2_SDREMOTE");
+        if (!ps2x::iop::detail::suikodenSpu2Enabled() || (sdRemote && sdRemote[0] == '0'))
+        {
+            runtime.replaceFunction(0x00433CA0u, &ps2_stubs::sceSdRemoteInit);
+            runtime.replaceFunction(0x00433D50u, &ps2_stubs::sceSdTransToIOP);
+            runtime.replaceFunction(0x00433DF8u, &ps2_stubs::sceSdRemote);
+        }
+    }
+}
+
+// Save states (runtime/suikoden5_savestate.cpp): stopped IOP modules and libpad2
+// buffer sequence numbers.
+void suikoden5OverridesSave(ps2x::StateWriter &out)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_stoppedMutex);
+        std::vector<int32_t> stopped(g_stoppedModules.begin(), g_stoppedModules.end());
+        std::sort(stopped.begin(), stopped.end());
+        out.podVector(stopped);
+    }
+    out.pod(g_pad2Sequence);
+    void suikoden5DiagnosticsSave(ps2x::StateWriter &out);
+    suikoden5DiagnosticsSave(out);
+}
+
+void suikoden5OverridesLoad(ps2x::StateReader &in)
+{
+    {
+        std::lock_guard<std::mutex> lock(g_stoppedMutex);
+        std::vector<int32_t> stopped;
+        in.podVector(stopped);
+        g_stoppedModules = std::unordered_set<int32_t>(stopped.begin(), stopped.end());
+    }
+    in.pod(g_pad2Sequence);
+    void suikoden5DiagnosticsLoad(ps2x::StateReader &in);
+    suikoden5DiagnosticsLoad(in);
+}
+
+PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) loadfile, IOP heap and libpad2",
+                           "SLUS_212.91", 0x00100008u, 0u, &applySuikoden5Overrides)

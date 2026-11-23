@@ -1,0 +1,856 @@
+"""Local-only disc preparation and PS2Recomp bring-up commands."""
+
+import argparse
+import csv
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+from pathlib import Path
+
+import pycdlib
+
+ROOT = Path(__file__).resolve().parents[1]
+PRIVATE = ROOT / "private"
+UPSTREAM = ROOT / "external" / "PS2Recomp"
+SERIAL = "SLUS_212.91"
+
+
+def sha256(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def disc_relative(iso_path: str) -> Path:
+    parts = iso_path.removeprefix("/").split("/")
+    clean = []
+    for part in parts:
+        name = re.sub(r";[0-9]+$", "", part)
+        if (
+            not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name)
+            or name.endswith(".")
+            or name.split(".")[0].upper()
+            in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(10)),
+                *(f"LPT{i}" for i in range(10))}
+        ):
+            raise ValueError(f"Unsupported or unsafe disc path: {iso_path!r}")
+        clean.append(name)
+    return Path(*clean)
+
+
+def boot_path(cnf: bytes) -> str:
+    match = re.search(
+        r"^BOOT2\s*=\s*cdrom0:[\\/]+([^\r\n]+?)\s*$",
+        cnf.decode("ascii"), re.MULTILINE | re.IGNORECASE,
+    )
+    if not match:
+        raise ValueError("SYSTEM.CNF has no supported BOOT2 entry")
+    path = "/" + match.group(1).replace("\\", "/")
+    if disc_relative(path).as_posix() != SERIAL:
+        raise ValueError(f"This bring-up currently supports {SERIAL}, not {path}")
+    return path
+
+
+def elf_info(data: bytes) -> dict:
+    if len(data) < 52 or data[:7] != b"\x7fELF\x01\x01\x01":
+        raise ValueError("Expected an ELF32 little-endian executable")
+    fields = struct.unpack_from("<HHIIIIIHHHHHH", data, 16)
+    kind, machine, version, entry, phoff, shoff, flags, ehsize, phsize, phnum, shsize, shnum, _ = fields
+    if (kind, machine, version, ehsize) != (2, 8, 1, 52):
+        raise ValueError("Expected a MIPS executable with a valid ELF32 header")
+    if not phnum or phsize != 32 or phoff + phsize * phnum > len(data):
+        raise ValueError("Invalid ELF program header table")
+    if shnum and (shsize != 40 or shoff + shsize * shnum > len(data)):
+        raise ValueError("Invalid ELF section header table")
+    segments = []
+    for index in range(phnum):
+        ptype, offset, address, _, size, memsize, pflags, _ = struct.unpack_from(
+            "<IIIIIIII", data, phoff + index * phsize
+        )
+        if ptype == 1:
+            if size > memsize or offset + size > len(data):
+                raise ValueError("Invalid ELF load segment")
+            segments.append(dict(address=address, offset=offset, size=size,
+                                 memory_size=memsize, flags=pflags))
+    if not any(s["flags"] & 1 and s["address"] <= entry < s["address"] + s["size"]
+               for s in segments):
+        raise ValueError("ELF entry point is outside file-backed executable segments")
+    symbols = any(
+        struct.unpack_from("<I", data, shoff + index * shsize + 4)[0] == 2
+        for index in range(shnum)
+    )
+    return dict(entry=f"0x{entry:08X}", flags=f"0x{flags:08X}",
+                has_symbol_table=symbols, load_segments=segments)
+
+
+def unpack_zip(source: Path) -> Path:
+    with zipfile.ZipFile(source) as archive:
+        images = [item for item in archive.infolist()
+                  if not item.is_dir() and item.filename.lower().endswith(".iso")]
+        if len(images) != 1:
+            raise ValueError("Archive must contain exactly one ISO")
+        item = images[0]
+        dest = PRIVATE / "disc" / "game.iso"
+        if dest.exists():
+            raise FileExistsError(f"{dest} exists; pass that ISO directly to prepare")
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as output:
+            temporary = Path(output.name)
+            try:
+                with archive.open(item) as stream:
+                    shutil.copyfileobj(stream, output, 1024 * 1024)
+            except (OSError, zipfile.BadZipFile, RuntimeError):
+                output.close()
+                temporary.unlink()
+                raise
+        temporary.replace(dest)
+        return dest
+
+
+def prepare(source: Path) -> None:
+    destination = PRIVATE / "game"
+    if destination.exists():
+        raise FileExistsError(f"{destination} already exists; preparation will not overwrite it")
+    source = source.resolve(strict=True)
+    if source.suffix.lower() == ".zip":
+        source = unpack_zip(source)
+    image = pycdlib.PyCdlib()
+    image.open(str(source))
+    try:
+        cnf = io.BytesIO()
+        image.get_file_from_iso_fp(cnf, iso_path="/SYSTEM.CNF;1")
+        boot = boot_path(cnf.getvalue())
+        elf = io.BytesIO()
+        image.get_file_from_iso_fp(elf, iso_path=boot)
+        info = elf_info(elf.getvalue())
+        PRIVATE.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="prepare-", dir=PRIVATE) as staging:
+            staged = Path(staging) / "game"
+            staged.mkdir()
+            files = []
+            seen = set()
+            for directory, _, names in image.walk(iso_path="/"):
+                for name in sorted(names):
+                    iso_path = directory.rstrip("/") + "/" + name
+                    relative = disc_relative(iso_path)
+                    key = relative.as_posix().casefold()
+                    if key in seen:
+                        raise ValueError(f"Disc paths collide on Windows: {iso_path}")
+                    seen.add(key)
+                    output = staged / relative
+                    output.parent.mkdir(parents=True, exist_ok=True)
+                    print(f"Extracting {relative}", flush=True)
+                    image.get_file_from_iso(str(output), iso_path=iso_path)
+                    record = image.get_record(iso_path=iso_path)
+                    files.append(dict(path=relative.as_posix(), size=output.stat().st_size,
+                                      lba=record.extent_location(), sha256=sha256(output)))
+            manifest = dict(
+                serial=SERIAL, elf_sha256=hashlib.sha256(elf.getvalue()).hexdigest(),
+                elf=info, iso_sha256=sha256(source), files=files,
+            )
+            (staged / "disc-manifest.json").write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
+            staged.rename(destination)
+        print(json.dumps({key: value for key, value in manifest.items() if key != "files"}, indent=2))
+    finally:
+        image.close()
+
+
+def cdvdfsv_from_ioprp(image: bytes) -> bytes:
+    if len(image) < 32 or len(image) > 16 * 1024 * 1024:
+        raise ValueError("Invalid IOP reset image size")
+    reset_name, _, reset_size = struct.unpack_from("<10sHI", image, 0)
+    romdir_name, _, romdir_size = struct.unpack_from("<10sHI", image, 16)
+    if (reset_name != b"RESET\0\0\0\0\0" or reset_size != 0
+            or romdir_name != b"ROMDIR\0\0\0\0"
+            or romdir_size < 48 or romdir_size % 16 or romdir_size > len(image)):
+        raise ValueError("Unsupported or invalid IOP reset image directory")
+
+    offset = 0
+    entries = {}
+    terminated = False
+    for pos in range(0, romdir_size, 16):
+        raw_name, _, size = struct.unpack_from("<10sHI", image, pos)
+        if raw_name == bytes(10):
+            if image[pos:romdir_size] != bytes(romdir_size - pos):
+                raise ValueError("Invalid IOP reset directory terminator")
+            terminated = True
+            break
+        try:
+            name = raw_name.rstrip(b"\0").decode("ascii")
+        except UnicodeDecodeError as error:
+            raise ValueError("Invalid IOP reset directory name") from error
+        if not re.fullmatch(r"[A-Z0-9_]+", name) or name in entries:
+            raise ValueError(f"Invalid or duplicate IOP reset module name: {name!r}")
+        if size > len(image) - offset:
+            raise ValueError(f"Truncated IOP reset module: {name}")
+        entries[name] = image[offset:offset + size]
+        offset += (size + 15) & ~15
+    if not terminated or "CDVDFSV" not in entries:
+        raise ValueError("IOP reset image has no complete CDVDFSV entry")
+
+    module = entries["CDVDFSV"]
+    if (len(module) < 52 or module[:7] != b"\x7fELF\x01\x01\x01"
+            or struct.unpack_from("<HHI", module, 16) not in
+            ((0xFF80, 8, 1), (0xFF81, 8, 1))):
+        raise ValueError("CDVDFSV does not have a supported IOP ELF header")
+    return module
+
+
+def extract_iop_cdvdfsv() -> None:
+    image_path = PRIVATE / "game" / "MODULES" / "IOPRP300.IMG"
+    with image_path.open("rb") as stream:
+        module = cdvdfsv_from_ioprp(stream.read(16 * 1024 * 1024 + 1))
+    destination = PRIVATE / "iop" / "CDVDFSV.IRX"
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+    try:
+        with temporary.open("wb") as stream:
+            stream.write(module)
+        os.link(temporary, destination)
+    finally:
+        temporary.unlink()
+    print(f"Extracted {destination}; the runtime loads it only in the experimental CD-service mode.")
+
+
+# Upstream paths compiled into ps2_analyzer/ps2_recomp. ps2xRecomp also includes
+# ps2_runtime_calls.h (and ps2_call_list.h) and runtime/ps2_address.h from the runtime.
+TRANSLATOR_PATHS = (
+    "CMakeLists.txt",
+    "ps2xAnalyzer/",
+    "ps2xRecomp/",
+    "ps2xRuntime/include/ps2_runtime_calls.h",
+    "ps2xRuntime/include/ps2_call_list.h",
+    "ps2xRuntime/include/runtime/",
+)
+
+
+def dirty_paths(porcelain: str) -> list[str]:
+    paths = []
+    for line in porcelain.splitlines():
+        if len(line) > 3:
+            path = line[3:]
+            paths.extend(part.strip('"') for part in path.split(" -> "))
+    return paths
+
+
+def translator_dirty_paths(paths: list[str]) -> list[str]:
+    return [path for path in paths
+            if any(path == prefix or (prefix.endswith("/") and path.startswith(prefix))
+                   for prefix in TRANSLATOR_PATHS)]
+
+
+def verify_upstream(translator_only: bool = False) -> None:
+    expected = (ROOT / "ps2recomp-revision.txt").read_text().strip()
+    actual = subprocess.check_output(
+        ["git", "-C", str(UPSTREAM), "rev-parse", "HEAD"], text=True
+    ).strip()
+    if actual != expected:
+        raise ValueError(f"PS2Recomp revision mismatch: expected {expected}, got {actual}")
+    dirty = dirty_paths(subprocess.check_output(
+        ["git", "-C", str(UPSTREAM), "status", "--porcelain", "--untracked-files=no"],
+        text=True,
+    ))
+    if translator_only:
+        dirty = translator_dirty_paths(dirty)
+    if dirty:
+        raise ValueError("Tracked PS2Recomp source has local changes; review before building: "
+                         + ", ".join(dirty))
+
+
+DECLARATION = re.compile(
+    r"void code_[0-9A-F]{8}_0x[0-9a-f]+\(uint8_t\* rdram, R5900Context\* ctx, PS2Runtime \*runtime\);")
+
+
+def declarations_only_added(old: str, new: str) -> bool:
+    """True when new differs from old only by added function declarations."""
+    old_lines, new_lines = old.splitlines(), new.splitlines()
+    position = 0
+    for line in new_lines:
+        if position < len(old_lines) and line == old_lines[position]:
+            position += 1
+        elif not DECLARATION.fullmatch(line):
+            return False
+    return position == len(old_lines)
+
+
+def sync_generated(staging: Path, output: Path) -> dict[str, int]:
+    """Replace only changed files so unchanged sources keep their timestamps.
+
+    A header that only gains function declarations keeps its old timestamp:
+    existing objects cannot reference the new symbols, so rebuilding every
+    includer would not change them. Changed and new sources still see it.
+    """
+    counts = {"added": 0, "changed": 0, "removed": 0, "unchanged": 0,
+              "additive_headers": 0}
+    if any(path.is_dir() for path in staging.iterdir()):
+        raise RuntimeError(f"Unexpected subdirectory in {staging}; refusing a partial sync")
+    staged = {path.name for path in staging.iterdir() if path.is_file()}
+    for name in sorted(staged):
+        source, destination = staging / name, output / name
+        if destination.is_file() and destination.read_bytes() == source.read_bytes():
+            counts["unchanged"] += 1
+            continue
+        keep_time = None
+        if destination.is_file() and name.endswith(".h") and declarations_only_added(
+                destination.read_text(encoding="utf-8"), source.read_text(encoding="utf-8")):
+            previous = destination.stat()
+            keep_time = (previous.st_atime_ns, previous.st_mtime_ns)
+            counts["additive_headers"] += 1
+        counts["changed" if destination.exists() else "added"] += 1
+        os.replace(source, destination)
+        if keep_time:
+            os.utime(destination, ns=keep_time)
+    for path in output.iterdir():
+        if path.is_file() and path.name not in staged:
+            path.unlink()
+            counts["removed"] += 1
+    shutil.rmtree(staging)
+    return counts
+
+
+def bootstrap() -> None:
+    revision = (ROOT / "ps2recomp-revision.txt").read_text().strip()
+    if not UPSTREAM.exists():
+        UPSTREAM.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["git", "clone", "--no-checkout",
+                        "https://github.com/ran-j/PS2Recomp.git", str(UPSTREAM)], check=True)
+        subprocess.run(["git", "-C", str(UPSTREAM), "checkout", "--detach", revision], check=True)
+        subprocess.run(["git", "-C", str(UPSTREAM), "submodule", "update", "--init", "--recursive"],
+                       check=True)
+    verify_upstream()
+
+
+def diagnostic_counts(log: Path) -> dict[str, int]:
+    counts = {"errors": 0, "warnings": 0}
+    with log.open(encoding="utf-8", errors="replace") as stream:
+        for line in stream:
+            if "[error]" in line.lower():
+                counts["errors"] += 1
+            elif "[warning]" in line.lower():
+                counts["warnings"] += 1
+    return counts
+
+
+# libm functions that this game's newlib builds for a soft-float double ABI
+# (argument and result as 64-bit doubles in $a0/$v0). The runtime's HLE stubs
+# of the same names use the single-precision FPU ABI ($f12 -> $f0), so they
+# returned the argument unchanged; fabs() of a negative dot product stayed
+# negative and the harbour's character shadows became ellipses
+# (private/attempts/shadow-size-watch-283). Translate the guest code instead.
+SOFT_FLOAT_DOUBLE_LIBM = frozenset({"atan", "cos", "fabs", "floor", "sin"})
+# Game functions whose runtime stub has different semantics: newlib's rand
+# (0x105438) is a 64-bit LCG returning 0..0x7FFFFFFF, the stub returns
+# std::rand() & 0x7FFF (README "rand: wrong range stub"). The newlib heap
+# (dlmalloc) places blocks differently from the runtime's first-fit stub, and
+# the game reads a table from a freed block (README "Lordlake colour wash");
+# its own allocator runs instead, with sbrk below the runtime's private heap
+# (tools/ee-guest-heap.cmake).
+GUEST_SEMANTICS = frozenset({
+    "rand",
+    # newlib's float sine/cosine kernels: the stubs' results differ from the
+    # game's code; the sphere table at *(gp+0x4354)+0x60 (sin/cos in 0.1 degree
+    # steps) came out wrong (Lordlake colour wash; PCSX2 state
+    # private/reference/lordlake-pcsx2.p2s).
+    "__ieee754_rem_pio2f", "__kernel_sinf", "__kernel_cosf",
+    "malloc", "free", "_malloc_r", "_free_r", "_calloc_r", "_realloc_r",
+    "malloc_extend_top", "_malloc_trim_r",
+    # libsd remote (EE side of SDRDRV): with the SPU2 model (SUIKODEN_SPU2=1) the
+    # game's own code sends its commands to the IOP; without it
+    # runtime/suikoden5_overrides.cpp puts the HLE stubs back.
+    "sceSdRemoteInit", "sceSdTransToIOP", "sceSdRemote",
+})
+
+
+_SQRT_SITE = re.compile(
+    r"(// 0x[0-9a-f]+: 0x(?P<word>[0-9a-f]+)[^\n]*\n(?:(?!    // 0x)[^\n]*\n){0,4}?)"
+    r"(?P<lhs>[ \t]*ctx->f\[(?P<fd>\d+)\] = FPU_SQRT_S\(ctx->f\[)(?P<src>\d+)\]\)")
+
+
+def fix_r5900_sqrt(text: str) -> tuple[str, int]:
+    """Point every translated SQRT.S at its ft operand.
+
+    The R5900 encodes SQRT.S as `fd, ft` (fs is zero); PS2Recomp reads fs, so
+    43 of the game's 92 square roots used $f0. One of them normalises the
+    camera's side frustum planes, which left those planes unnormalised and
+    culled large meshes (the harbour foam; private/attempts/foam-frustum-323).
+    """
+    fixed = 0
+
+    def repl(match: re.Match) -> str:
+        nonlocal fixed
+        word = int(match.group("word"), 16)
+        if (word >> 26) != 0x11 or ((word >> 21) & 31) != 0x10 or (word & 63) != 4:
+            raise ValueError(f"FPU_SQRT_S without a SQRT.S word: {match.group(0)!r}")
+        ft, fd = (word >> 16) & 31, (word >> 6) & 31
+        if int(match.group("fd")) != fd:
+            raise ValueError(f"SQRT.S destination mismatch: {match.group(0)!r}")
+        if int(match.group("src")) != ft:
+            fixed += 1
+        return match.group(1) + match.group("lhs") + f"{ft}])"
+
+    out = _SQRT_SITE.sub(repl, text)
+    if out.count("FPU_SQRT_S(") != text.count("FPU_SQRT_S("):
+        raise ValueError("unexpected FPU_SQRT_S form in generated code")
+    return out, fixed
+
+
+_MOVZN_SITE = re.compile(
+    r"(// 0x[0-9a-f]+: 0x[0-9a-f]+\s+mov[zn]\s[^\n]*\n(?:(?!\s*// 0x)[^\n]*\n){0,3}?"
+    r"[^\n]*if \(GPR_U64\(ctx, \d+\) [!=]= 0\) )SET_GPR_VEC\(ctx, (\d+), GPR_VEC\(ctx, (\d+)\)\);")
+
+
+def fix_r5900_movzn(text: str) -> tuple[str, int]:
+    """MOVZ/MOVN are 64-bit conditional moves: rd's upper 64 bits stay.
+
+    PS2Recomp copies all 128 bits (SET_GPR_VEC), putting rs's upper half into
+    rd (PCSX2 moves UD[0] only). Same fix as transformers-armada-recomp patch
+    0048 and ran-j/PS2Recomp PR #135.
+    """
+    out, n = _MOVZN_SITE.subn(lambda m: m.group(1) + f"SET_GPR_U64(ctx, {m.group(2)}, GPR_U64(ctx, {m.group(3)}));", text)
+    return out, n
+
+
+_SIGN_BRANCH_SITE = re.compile(r"(const bool branch_taken_0x[0-9a-f]+ = \()GPR_S32(\(ctx, \d+\) (?:<|<=|>|>=) 0\);)")
+
+
+def fix_r5900_sign_branches(text: str) -> tuple[str, int]:
+    """BLEZ/BGTZ/BLTZ/BGEZ (and likely/link forms) test bit 63, not bit 31.
+
+    32-bit results are sign-extended, so this only changes genuine 64-bit
+    values (PCSX2 tests SD[0]; transformers-armada-recomp patch 0048).
+    """
+    return _SIGN_BRANCH_SITE.subn(r"\1GPR_S64\2", text)
+
+
+_PHMADH_SITE = re.compile(
+    r"(// 0x[0-9a-f]+: 0x(?P<word>[0-9a-f]+)\s+phmadh\s[^\n]*\n[ \t]*ctx->pc = 0x[0-9a-f]+u;\n)"
+    r"[ \t]*\{ __m128i evens = .*?SET_GPR_U64\(ctx, \d+, acc\); \}\n", re.S)
+
+
+def fix_r5900_phmadh(text: str) -> tuple[str, int]:
+    """PHMADH works per lane; PS2Recomp summed all eight products into one value.
+
+    EE: p[i] = rs.h[i] * rt.h[i]; LO.w0 = p1+p0, LO.w1 = p1, HI.w0 = p3+p2,
+    HI.w1 = p3, LO.w2 = p5+p4, LO.w3 = p5, HI.w2 = p7+p6, HI.w3 = p7;
+    rd = (LO.w0, HI.w0, LO.w2, HI.w2). LO/HI upper halves are lo1/hi1. As in
+    PCSX2 and transformers-armada-recomp patch 0080.
+    """
+    def repl(m: re.Match) -> str:
+        word = int(m.group("word"), 16)
+        if (word >> 26) != 0x1C or (word & 0x7FF) != 0x449:
+            raise ValueError(f"phmadh comment with another word: {word:08x}")
+        rs, rt, rd = (word >> 21) & 31, (word >> 16) & 31, (word >> 11) & 31
+        body = ("    { alignas(16) int16_t ps2_a[8], ps2_b[8]; "
+                f"_mm_store_si128((__m128i *)ps2_a, GPR_VEC(ctx, {rs})); _mm_store_si128((__m128i *)ps2_b, GPR_VEC(ctx, {rt})); "
+                "uint32_t ps2_w[8]; for (int ps2_i = 0; ps2_i < 4; ++ps2_i) { "
+                "const int32_t ps2_e = (int32_t)ps2_a[2 * ps2_i] * ps2_b[2 * ps2_i], ps2_o = (int32_t)ps2_a[2 * ps2_i + 1] * ps2_b[2 * ps2_i + 1]; "
+                "ps2_w[2 * ps2_i] = (uint32_t)ps2_o + (uint32_t)ps2_e; ps2_w[2 * ps2_i + 1] = (uint32_t)ps2_o; } "
+                "ctx->lo = (uint64_t)ps2_w[0] | ((uint64_t)ps2_w[1] << 32); ctx->hi = (uint64_t)ps2_w[2] | ((uint64_t)ps2_w[3] << 32); "
+                "ctx->lo1 = (uint64_t)ps2_w[4] | ((uint64_t)ps2_w[5] << 32); ctx->hi1 = (uint64_t)ps2_w[6] | ((uint64_t)ps2_w[7] << 32); "
+                f"if ({rd} != 0) SET_GPR_VEC(ctx, {rd}, _mm_setr_epi32((int32_t)ps2_w[0], (int32_t)ps2_w[2], (int32_t)ps2_w[4], (int32_t)ps2_w[6])); }}\n")
+        return m.group(1) + body
+    return _PHMADH_SITE.subn(repl, text)
+
+
+_INSTRUCTION_COMMENT = re.compile(r"^\s*// 0x([0-9a-f]+): ")
+EE_INSTRUCTION_COUNTER = "g_suikodenEeInstructions"
+
+
+def fix_count_instructions(text: str) -> tuple[str, int]:
+    """Count executed guest instructions per basic block for EE timing.
+
+    PS2Recomp charges a flat 32 EE cycles at every backward branch and 8 at every
+    call through the dispatcher; straight-line code is free. In the Withered Forest
+    the game's task list walk (0x229470) crossed two backward branches per task and
+    took about 60% of all charged cycles, so emulated time ran ahead, the game
+    missed VBlanks and fell to about 23 frames per second while the host thread was
+    idle 40% of the time (README "Forest speed: EE cycle charge"). Each basic block
+    (function entry, every label, the fall-through after each branch or call
+    block) now adds its instruction count to g_suikodenEeInstructions; the
+    scheduler's checkpoint charges that count instead of the flat amount
+    (tools/runtime-integration.cmake). One instruction counts as one cycle.
+    """
+    lines = text.split("\n")
+    try:
+        body = next(i for i, line in enumerate(lines) if line.startswith("void code_") and line.endswith("{"))
+    except StopIteration:
+        return text, 0
+    first = next((i for i in range(body, len(lines)) if lines[i].startswith("    // 0x")), None)
+    if first is None:
+        return text, 0
+    # (insert_before_index, segment_start, segment_end)
+    starts = {first}
+    depth = 0
+    for i in range(first, len(lines)):
+        line = lines[i]
+        if line.startswith("label_") and line.endswith(":"):
+            starts.add(i + 1)
+        elif line == "    {":
+            depth += 1
+        elif line == "    }" and depth:
+            depth -= 1
+            starts.add(i + 1)
+    ordered = sorted(starts)
+    inserts = []
+    for k, begin in enumerate(ordered):
+        finish = ordered[k + 1] if k + 1 < len(ordered) else len(lines)
+        seen = {m.group(1) for line in lines[begin:finish] if (m := _INSTRUCTION_COMMENT.match(line))}
+        if seen:
+            inserts.append((begin, len(seen)))
+    for index, count in reversed(inserts):
+        lines.insert(index, f"    {EE_INSTRUCTION_COUNTER} += {count}u;")
+    out = "\n".join(lines)
+    out = out.replace(lines[body], f"extern uint32_t {EE_INSTRUCTION_COUNTER};\n" + lines[body], 1)
+    return out, len(inserts)
+
+
+_FPS60_WALK_SITE = re.compile(
+    r"(// 0x247664: 0x3c023f80  lui         \$v0, 0x3F80\n[ \t]*ctx->pc = 0x247664u;\n[ \t]*)"
+    r"SET_GPR_S32\(ctx, 2, \(int32_t\)\(\(uint32_t\)16256 << 16\)\);")
+
+
+def fix_fps60_walk_speed(text: str) -> tuple[str, int]:
+    """Opt-in 60 fps: halve the field walk speed factor (README "60 fps").
+
+    0x247664 loads 1.0f as the factor of the player's per-frame field movement
+    (after x2 when running). The community PCSX2 60 fps code for SLUS-21291 sets it
+    to 0.5f (CodeBreaker 20247664 3C023F00) next to the frame interval 1; the
+    recompiled code ignores guest instruction memory, so the constant reads
+    g_suikodenFps60 (runtime/suikoden5_overrides.cpp, SUIKODEN_FPS60=1).
+    """
+    out, n = _FPS60_WALK_SITE.subn(
+        lambda m: m.group(1) + "SET_GPR_S32(ctx, 2, (int32_t)(g_suikodenFps60 ? 0x3F000000u : 0x3F800000u));", text)
+    if n:
+        body = next(line for line in out.split("\n") if line.startswith("void code_") and line.endswith("{"))
+        out = out.replace(body, "extern int g_suikodenFps60;\n" + body, 1)
+    return out, n
+
+
+_WIDESCREEN_FOV_SITE = re.compile(
+    r"(// 0x1b8820: 0xe4820068  swc1        \$f2, 0x68\(\$a0\)\n[ \t]*ctx->pc = 0x1b8820u;\n)")
+_WIDESCREEN_FMV_SITE = re.compile(
+    r"(// 0x256e08: 0x46800360  cvt\.s\.w     \$f13, \$f0 \(Delay Slot\)\n[ \t]*\{[^\n]*\}\n"
+    r"[ \t]*ctx->in_delay_slot = false;\n)([ \t]*ctx->pc = 0x2280C0u;\n)")
+
+
+def fix_widescreen(text: str) -> tuple[str, int]:
+    """Opt-in 16:9 (README "Display aspect and widescreen").
+
+    Same changes as the widescreen code of PCSX2's SLUS-21291_BCD0B7CD.pnach
+    (author nemesis2000): 0x1B8800 stores the camera's horizontal projection scale
+    at +0x68 (a1[0], a half-width extent: 0x70 holds its inverse); the patch
+    divides it by 0.75 (div.s $f2,$f2,$f1 with $f1 = 0.75), widening the view. The movie setup calls
+    0x2280C0 with the movie size in $f12/$f13; the patch passes 480 x 448 so 4:3
+    movies keep their shape on a 16:9 display. Both read g_suikodenWidescreen
+    (runtime/suikoden5_overrides.cpp, SUIKODEN_WIDESCREEN=1).
+    """
+    if "g_suikodenWidescreen" in text:  # listed twice in GENERATED_FIXES (one site per file)
+        return text, 0
+    out, n1 = _WIDESCREEN_FOV_SITE.subn(
+        lambda m: m.group(1) + "    if (g_suikodenWidescreen) ctx->f[2] /= 0.75f;\n", text)
+    out, n2 = _WIDESCREEN_FMV_SITE.subn(
+        lambda m: m.group(1) + "    if (g_suikodenWidescreen) { ctx->f[12] = 480.0f; ctx->f[13] = 448.0f; }\n" + m.group(2), out)
+    if n1 + n2:
+        body = next(line for line in out.split("\n") if line.startswith("void code_") and line.endswith("{"))
+        out = out.replace(body, "extern int g_suikodenWidescreen;\n" + body, 1)
+    return out, n1 + n2
+
+
+GENERATED_FIXES = (
+    ("basic blocks counted for EE timing", "    // 0x", fix_count_instructions),
+    ("SQRT.S operands (R5900 uses ft)", "FPU_SQRT_S(", fix_r5900_sqrt),
+    ("MOVZ/MOVN 128-bit copies (R5900 moves 64 bits)", "SET_GPR_VEC", fix_r5900_movzn),
+    ("sign branches on the low word (R5900 tests bit 63)", "branch_taken_", fix_r5900_sign_branches),
+    ("PHMADH lane layouts", "phmadh", fix_r5900_phmadh),
+    ("opt-in 60 fps walk speed", "// 0x247664: 0x3c023f80", fix_fps60_walk_speed),
+    ("opt-in widescreen field of view and movie size", "// 0x1b8820: 0xe4820068", fix_widescreen),
+    ("opt-in widescreen movie size", "// 0x256e08: 0x46800360", fix_widescreen),
+)
+
+
+def fix_generated_tree(output: Path) -> dict[str, int]:
+    totals = {name: 0 for name, _, _ in GENERATED_FIXES}
+    for path in sorted(output.glob("*.cpp")):
+        text = path.read_text(encoding="utf-8")
+        new = text
+        for name, marker, fixer in GENERATED_FIXES:
+            if marker not in new:
+                continue
+            if fixer is fix_r5900_sqrt and len(_SQRT_SITE.findall(new)) != new.count("FPU_SQRT_S("):
+                raise ValueError(f"{path.name}: FPU_SQRT_S uses, pattern matched fewer")
+            new, fixed = fixer(new)
+            totals[name] += fixed
+        # Every translated movz/movn, sign branch and phmadh must have been rewritten.
+        if (new.count("  movz ") + new.count("  movn ") != len(re.findall(r"if \(GPR_U64\(ctx, \d+\) [!=]= 0\) SET_GPR_U64", new))
+                or "__m128i evens = " in new or re.search(r"branch_taken_0x[0-9a-f]+ = \(GPR_S32", new)):
+            raise ValueError(f"{path.name}: a movz/movn, sign branch or phmadh site was not rewritten")
+        if new != text:
+            path.write_text(new, encoding="utf-8")
+    return totals
+
+
+def matched_runtime_stubs(analyzer_config: dict, function_map: Path) -> list[str]:
+    with function_map.open(newline="", encoding="utf-8-sig") as stream:
+        mapped_starts = {
+            int(row["Start"], 0)
+            for row in csv.DictReader(stream)
+            if row.get("Start")
+        }
+
+    matched = []
+    seen = set()
+    for selector in analyzer_config.get("general", {}).get("stubs", []):
+        match = re.fullmatch(r"[^@\r\n]+@0x([0-9A-Fa-f]{1,8})", selector)
+        if not match:
+            raise ValueError(f"Unexpected analyzer runtime stub selector: {selector!r}")
+        if selector.split("@", 1)[0] in SOFT_FLOAT_DOUBLE_LIBM | GUEST_SEMANTICS:
+            continue
+        if int(match.group(1), 16) in mapped_starts and selector not in seen:
+            matched.append(selector)
+            seen.add(selector)
+    return matched
+
+
+def recompile(tools: Path, ghidra_csv: Path | None = None, update: bool = False) -> None:
+    verify_upstream(translator_only=True)
+    game = PRIVATE / "game"
+    manifest = json.loads((game / "disc-manifest.json").read_text(encoding="utf-8"))
+    if sha256(game / SERIAL) != manifest["elf_sha256"]:
+        raise ValueError("Boot ELF changed since preparation")
+    final_output = PRIVATE / "generated"
+    output = final_output
+    if update:
+        if not (final_output / "provenance.json").is_file():
+            raise FileNotFoundError(f"--update needs an existing generated tree at {final_output}")
+        output = PRIVATE / "generated.staging"
+        if output.exists():
+            raise FileExistsError(f"{output} exists; remove the stale staging tree first")
+    elif final_output.exists():
+        raise FileExistsError(f"{final_output} exists; move it aside or use --update")
+    config_dir = PRIVATE / "config"
+    config_dir.mkdir(parents=True, exist_ok=True)
+    logs = PRIVATE / "logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    suffix = ".exe" if os.name == "nt" else ""
+    analyzer = tools.resolve() / "ps2xAnalyzer" / ("ps2_analyzer" + suffix)
+    recompiler = tools.resolve() / "ps2xRecomp" / ("ps2_recomp" + suffix)
+    raw_config = config_dir / "analyzer.toml"
+    with (logs / "analyzer.log").open("w", encoding="utf-8") as log:
+        subprocess.run([str(analyzer), str(game / SERIAL), str(raw_config)],
+                       stdout=log, stderr=subprocess.STDOUT, check=True, cwd=ROOT)
+    analysis = tomllib.loads(raw_config.read_text(encoding="utf-8"))
+    runtime_stubs = matched_runtime_stubs(analysis, ghidra_csv) if ghidra_csv else []
+    if ghidra_csv and not any(
+        selector.lower() == "scesifinitrpc@0x001f27a0".lower()
+        for selector in runtime_stubs
+    ):
+        raise ValueError(
+            "The Ghidra instruction map does not contain the analyzer-identified "
+            "sceSifInitRpc runtime binding at 0x001F27A0."
+        )
+    if ghidra_csv:
+        # One game function cut into several ranges costs a dispatcher round trip at
+        # every branch between the pieces (README "Forest speed: split functions").
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from split_functions import merge_split_functions
+        merged_csv = config_dir / "instruction-ranges.merged.csv"
+        groups = merge_split_functions(ghidra_csv, merged_csv, game / SERIAL, PRIVATE / "overlays")
+        with merged_csv.open(newline="") as f:
+            merged_starts = {int(row["Start"], 16) for row in csv.DictReader(f)}
+        lost = [s for s in runtime_stubs if "@" in s and int(s.split("@", 1)[1], 16) not in merged_starts]
+        if lost:
+            raise ValueError(f"Merging split functions swallowed runtime bindings: {lost}")
+        print(f"Merged {groups} groups of split functions")
+        ghidra_csv = merged_csv
+    config = config_dir / "suikoden5.toml"
+    # Heuristic SDK matches are evidence, not permission to replace guest behavior.
+    config.write_text(
+        "[general]\n"
+        f"input = {json.dumps((game / SERIAL).as_posix())}\n"
+        f"output = {json.dumps(output.as_posix() + '/')}\n"
+        f"ghidra_output = {json.dumps(ghidra_csv.resolve().as_posix() if ghidra_csv else '')}\n"
+        "single_file_output = false\nlow_memory_mode = true\noutput_worker_threads = 1\n"
+        "patch_syscalls = false\npatch_cop0 = false\npatch_cache = false\n"
+        f"stubs = {json.dumps(runtime_stubs)}\n"
+        "skip = []\n"
+        f"entry_points = {json.dumps([] if ghidra_csv else analysis['general'].get('entry_points', []))}\n",
+        encoding="utf-8",
+    )
+    with (logs / "recompiler.log").open("w", encoding="utf-8") as log:
+        subprocess.run([str(recompiler), str(config)], stdout=log, stderr=subprocess.STDOUT,
+                       check=True, cwd=ROOT)
+    if not list(output.glob("*.cpp")):
+        raise RuntimeError("Recompiler returned without producing C++ source")
+    counts = diagnostic_counts(logs / "recompiler.log")
+    (output / "provenance.json").write_text(
+        json.dumps(dict(elf_sha256=manifest["elf_sha256"],
+                        upstream=(ROOT / "ps2recomp-revision.txt").read_text().strip(),
+                        config_sha256=sha256(config),
+                        ghidra_csv_sha256=sha256(ghidra_csv) if ghidra_csv else None,
+                        runtime_stub_count=len(runtime_stubs),
+                        diagnostics=counts), indent=2) + "\n", encoding="utf-8"
+    )
+    for name, fixed in fix_generated_tree(output).items():
+        print(f"Corrected {fixed} {name}")
+    if counts["errors"]:
+        raise RuntimeError(
+            f"PS2Recomp emitted {counts['errors']} error diagnostics despite exiting zero. "
+            f"Output retained for investigation in {output}; see {logs / 'recompiler.log'}."
+        )
+    if update:
+        sync = sync_generated(output, final_output)
+        output = final_output
+        print("Updated generated tree: " + ", ".join(f"{k}={v}" for k, v in sync.items()))
+    print(
+        f"Generated C++ in {output} with {len(runtime_stubs)} analyzer-identified "
+        "runtime bindings; this does NOT establish playability."
+    )
+
+
+OVERLAYS = PRIVATE / "overlays"
+OVERLAY_OUTPUT = PRIVATE / "generated-ovl"
+
+
+def prefix_overlay_tree(output: Path, stem: str) -> int:
+    """Give every symbol of one overlay's generated tree an overlay prefix.
+
+    All overlays share the guest range 0x00A51600.., so plain generated names
+    (code_00A52EB0_0xa52eb0) and the function table globals would clash between
+    overlays and with each other's headers. Functions become ovl_<stem>_<name>,
+    files ovl_<stem>_<file>, the table globals g_suikodenOvl_<stem>_*, and the
+    declarations header ovl_<stem>_functions.h.
+    """
+    header = output / "ps2_recompiled_functions.h"
+    names = set(re.findall(r"^void (\w+)\(uint8_t\* rdram", header.read_text(encoding="utf-8"), re.M))
+    if not names:
+        raise RuntimeError(f"no functions declared in {header}")
+    pattern = re.compile(r"\b(" + "|".join(sorted(map(re.escape, names), key=len, reverse=True)) + r")\b")
+    prefix = f"ovl_{stem}_"
+    for path in sorted(output.iterdir()):
+        if path.suffix not in (".cpp", ".h"):
+            continue
+        text = path.read_text(encoding="utf-8")
+        text = pattern.sub(lambda m: prefix + m.group(1), text)
+        text = text.replace("<ps2_recompiled_functions.h>", f"<{prefix}functions.h>")
+        text = text.replace("g_ps2RecompiledFunctionTable", f"g_suikodenOvl_{stem}_Table")
+        text = text.replace("PS2_RECOMPILED_FUNCTIONS_H", f"SUIKODEN_OVL_{stem.upper()}_FUNCTIONS_H")
+        if path.name == "ps2_recompiled_functions.h":
+            target = output / f"{prefix}functions.h"
+        elif path.name == "ps2_recompiled_stubs.h":
+            target = path  # the main program's stub declarations are used instead
+            path.unlink()
+            continue
+        else:
+            target = output / (prefix + path.name)
+        target.write_text(text, encoding="utf-8")
+        if target != path:
+            path.unlink()
+    return len(names)
+
+
+def write_overlay_index() -> None:
+    """List every translated overlay for runtime/suikoden5_overlays.cpp."""
+    manifest = {o["stem"]: o for o in json.loads((OVERLAYS / "manifest.json").read_text(encoding="utf-8"))}
+    lines = ["// Generated by tools/project.py recompile-overlay; do not edit."]
+    entries = []
+    for directory in sorted(p for p in OVERLAY_OUTPUT.iterdir() if p.is_dir() and not p.name.endswith(".staging")):
+        stem = directory.name
+        info = manifest[stem]
+        table = f"g_suikodenOvl_{stem}_Table"
+        lines += [f"extern const uint32_t {table}Base;", f"extern const uint32_t {table}End;",
+                  f"extern PS2Runtime::RecompiledFunction {table}[];"]
+        entries.append(f"    {{0x{info['id']:02X}u, &{table}Base, &{table}End, {table}, \"{info['name']}\"}},")
+    lines.append("static const SuikodenOverlayTable g_suikodenOverlayTables[] = {")
+    lines += entries or ["    {0u, nullptr, nullptr, nullptr, \"\"},"]
+    lines.append("};")
+    (OVERLAY_OUTPUT / "overlay_tables.inc").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def recompile_overlay(tools: Path, stem: str) -> None:
+    """Translate one unpacked overlay (tools/overlays.py) into private/generated-ovl/<stem>."""
+    verify_upstream(translator_only=True)
+    elf = OVERLAYS / f"{stem}.elf"
+    ranges = OVERLAYS / "ranges" / f"{stem}.csv"
+    for required in (elf, ranges):
+        if not required.is_file():
+            raise FileNotFoundError(required)
+    staging = OVERLAY_OUTPUT / f"{stem}.staging"
+    final = OVERLAY_OUTPUT / stem
+    if staging.exists():
+        shutil.rmtree(staging)
+    staging.mkdir(parents=True)
+    suffix = ".exe" if os.name == "nt" else ""
+    recompiler = tools.resolve() / "ps2xRecomp" / ("ps2_recomp" + suffix)
+    config = OVERLAYS / f"{stem}.toml"
+    config.write_text(
+        "[general]\n"
+        f"input = {json.dumps(elf.as_posix())}\n"
+        f"output = {json.dumps(staging.as_posix() + '/')}\n"
+        f"ghidra_output = {json.dumps(ranges.resolve().as_posix())}\n"
+        "single_file_output = false\nlow_memory_mode = true\noutput_worker_threads = 1\n"
+        "patch_syscalls = false\npatch_cop0 = false\npatch_cache = false\n"
+        "stubs = []\nskip = []\nentry_points = []\n",
+        encoding="utf-8",
+    )
+    log_path = PRIVATE / "logs" / f"recompiler-ovl-{stem}.log"
+    with log_path.open("w", encoding="utf-8") as log:
+        subprocess.run([str(recompiler), str(config)], stdout=log, stderr=subprocess.STDOUT,
+                       check=True, cwd=ROOT)
+    counts = diagnostic_counts(log_path)
+    if counts["errors"]:
+        raise RuntimeError(f"PS2Recomp reported {counts['errors']} errors for {stem}; see {log_path}")
+    for name, fixed in fix_generated_tree(staging).items():
+        print(f"{stem}: corrected {fixed} {name}")
+    functions = prefix_overlay_tree(staging, stem)
+    if final.exists():
+        sync = sync_generated(staging, final)
+    else:
+        staging.rename(final)
+        sync = {"added": len(list(final.iterdir()))}
+    write_overlay_index()
+    print(f"{stem}: {functions} functions in {final} ({', '.join(f'{k}={v}' for k, v in sync.items())}); "
+          f"diagnostics {counts}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("bootstrap")
+    prep = commands.add_parser("prepare")
+    prep.add_argument("source", type=Path, help="Your local ZIP or ISO")
+    commands.add_parser("extract-iop-cdvdfsv")
+    recomp = commands.add_parser("recompile")
+    recomp.add_argument("--tools", type=Path, default=ROOT / "build" / "tools")
+    recomp.add_argument("--ghidra-csv", type=Path)
+    recomp.add_argument("--update", action="store_true",
+                        help="Regenerate in staging and replace only changed files in "
+                             "private/generated, so incremental builds stay incremental")
+    ovl = commands.add_parser("recompile-overlay")
+    ovl.add_argument("stem", help="overlay name as unpacked by tools/overlays.py, e.g. batle")
+    ovl.add_argument("--tools", type=Path, default=ROOT / "build" / "tools")
+    args = parser.parse_args()
+    if args.command == "bootstrap":
+        bootstrap()
+    elif args.command == "prepare":
+        prepare(args.source)
+    elif args.command == "extract-iop-cdvdfsv":
+        extract_iop_cdvdfsv()
+    elif args.command == "recompile":
+        recompile(args.tools, args.ghidra_csv, args.update)
+    elif args.command == "recompile-overlay":
+        recompile_overlay(args.tools, args.stem)
+
+
+if __name__ == "__main__":
+    main()

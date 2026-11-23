@@ -1,0 +1,262 @@
+// Opt-in host sampling profiler (Windows). SUIKODEN_HOST_PROFILE="40,20" waits 40
+// seconds, then for 20 seconds samples every other thread's instruction pointer
+// about once per millisecond (suspend, read context, resume). It then resolves the
+// samples to functions through the PDB and prints the hottest functions of the
+// busiest threads to stderr. Sampling briefly suspends threads; use it for
+// diagnosis only.
+
+#include "game_overrides.h"
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <dbghelp.h>
+#include <tlhelp32.h>
+
+#include <algorithm>
+#include <chrono>
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <thread>
+#include <unordered_map>
+#include <vector>
+
+#pragma comment(lib, "dbghelp.lib")
+
+namespace
+{
+    std::vector<DWORD> otherThreads()
+    {
+        std::vector<DWORD> ids;
+        const DWORD self = GetCurrentThreadId();
+        const DWORD process = GetCurrentProcessId();
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snapshot == INVALID_HANDLE_VALUE)
+            return ids;
+        THREADENTRY32 entry{};
+        entry.dwSize = sizeof(entry);
+        for (BOOL ok = Thread32First(snapshot, &entry); ok; ok = Thread32Next(snapshot, &entry))
+            if (entry.th32OwnerProcessID == process && entry.th32ThreadID != self)
+                ids.push_back(entry.th32ThreadID);
+        CloseHandle(snapshot);
+        return ids;
+    }
+
+    std::string symbolFor(HANDLE process, DWORD64 address)
+    {
+        alignas(SYMBOL_INFO) char buffer[sizeof(SYMBOL_INFO) + 512] = {};
+        auto *symbol = reinterpret_cast<SYMBOL_INFO *>(buffer);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 511;
+        DWORD64 displacement = 0;
+        if (SymFromAddr(process, address, &displacement, symbol))
+            return symbol->Name;
+        char unknown[32];
+        std::snprintf(unknown, sizeof(unknown), "?%llx", static_cast<unsigned long long>(address));
+        return unknown;
+    }
+
+    void profileLoop(int startSeconds, int durationSeconds)
+    {
+        std::this_thread::sleep_for(std::chrono::seconds(startSeconds));
+        std::unordered_map<DWORD, std::unordered_map<DWORD64, uint32_t>> samples;
+        std::unordered_map<DWORD, uint32_t> perThread;
+        // SUIKODEN_HOST_PROFILE_CALLERS="FuncA,FuncB": also walk a few frames of every
+        // sample and report, for samples whose innermost function is listed, the
+        // calling chain (e.g. who calls RtlQueryPerformanceCounter on the EE thread).
+        std::vector<std::string> callerTargets;
+        if (const char *list = std::getenv("SUIKODEN_HOST_PROFILE_CALLERS"))
+        {
+            std::string all = list;
+            size_t start = 0;
+            while (start <= all.size())
+            {
+                const size_t comma = all.find(',', start);
+                const std::string item = all.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+                if (!item.empty())
+                    callerTargets.push_back(item);
+                if (comma == std::string::npos)
+                    break;
+                start = comma + 1;
+            }
+        }
+        std::vector<std::vector<DWORD64>> stacks;
+        HANDLE walkProcess = GetCurrentProcess();
+        if (!callerTargets.empty())
+        {
+            SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+            SymInitialize(walkProcess, nullptr, TRUE);
+        }
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(durationSeconds);
+        uint64_t rounds = 0;
+        while (std::chrono::steady_clock::now() < end)
+        {
+            for (const DWORD id : otherThreads())
+            {
+                HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, id);
+                if (!thread)
+                    continue;
+                if (SuspendThread(thread) != static_cast<DWORD>(-1))
+                {
+                    CONTEXT context{};
+                    context.ContextFlags = callerTargets.empty() ? CONTEXT_CONTROL : CONTEXT_FULL;
+                    if (GetThreadContext(thread, &context))
+                    {
+                        ++samples[id][context.Rip];
+                        ++perThread[id];
+                        if (!callerTargets.empty())
+                        {
+                            std::vector<DWORD64> frames;
+                            STACKFRAME64 frame{};
+                            frame.AddrPC.Offset = context.Rip;
+                            frame.AddrPC.Mode = AddrModeFlat;
+                            frame.AddrFrame.Offset = context.Rbp;
+                            frame.AddrFrame.Mode = AddrModeFlat;
+                            frame.AddrStack.Offset = context.Rsp;
+                            frame.AddrStack.Mode = AddrModeFlat;
+                            CONTEXT walk = context;
+                            for (int depth = 0; depth < 6; ++depth)
+                            {
+                                if (!StackWalk64(IMAGE_FILE_MACHINE_AMD64, walkProcess, thread, &frame, &walk, nullptr,
+                                                 SymFunctionTableAccess64, SymGetModuleBase64, nullptr) ||
+                                    frame.AddrPC.Offset == 0)
+                                    break;
+                                frames.push_back(frame.AddrPC.Offset);
+                            }
+                            stacks.push_back(std::move(frames));
+                        }
+                    }
+                    ResumeThread(thread);
+                }
+                CloseHandle(thread);
+            }
+            ++rounds;
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        HANDLE process = GetCurrentProcess();
+        if (callerTargets.empty())
+        {
+            SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+            SymInitialize(process, nullptr, TRUE);
+        }
+        if (!callerTargets.empty())
+        {
+            std::map<std::string, uint32_t> chains;
+            for (const std::vector<DWORD64> &frames : stacks)
+            {
+                if (frames.empty())
+                    continue;
+                const std::string leaf = symbolFor(process, frames[0]);
+                bool wanted = false;
+                for (const std::string &target : callerTargets)
+                    wanted = wanted || leaf.find(target) != std::string::npos;
+                if (!wanted)
+                    continue;
+                std::string chain = leaf;
+                for (size_t i = 1; i < frames.size(); ++i)
+                    chain += " <- " + symbolFor(process, frames[i]);
+                ++chains[chain];
+            }
+            std::vector<std::pair<uint32_t, std::string>> ranked;
+            for (const auto &[chain, count] : chains)
+                ranked.emplace_back(count, chain);
+            std::sort(ranked.rbegin(), ranked.rend());
+            for (size_t i = 0; i < std::min<size_t>(ranked.size(), 30u); ++i)
+                std::fprintf(stderr, "[PROFILE] caller %5u %s\n", ranked[i].first, ranked[i].second.c_str());
+        }
+        std::vector<std::pair<uint32_t, DWORD>> threads;
+        for (const auto &[id, count] : perThread)
+            threads.emplace_back(count, id);
+        std::sort(threads.rbegin(), threads.rend());
+        std::fprintf(stderr, "[PROFILE] rounds=%llu threads=%zu\n", static_cast<unsigned long long>(rounds), threads.size());
+        for (size_t t = 0; t < threads.size(); ++t)
+        {
+            const DWORD id = threads[t].second;
+            // Every thread yields samples, including blocked ones; report only
+            // threads that spend less than 95% of their samples in wait functions.
+            std::map<std::string, uint32_t> byFunction;
+            for (const auto &[rip, count] : samples[id])
+                byFunction[symbolFor(process, rip)] += count;
+            std::vector<std::pair<uint32_t, std::string>> ranked;
+            uint32_t waiting = 0;
+            for (const auto &[name, count] : byFunction)
+            {
+                ranked.emplace_back(count, name);
+                if (name.find("Wait") != std::string::npos)
+                    waiting += count;
+            }
+            if (waiting * 100u >= threads[t].first * 95u)
+                continue;
+            std::sort(ranked.rbegin(), ranked.rend());
+            std::fprintf(stderr, "[PROFILE] thread=%lu samples=%u\n", static_cast<unsigned long>(id), threads[t].first);
+            for (size_t i = 0; i < std::min<size_t>(ranked.size(), 40u); ++i)
+                std::fprintf(stderr, "[PROFILE]   %5.1f%% %6u %s\n",
+                             100.0 * ranked[i].first / threads[t].first, ranked[i].first, ranked[i].second.c_str());
+        }
+        SymCleanup(process);
+        std::fflush(stderr);
+    }
+
+    // Always-on crash logger: abort() (it raises SIGABRT before its fail-fast,
+    // 0xc0000409) and unhandled SEH exceptions print the crashing thread's stack
+    // with symbols to stderr. MSVC's std::set_terminate handler is per thread, so
+    // an exception escaping a worker thread used to end the process silently.
+    void printCrashStack(const char *what, DWORD code)
+    {
+        std::fprintf(stderr, "[crash] %s code=0x%08lX thread=%lu\n", what, static_cast<unsigned long>(code),
+                     static_cast<unsigned long>(GetCurrentThreadId()));
+        void *frames[48] = {};
+        const USHORT count = CaptureStackBackTrace(0, 48, frames, nullptr);
+        HANDLE process = GetCurrentProcess();
+        SymSetOptions(SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
+        SymInitialize(process, nullptr, TRUE);
+        for (USHORT i = 0; i < count; ++i)
+        {
+            const DWORD64 address = reinterpret_cast<DWORD64>(frames[i]);
+            std::fprintf(stderr, "[crash]   #%02u %016llX %s\n", i, static_cast<unsigned long long>(address),
+                         symbolFor(process, address).c_str());
+        }
+        std::fflush(stderr);
+    }
+
+    void onAbort(int)
+    {
+        printCrashStack("abort()", 0);
+    }
+
+    LONG WINAPI onUnhandled(EXCEPTION_POINTERS *info)
+    {
+        printCrashStack("unhandled exception", info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0);
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+
+#ifndef SUIKODEN_PROFILER_STANDALONE // tests/gs-replay.cpp includes this file and starts profileLoop itself
+    void applyProfiler(PS2Runtime &)
+    {
+        std::signal(SIGABRT, onAbort);
+        SetUnhandledExceptionFilter(onUnhandled);
+        const char *setting = std::getenv("SUIKODEN_HOST_PROFILE");
+        if (!setting || !setting[0])
+            return;
+        char *end = nullptr;
+        const long start = std::strtol(setting, &end, 10);
+        const long duration = (end && *end == ',') ? std::strtol(end + 1, nullptr, 10) : 10;
+        std::thread(profileLoop, static_cast<int>(start), static_cast<int>(std::max(1L, duration))).detach();
+    }
+#endif
+}
+
+#ifndef SUIKODEN_PROFILER_STANDALONE
+PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in host profiler",
+                           "SLUS_212.91", 0x00100008u, 0u, &applyProfiler)
+#endif
+#endif
