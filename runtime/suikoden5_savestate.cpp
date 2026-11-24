@@ -105,8 +105,8 @@ static void suikodenToast(const std::string &text)
                                  std::memory_order_release);
 }
 
-// Window hotkeys (tools/runtime-integration.cmake): F5 saves <capture dir>/quick.state,
-// F9 loads it (or the SUIKODEN_LOAD_STATE file when there is no quick state yet).
+// Window hotkeys (tools/runtime-integration.cmake): F5 saves <capture dir>/quick-N.state,
+// F9 loads the latest (or the SUIKODEN_LOAD_STATE file when there is no quick state yet).
 namespace
 {
     std::atomic<bool> g_hotLoadRequested{false};
@@ -128,10 +128,29 @@ namespace
     }
 }
 
+namespace
+{
+    std::mutex g_quickMutex;
+    std::string g_lastQuick; // the latest F5 file (F9 loads it)
+}
+
+// F5: quick-1.state, quick-2.state, ... (each F5 keeps its own file, so several spots can be
+// saved in one session); F9 loads the latest.
 void suikoden5HotkeySaveState()
 {
     void suikoden5RequestSaveState(const std::string &path);
-    suikoden5RequestSaveState(stateDir() + "/quick.state");
+    std::string path;
+    for (int n = 1; n < 1000; ++n)
+    {
+        path = stateDir() + "/quick-" + std::to_string(n) + ".state";
+        if (!std::ifstream(path, std::ios::binary))
+            break;
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_quickMutex);
+        g_lastQuick = path;
+    }
+    suikoden5RequestSaveState(path);
 }
 
 void suikoden5HotkeyLoadState()
@@ -1014,7 +1033,11 @@ struct PS2StateAccess
         if (g_hotLoadRequested.load(std::memory_order_acquire) && busyReason(runtime, scheduler).empty())
         {
             g_hotLoadRequested.store(false, std::memory_order_release);
-            std::string path = stateDir() + "/quick.state";
+            std::string path;
+            {
+                std::lock_guard<std::mutex> lock(g_quickMutex);
+                path = g_lastQuick.empty() ? stateDir() + "/quick.state" : g_lastQuick;
+            }
             if (!std::ifstream(path, std::ios::binary) && !loadPath.empty())
                 path = loadPath;
             std::string reason;
