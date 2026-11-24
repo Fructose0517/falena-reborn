@@ -5016,5 +5016,20 @@ to `private/notes/evt/`):
 - `0x229750(value, task)` yields: stores `value` at task+0x124, saves the context and switches
   to the scheduler context at `0x782B20` (`0x2291A0`, longjmp-like);
 - `0x21FCD0` is one such task (a memory-card/system state machine at `0x780661`).
-Next: find the event script interpreter (scene tasks, likely partly in `OVL/*.ROM`
-overlays), its frame waits, text display and input waits, and where a scene ends.
+- **Message strings** of the palace scene sit in memory as a message file (`evt-dump-1042`,
+  0x89C7CC: 99 offsets from the table start, then speaker / `VOL_COM:face_*.rom` portrait /
+  text). A read watch on them (`evt-read-1043`) found the text code `0x234EA0`, called by
+  `0x24DBA0` and `0x252190`.
+- **The event interpreter:** `0x24DBA0` is a script command ("show message N": argument read
+  by `0x25B240(ctx+8)`, message table at ctx+0x418, then `0x229BD0(1)` until the box is
+  done). It sits in a table of 116 command handlers at `0x492D10` (`0x25FE40`...). A read
+  watch on the table (`evt-disp-1044`) found the dispatcher `0x25B700`: opcode byte < 0xFD
+  indexes `0x492D0C`, argument sizes at `0x493D7F`; 0xFD-0xFF select extended tables
+  (`0x492EE0`, sizes `0x493A80`). Context: byte 0 flag, +4 script pointer, +8 argument
+  pointer, +0xC return stack. `0x25B830(ctx, script)` runs a script until opcode 0, so
+  commands run synchronously in the scene task and take time only by calling
+  `0x229BD0(n)` (task sleeps n frames: task+0x132 = n, switch to the scheduler).
+- **What a real skip needs:** every command must still run (flags, positions, the next
+  scene), but without their frame time: waits shortened, movements completed at once,
+  messages closed. Jumping to the script's end would skip state changes and break the story.
+  Next: log which opcodes take the frames of a typical scene, then shorten those.
