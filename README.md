@@ -5048,3 +5048,27 @@ to `private/notes/evt/`):
   ~20%), little game code. Trimming those might reach ~4x. An instant skip needs each scene
   command to finish at once (movements placed, messages closed, counters done) - per-command
   work on the 116 (+ extended) handlers.
+
+## Widescreen reports from play (2026-11-24, user quick states `user-1124-q1..q5`)
+
+States in `private/states/user-1124-q*.state` (q1 Rovere mansion dialogue, q2 Withered
+Forest, q3/q4 battle transition, q5 the Queen and Ferid); bridge walk: `bridge-walk.state`.
+- **Battle transition (q3/q4): fixed.** In 16:9 it was squeezed into 4:3 with bars on both
+  sides; in 4:3 it fills the screen (`q3-ws0-1072`, `q4-ws0-1074`). It is ~4,000 small fans
+  at the top depth textured from a half-size screen copy (TBP 0x2BC0, TBW 5, 512x256 CT32,
+  `q3-gs-1077`); the widescreen HUD pass narrowed them as 2D. Draws textured from a screen
+  copy (CT32, TBW >= 5, TW >= 9) now keep their width (`screenCopyTexture`, TEX0 tracked on
+  every GIF path by the movie pass, `g_hudTex0`). Full width afterwards (`q3-fix-1078`,
+  `q4-fix-1079`); the dialogue box is still narrowed (`q1-fix-1080`).
+- **Withered Forest dark corner (q2): map edge.** Identical with the per-object frustum test
+  disabled (`q2-cull-1066`, `q2-nocull-1067`; new diagnostic `SUIKODEN_NO_FRUSTUM_CULL=1`
+  makes 0x1B8660 report every object as crossing), so nothing is culled there: the 16:9 view
+  sees past the end of the map's ground, which the 4:3 camera never showed.
+- **Ferid (q5): scene staging.** Frame by frame (`q5-cull-1069`), Ferid stands at the right
+  edge of the 16:9 picture before the cut that shows him beside the Queen: the scene places
+  him just outside the 4:3 frame and moves him for the next shot.
+- **Bridge walk:** the distant mountains are a flat backdrop in the world, narrower than the
+  16:9 view (`regress-async-1015/d80-gpu.png`); not fixed yet.
+- **Prince's hair (q1):** the same with HD textures, without them, at 2x and with the CPU
+  rasteriser (`q1-fix-1080`, `q1-nohd-1081`, `q1-x2-1082`, `q1-cpu-1083`), so not a
+  renderer difference; needs a reference picture.

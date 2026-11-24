@@ -279,8 +279,21 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+    // Diagnosis (SUIKODEN_NO_FRUSTUM_CULL=1): the per-object frustum test 0x1B8660 (bounding
+    // sphere against the six camera planes at camera+0x94; 0 outside, 1 crossing, 2 inside)
+    // reports every object as crossing, so nothing is culled by it and VU1 clips.
+    constexpr uint32_t kFrustumTest = 0x001B8660u;
+
+    void frustumTestOverride(uint8_t *, R5900Context *ctx, PS2Runtime *)
+    {
+        setReturnS32(ctx, 1);
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
+        if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')
+            runtime.replaceFunction(kFrustumTest, &frustumTestOverride);
         g_suikodenFps60 = fps60Enabled() ? 1 : 0;
         if (fps60Enabled())
         {

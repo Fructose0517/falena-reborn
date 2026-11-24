@@ -190,6 +190,17 @@ namespace
     // TEX1 writes inside the packet are patched the same way. The 3D is never touched.
     // SUIKODEN_WIDESCREEN_LINEAR=0 turns it off.
     uint64_t g_tex1[2] = {0, 0}; // TEX1_1/TEX1_2 as the game last wrote them (PATH1 A+D)
+    // TEX0_1/TEX0_2 as of the end of the previous GIF packet on any path (kept by moviePass).
+    uint64_t g_hudTex0[2] = {0, 0};
+
+    // A texture that is a copy of the screen (32-bit, at least 320 pixels per row and 512
+    // wide): the battle transition draws ~4,000 small fans at the top depth from a half-size
+    // screen copy (TBP 0x2BC0, TBW 5, 512x256, q3-gs-1077). Narrowed as HUD, it left 4:3 with
+    // bars on both sides; it is a full-screen effect, so it keeps its width.
+    bool screenCopyTexture(uint64_t tex0)
+    {
+        return ((tex0 >> 20) & 0x3Fu) == 0u && ((tex0 >> 14) & 0x3Fu) >= 5u && ((tex0 >> 26) & 0xFu) >= 9u;
+    }
 
     uint64_t linearTex1(uint64_t tex1)
     {
@@ -243,6 +254,7 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
         return extra;
     const uint64_t startTex1[2] = {g_tex1[0], g_tex1[1]};
     uint64_t curTex1[2] = {g_tex1[0], g_tex1[1]};
+    uint64_t curTex0[2] = {g_hudTex0[0], g_hudTex0[1]};
     std::vector<std::pair<uint32_t, int>> tex1Writes; // offset of the A+D value, context
     uint32_t draws = 0, narrowedDraws = 0, nearestNarrowed = 0;
     bool ctxUsed[2] = {false, false};
@@ -295,7 +307,11 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
                         curTex1[address - 0x14u] = a;
                         tex1Writes.emplace_back(at, static_cast<int>(address - 0x14u));
                     }
+                    if (address == 0x06u || address == 0x07u)
+                        curTex0[address - 0x06u] = a;
                 }
+                else if (reg == 0x6u || reg == 0x7u)
+                    curTex0[reg - 0x6u] = a;
                 continue;
             }
             anyVertex = true;
@@ -318,7 +334,12 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
         // save menu's water background comes in tiles narrower than the screen, which were
         // narrowed and left a black strip on the right, ws-fade-check-820); no HUD element is
         // that tall.
-        const bool picture = maxY - minY >= 400 * 16;
+        bool picture = maxY - minY >= 400 * 16;
+        {
+            const uint64_t tagPrimValue = ((tagLo >> 46) & 1u) ? ((tagLo >> 47) & 0x7FFu) : 0u;
+            if ((tagPrimValue & (1u << 4)) != 0u && screenCopyTexture(curTex0[(tagPrimValue >> 9) & 1u]))
+                picture = true; // a screen copy: full-screen effect, never narrowed
+        }
         if (anyVertex)
         {
             ++draws;
@@ -464,7 +485,7 @@ namespace
 
     void moviePass(uint8_t *data, uint32_t sizeBytes, std::vector<uint8_t> &pre, std::vector<uint8_t> &post)
     {
-        if (!data || !movieLinearEnabled())
+        if (!data) // runs even with SUIKODEN_MOVIE_LINEAR=0: it also keeps g_hudTex0
             return;
         const uint64_t startTex1[2] = {g_mvTex1[0], g_mvTex1[1]};
         std::vector<std::pair<uint32_t, int>> tex1Writes;
@@ -534,7 +555,7 @@ namespace
                 if (reg == 0x0u)
                     prim = a & 0x7FFu;
                 else if (reg == 0x6u || reg == 0x7u)
-                    g_mvTex0[reg - 0x6u] = a;
+                    g_mvTex0[reg - 0x6u] = g_hudTex0[reg - 0x6u] = a;
                 else if (reg == 0x2u) // ST + Q
                 {
                     float st[3];
@@ -557,7 +578,7 @@ namespace
                     if (address == 0x00u)
                         prim = a & 0x7FFu;
                     else if (address == 0x06u || address == 0x07u)
-                        g_mvTex0[address - 0x06u] = a;
+                        g_mvTex0[address - 0x06u] = g_hudTex0[address - 0x06u] = a;
                     else if (address == 0x14u || address == 0x15u)
                     {
                         g_mvTex1[address - 0x14u] = a;
