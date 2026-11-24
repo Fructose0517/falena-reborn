@@ -5415,9 +5415,10 @@ smoother, but saw disturbing graphics and sound glitches, and F3 still showed 60
 **Visual glitches from the user's second session (2026-11-24).** The user's recording
 (`Enregistrement 2026-11-24 222803.mp4`, the palace close-up where Ferid holds the Prince's head)
 showed torn geometry. Two separate things are in it.
-- **Not from interpolation.** The straight cuts through Ferid's sleeve over the Prince's hair
-  are also there with interpolation off (`ferid-off-1243`, capture `d`). The camera is inside
-  the arm, which is clipped.
+- **Not from interpolation, and the original game.** The straight cuts through Ferid's sleeve
+  over the Prince's hair are also there with interpolation off (`ferid-off-1243`, capture `d`).
+  The user's PCSX2 recording shows the same cuts at 335-338 s
+  (`Suikoden V_SLUS-21291_20261123124323.mp4`): the camera is inside the arm.
 - **Interpolation defects**, found with `SUIKODEN_INTERP_TEST` and a 64-pixel block search for
   places where the in-between picture is worse than both neighbouring frames:
   - **Spikes at the screen edges** (close-up, `ferid-test-1244`: 31.7 dB, worse than
@@ -5477,3 +5478,9 @@ for a number of pad reads), captures at the same emulated times in 30 and 60 fps
     holds the original values. A 0.7 s hold now moves the cursor two items in both modes
     (`padrep-test-m0-1283` / `-m1-1284`).
   - A save state made in 60 fps mode carries the doubled table into a 30 fps session.
+
+**In-between picture supersampling.** On the bridge, x8 in-between pictures cost 78% GPU
+against 69% at x4. The game speed and the pictures shown are the same (`perf-bridge-ss8-1286`,
+`-ss4-1285`). Both scan out at 2x (1280x896), against 4x (2560x1792) for the real frames:
+the 4x scanout needs all 16 samples of x16. x4 stays the default; `SUIKODEN_INTERP_SS=8` is
+available.
