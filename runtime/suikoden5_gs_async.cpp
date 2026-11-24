@@ -1,4 +1,5 @@
 bool suikodenPgsGpuOnly();
+void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets go first
 // Asynchronous GS raster backend (README "GS rasterisation on a worker thread").
 //
 // The software GS backend rasterised every primitive on the EE thread (draws
@@ -250,6 +251,7 @@ namespace
 
         void FrameBoundary(bool flipped)
         {
+            suikodenPgsFlushBatch();
             std::lock_guard<std::mutex> staging(m_stagingMutex);
             flushStagingLocked();
             // Limit by game frames (DISPFB flips), with a VBlank cap for scenes that do
@@ -348,6 +350,7 @@ namespace
 
         void push(Command &&command)
         {
+            suikodenPgsFlushBatch();
             std::lock_guard<std::mutex> staging(m_stagingMutex);
             flushStagingLocked();
             // Bounded mainly by FrameBoundary (two game frames); this cap only stops a
@@ -379,6 +382,7 @@ namespace
         // its route at name entry that way).
         void drain() const
         {
+            suikodenPgsFlushBatch();
             std::lock_guard<std::mutex> staging(m_stagingMutex);
             flushStagingLocked();
             std::unique_lock<std::mutex> lock(m_mutex);

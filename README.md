@@ -4746,6 +4746,41 @@ flips/s after the first 6 s. Run-to-run spread is about ±2.
   front ends (`fps60-prof-921`, call chains in `fps60-callers-923`).
 - HD textures still match (34 replacements at Talgeyl, `hd-recheck-938`).
 
+## 60 fps: batched paraLLEl-GS packets (2026-11-24)
+
+At 60 fps the harbour (`bridge-walk.state`) ran at ~49 game frames/s and a scripted battle
+at ~52. The game thread was fully busy (`f60-harb-prof-1141`, callers in
+`f60-harb-callers-1142`), and about a third of it was per-packet overhead:
+- **Copies and allocations:** each GIF packet was copied into a vector for paraLLEl-GS,
+  wrapped in two heap-allocated `std::function`s, and queued as one GS-worker job.
+- **Wake-ups:** a sleeping GS worker was woken for every packet (`NtAlertThreadByThreadId`).
+- **Discarded vertex work:** the CPU GS front end still decoded every vertex in GPU-only
+  mode, although its draws are discarded.
+- **New hooks:** the backdrop upload tracker and pass walked every quadword.
+
+Changes:
+- **Batched packets** (`runtime/suikoden5_pgs.cpp`, `SUIKODEN_PGS_BATCH=0` off): GIF packets
+  are appended to one buffer, length-prefixed, and handed over as one job when the buffer
+  reaches 256 KB. Anything else queued for the GS worker flushes the buffer first, so the
+  order is unchanged: register writes, image uploads, VBlank, CPU-backend commands, drains,
+  frame boundaries (`runtime/suikoden5_gs_async.cpp`). Buffers are reused.
+- **Vertex-only tags skipped** by the CPU front end in GPU-only mode
+  (`tools/gs-packet-record.cmake`): PACKED tags whose registers are all RGBAQ/ST/UV/XYZ/FOG.
+  PRIM from PRE, A+D and image transfers are still decoded.
+- **Backdrop hooks** skip tags without A+D/TEX0 registers.
+
+Results (mean game frames/s, last partial second dropped):
+
+| Scene (state) | Before | After | Attempts |
+|---|---|---|---|
+| Lordlake street walk (`lordlake-street-spu2`) | 57.9 | 59.9 (min 59.4) | `fps60-now-1136`, `fps60-opt-1150` |
+| Harbour (`bridge-walk`), seconds 7-13 | 47.7-51.7 | 57.4-59.8 | `f60-harbour-1138`, `f60-harb-skip-1145`/`-1146` |
+| Scripted battle (`scripted-battle`) | 46.9-53.0 | 54.4-59.9 | `f60-battle-1139`, `f60-battle-opt-1151` |
+| Palace, forest | 59.7, 60.0 | | `f60-palace-1137`, `f60-forest-1140` |
+
+The street, palace and boat-scene start are bit-identical to the captures before the
+change (`reg3-*-1147..1149` against `reg2-*-d1`).
+
 ## Frame generation (opt-in, 2026-11-24)
 
 The game draws 30 pictures per second (60 with `SUIKODEN_FPS60=1`); a 120-240 Hz display

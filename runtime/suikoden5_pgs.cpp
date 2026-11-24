@@ -229,6 +229,7 @@ namespace
 }
 
 bool suikodenGsEnqueueOrdered(std::function<void()> fn); // runtime/suikoden5_gs_async.cpp
+void suikodenPgsFlushBatch();
 void suikodenGsDrainOrdered();
 bool suikodenGsOnWorker();
 
@@ -256,9 +257,37 @@ namespace
         return ok;
     }
 
+    // Batched GIF packets (suikodenPgsGif). SUIKODEN_PGS_BATCH=0 sends one job per packet.
+    bool pgsBatchEnabled()
+    {
+        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_PGS_BATCH"); return !(v && v[0] == '0'); }();
+        return enabled;
+    }
+    std::mutex g_batchMutex;
+    std::vector<uint8_t> g_batch;
+    std::vector<std::vector<uint8_t>> g_batchSpare;
+    thread_local bool t_flushingBatch = false;
+
+    // Runs fn with g_pgsMutex held: on the GS worker when possible, else here. Does not
+    // flush the packet batch (suikodenPgsFlushBatch uses it).
+    void pgsRunDirect(std::function<void(Pgs &)> fn)
+    {
+        if (!pgsReady() || !g_pgs)
+            return;
+        auto job = [fn = std::move(fn)] {
+            std::lock_guard<std::mutex> lock(g_pgsMutex);
+            if (Pgs *p = pgs())
+                fn(*p);
+        };
+        if (pgsAsync() && !suikodenGsOnWorker() && suikodenGsEnqueueOrdered(job))
+            return;
+        job();
+    }
+
     // Runs fn with g_pgsMutex held: on the GS worker when possible, else here.
     void pgsRun(std::function<void(Pgs &)> fn)
     {
+        suikodenPgsFlushBatch();
         if (!pgsReady() || !g_pgs)
             return;
         auto job = [fn = std::move(fn)] {
@@ -284,8 +313,63 @@ void suikodenPgsGif(const uint8_t *data, uint32_t sizeBytes)
             send(*p, data, sizeBytes);
         return;
     }
-    std::vector<uint8_t> copy(data, data + sizeBytes);
-    pgsRun([copy = std::move(copy)](Pgs &p) { send(p, copy.data(), copy.size()); });
+    // README "60 fps: batched paraLLEl-GS packets": packets are appended to one buffer and
+    // handed to the GS worker as one job (flushed before any other queued GS work), instead
+    // of a copy, two std::functions and a worker wake-up per packet.
+    if (!pgsBatchEnabled())
+    {
+        std::vector<uint8_t> copy(data, data + sizeBytes);
+        pgsRun([copy = std::move(copy)](Pgs &p) { send(p, copy.data(), copy.size()); });
+        return;
+    }
+    bool full;
+    {
+        std::lock_guard<std::mutex> lock(g_batchMutex);
+        const size_t at = g_batch.size();
+        g_batch.resize(at + 4u + sizeBytes);
+        std::memcpy(g_batch.data() + at, &sizeBytes, 4);
+        std::memcpy(g_batch.data() + at + 4u, data, sizeBytes);
+        full = g_batch.size() >= (256u << 10);
+    }
+    if (full)
+        suikodenPgsFlushBatch();
+}
+
+void suikodenPgsFlushBatch()
+{
+    // Not from the GS worker: it would run the batch ahead of commands still queued.
+    if (t_flushingBatch || suikodenGsOnWorker())
+        return;
+    std::vector<uint8_t> batch;
+    {
+        std::lock_guard<std::mutex> lock(g_batchMutex);
+        if (g_batch.empty())
+            return;
+        batch.swap(g_batch);
+        if (!g_batchSpare.empty())
+        {
+            g_batch.swap(g_batchSpare.back());
+            g_batchSpare.pop_back();
+        }
+    }
+    t_flushingBatch = true;
+    auto shared = std::make_shared<std::vector<uint8_t>>(std::move(batch));
+    pgsRunDirect([shared](Pgs &p) {
+        const uint8_t *at = shared->data();
+        const uint8_t *end = at + shared->size();
+        while (at + 4u <= end)
+        {
+            uint32_t size;
+            std::memcpy(&size, at, 4);
+            send(p, at + 4u, size);
+            at += 4u + size;
+        }
+        shared->clear();
+        std::lock_guard<std::mutex> lock(g_batchMutex);
+        if (g_batchSpare.size() < 4u)
+            g_batchSpare.push_back(std::move(*shared));
+    });
+    t_flushingBatch = false;
 }
 
 namespace

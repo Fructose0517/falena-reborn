@@ -28,6 +28,18 @@ extern int g_suikodenWidescreen; // runtime/suikoden5_overrides.cpp
 
 namespace
 {
+    // True when one of the tag's NREG register descriptors equals one of the given values.
+    bool tagHasReg(uint64_t hi, uint64_t nreg, uint32_t a, uint32_t b = 0x10u, uint32_t c = 0x10u)
+    {
+        for (uint64_t r = 0; r < nreg; ++r)
+        {
+            const uint32_t d = static_cast<uint32_t>((hi >> (4u * r)) & 0xFu);
+            if (d == a || d == b || d == c)
+                return true;
+        }
+        return false;
+    }
+
     // Hashes of backdrop texture uploads (suikodenTrackGsUploads' hash).
     constexpr uint64_t kBackdropHashes[] = {
         0x5977057CB58AB89Eull, // Sol-Falena mountains, bridge to the palace (bridge-gs-1126, md5 245ba5e02054)
@@ -102,7 +114,9 @@ void suikodenTrackGsUploads(const uint8_t *data, uint32_t size)
         const uint64_t nloop = lo & 0x7FFFu;
         const uint64_t flg = (lo >> 58) & 3u;
         const uint64_t nreg = ((lo >> 60) & 0xFu) ? ((lo >> 60) & 0xFu) : 16u;
-        if (flg == 0u)
+        if (flg == 0u && !tagHasReg(hi, nreg, 0xEu))
+            pos += static_cast<size_t>(nloop * nreg) * 16u; // no A+D: nothing to track
+        else if (flg == 0u)
         {
             for (uint64_t i = 0; i < nloop * nreg && pos + 16u <= size; ++i, pos += 16)
             {
@@ -177,6 +191,11 @@ void suikodenWidescreenBackdrop(uint8_t *data, uint32_t size)
         // Only the backdrop's layout: PRE, triangle strip, textured, regs ST/RGBAQ/XYZF2.
         const bool strip = pre && (prim & 7u) == 4u && (prim & (1u << 4)) != 0u && (prim & (1u << 8)) == 0u &&
                            nreg == 3u && (hi & 0xFFFu) == 0x412u;
+        if (!strip && !tagHasReg(hi, nreg, 0xEu, 0x6u, 0x7u))
+        {
+            pos = tagEnd;
+            continue;
+        }
         if (!strip)
         {
             for (uint64_t i = 0; i < nloop * nreg && pos + 16u <= size; ++i, pos += 16)

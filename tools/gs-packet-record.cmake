@@ -77,6 +77,13 @@ void suikodenGsRecordMarker(uint8_t code, uint32_t value)
     # GPU-only mode: no draw batches (paraLLEl-GS draws; the CPU VRAM is refreshed from it
     # where read). Registers are still decoded and image uploads still applied: transfers,
     # SIGNAL/FINISH, save states and HD texture hashing (runtime/suikoden5_pgs.cpp) use them.
+    # GPU-only mode (README "60 fps: batched paraLLEl-GS packets"): the CPU front end draws
+    # nothing, so PACKED tags holding only vertex registers (RGBAQ, ST, UV, XYZF2/3,
+    # XYZ2/3, FOG) are skipped instead of decoded vertex by vertex. PRIM from PRE is still
+    # written; A+D and image transfers are still decoded.
+    suikoden_replace_once(frontend
+        "        if (flg == GIF_FMT_PACKED)\n        {\n            for (uint32_t loop = 0; loop < nloop; ++loop)\n"
+        "        bool suikodenVertexOnly = flg == GIF_FMT_PACKED && suikodenPgsGpuOnly();\n        for (uint32_t i = 0; i < nreg && suikodenVertexOnly; ++i)\n            suikodenVertexOnly = (regs[i] >= 0x1u && regs[i] <= 0x5u) || regs[i] == 0xAu || regs[i] == 0xCu || regs[i] == 0xDu;\n        if (suikodenVertexOnly)\n        {\n            const uint64_t suikodenBytes = static_cast<uint64_t>(nloop) * nreg * 16u;\n            if (offset + suikodenBytes > sizeBytes)\n                return;\n            offset += static_cast<uint32_t>(suikodenBytes);\n        }\n        else if (flg == GIF_FMT_PACKED)\n        {\n            for (uint32_t loop = 0; loop < nloop; ++loop)\n")
     suikoden_replace_once(frontend
         "    if (drawing && m_backend)\n    {\n        GSPrimitiveBatch batch = buildDrawBatch(needed);\n"
         "    if (drawing && m_backend && !suikodenPgsGpuOnly())\n    {\n        GSPrimitiveBatch batch = buildDrawBatch(needed);\n")
