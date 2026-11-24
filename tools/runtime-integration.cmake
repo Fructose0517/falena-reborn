@@ -138,6 +138,8 @@ function(suikoden_attach_generated_code)
             static bool showFps = [] { const char *v = std::getenv("SUIKODEN_SHOW_FPS"); return v && v[0] == '1'; }();
             if (IsKeyPressed(KEY_F3))
                 showFps = !showFps;
+            void suikodenTurboPoll(); // runtime/suikoden5_turbo.cpp: Space / F4 fast-forward
+            suikodenTurboPoll();
             // Save states (runtime/suikoden5_savestate.cpp): F5 save, F9 load.
             void suikoden5HotkeySaveState();
             void suikoden5HotkeyLoadState();
@@ -176,6 +178,20 @@ function(suikoden_attach_generated_code)
                     const int toastWidth = MeasureText(toast.c_str(), toastSize);
                     DrawRectangle(6, screenHeight - toastSize - 18, toastWidth + 12, toastSize + 8, Color{0, 0, 0, 170});
                     DrawText(toast.c_str(), 12, screenHeight - toastSize - 14, toastSize, Color{255, 255, 255, 255});
+                }
+            }
+            {
+                // Fast-forward / cutscene skip label (runtime/suikoden5_turbo.cpp).
+                bool suikodenSkipActive();
+                bool suikodenFastForwarding();
+                const char *label = suikodenSkipActive() ? "Skipping >>>" : (suikodenFastForwarding() ? "Fast-forward >>" : nullptr);
+                if (label)
+                {
+                    const int size = std::max(16, static_cast<int>(screenHeight / 24.0f)); // screenHeight: window height
+                    const int width = MeasureText(label, size);
+                    const int right = static_cast<int>(screenWidth);
+                    DrawRectangle(right - width - 26, 10, width + 16, size + 10, Color{0, 0, 0, 170});
+                    DrawText(label, right - width - 18, 15, size, Color{255, 255, 255, 255});
                 }
             }
             if (showFps)
@@ -384,6 +400,8 @@ void suikodenWatchHit(uint32_t guestAddr, uint32_t size, uint64_t valueLo, uint6
                  ctx ? ctx->pc : 0u, ctx ? static_cast<uint32_t>(_mm_cvtsi128_si32(ctx->r[31])) : 0u, extra);
 }
 
+bool suikodenSkipActive(); // runtime/suikoden5_turbo.cpp: cutscene skip (hold Start)
+
 namespace
 {
     // Opt-in VU1 snapshots (SUIKODEN_VU1_SNAPSHOT_AT="SECONDS[,COUNT]", emulated
@@ -436,6 +454,10 @@ namespace
             return v ? std::strtod(v, nullptr) : 0.0;
         }();
         static bool announced = false;
+        // Cutscene skip (hold Start, runtime/suikoden5_turbo.cpp) skips VU1 programs too:
+        // the scene is not drawn while it races ahead (the window shows "Skipping").
+        if (suikodenSkipActive())
+            return true;
         const bool active = vsyncTick < static_cast<uint64_t>(until * 60.0);
         if (!active && until > 0.0 && !announced)
         {
@@ -790,12 +812,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
 
     int64_t suikodenSpeed()
     {
-        static const int64_t speed = [] {
-            const char *v = std::getenv("SUIKODEN_SPEED");
-            const long value = v ? std::strtol(v, nullptr, 10) : 1;
-            return static_cast<int64_t>(value < 1 ? 1 : (value > 16 ? 16 : value));
-        }();
-        return speed;
+        // Live (runtime/suikoden5_turbo.cpp): SUIKODEN_SPEED, raised while fast-forwarding.
+        return suikodenCurrentSpeed();
     }
 
     std::chrono::steady_clock::time_point suikodenScaleHostDeadline(std::chrono::steady_clock::time_point deadline)
@@ -818,7 +836,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     suikoden_replace_once(scheduler
         "        const auto timerHostDeadline = std::chrono::steady_clock::now() + eeCyclesToHostDuration(timerCycles);"
         "        const auto timerHostDeadline = std::chrono::steady_clock::now() + eeCyclesToHostDuration(timerCycles) / suikodenSpeed();")
-    suikoden_replace_once(scheduler "#include <atomic>\n#include <chrono>\n\nnamespace\n" "#include <atomic>\n#include <chrono>\n#include <cstdlib>\n\nnamespace\n")
+    suikoden_replace_once(scheduler "#include <atomic>\n#include <chrono>\n\nnamespace\n" "#include <atomic>\n#include <chrono>\n#include <cstdlib>\n\nint64_t suikodenCurrentSpeed(); // runtime/suikoden5_turbo.cpp\n\nnamespace\n")
     # Save states (runtime/suikoden5_savestate.cpp): at the top of the dispatcher
     # loop every guest thread is a register context.
     suikoden_replace_once(scheduler

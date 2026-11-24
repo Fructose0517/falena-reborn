@@ -63,6 +63,7 @@ function(suikoden_setup_spu2)
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_upscale.cpp") # window upscaling (FSR 1)
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_framegen.cpp") # frame generation
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_movie_hd.cpp") # HD movies
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_turbo.cpp") # fast-forward, cutscene skip
 
     # ---- IOP memory: registers, 8/16/32-bit accesses, DMA channels 4 and 7.
     suikoden_spu2_patch(ps2_iop "(^|/)(suikoden_)?iop_memory\\.cpp$" "suikoden_spu2_iop_memory.cpp"

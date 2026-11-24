@@ -36,6 +36,8 @@ namespace ps2x::iop::detail
     bool suikodenSpu2Enabled();
 }
 
+bool suikodenFastForwarding(); // runtime/suikoden5_turbo.cpp
+
 namespace
 {
     constexpr unsigned kRate = 48000u;
@@ -68,6 +70,21 @@ namespace
     {
         auto *out = static_cast<int16_t *>(buffer);
         std::lock_guard<std::mutex> lock(g_mutex);
+        // Fast-forward / cutscene skip (runtime/suikoden5_turbo.cpp): silence, and the queue
+        // kept at its target so normal-speed sound resumes without a backlog.
+        if (suikodenFastForwarding())
+        {
+            std::fill(out, out + size_t(frames) * 2u, int16_t(0));
+            const size_t keep = targetFrames();
+            if (g_count > keep)
+            {
+                const size_t drop = g_count - keep;
+                g_read = (g_read + drop) % kCapacityFrames;
+                g_count = keep;
+                g_readIndex += drop;
+            }
+            return;
+        }
         const double target = double(targetFrames());
         const double err = (double(g_count) - target) / target;
         g_integral = std::clamp(g_integral + err * 0.0001, -0.004, 0.004);

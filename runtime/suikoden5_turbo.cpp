@@ -1,0 +1,175 @@
+// Fast-forward and cutscene skip while playing (README "Fast-forward and cutscene skip").
+//
+// Fast-forward: hold Space, or F4 toggles it. The scheduler's speed multiplier (host-time
+// deadlines compressed N times, tools/runtime-integration.cmake) becomes live:
+// SUIKODEN_TURBO_SPEED (default 3) while fast-forwarding, SUIKODEN_SPEED otherwise. The real
+// gain is ~1.25x: with the scene still drawn the game thread is the limit (skip-fps*-1021..1023).
+//
+// Cutscene skip: hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (600 ms).
+// The game then runs at SUIKODEN_SKIP_SPEED (default 4) without its VU1 programs (no 3D or 2D is
+// drawn; the window shows "Skipping"), ~2.5-3x real speed (skip-s4-1025; 16 broke the pacing),
+// and gets Cross pressed on every other pad read, which advances dialogue, until Start is released.
+// Dialogue tied to a movie (the boat scene) advances with the movie's own timing. The game has no skip of its own
+// for its real-time story scenes. Start is held back while it is down: a shorter press reaches
+// the game on release, as a press of three pad reads. Dialogue choices get their default
+// answer while skipping. Sound is muted while either is active (the stream would run N times
+// too fast). Scripted probe input does not go through this filter.
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <utility>
+
+#include "raylib.h"
+
+namespace
+{
+    std::atomic<int> g_speedNow{1};
+    std::atomic<bool> g_fastNow{false};
+    std::atomic<bool> g_skipNow{false};
+    std::atomic<bool> g_toggle{false}; // F4 (window thread)
+
+    int envInt(const char *name, int fallback, int lo, int hi)
+    {
+        const char *v = std::getenv(name);
+        const long value = v && v[0] ? std::strtol(v, nullptr, 10) : fallback;
+        return static_cast<int>(value < lo ? lo : (value > hi ? hi : value));
+    }
+
+    int baseSpeed()
+    {
+        static const int v = envInt("SUIKODEN_SPEED", 1, 1, 16);
+        return v;
+    }
+
+    struct SkipState
+    {
+        bool startDown = false;
+        bool skipping = false;
+        std::chrono::steady_clock::time_point since{};
+        int releasePresses = 0; // short press: Start delivered for this many reads
+        uint64_t reads = 0;
+    };
+    SkipState g_skip;
+
+    bool startHeld()
+    {
+        if (!IsWindowReady())
+            return false;
+        if (IsKeyDown(KEY_ENTER))
+            return true;
+        for (int pad = 0; pad < 4; ++pad)
+            if (IsGamepadAvailable(pad) && IsGamepadButtonDown(pad, GAMEPAD_BUTTON_MIDDLE_RIGHT))
+                return true;
+        return false;
+    }
+
+    void updateSpeed()
+    {
+        static const int turbo = envInt("SUIKODEN_TURBO_SPEED", 3, 1, 16);
+        static const int skip = envInt("SUIKODEN_SKIP_SPEED", 4, 1, 16);
+        bool fast = false;
+        int speed = baseSpeed();
+        if (IsWindowReady())
+        {
+            if (g_toggle || IsKeyDown(KEY_SPACE))
+            {
+                fast = true;
+                speed = speed > turbo ? speed : turbo;
+            }
+        }
+        if (g_skip.skipping)
+        {
+            fast = true;
+            speed = speed > skip ? speed : skip;
+        }
+        g_skipNow.store(g_skip.skipping, std::memory_order_relaxed);
+        g_speedNow.store(speed, std::memory_order_relaxed);
+        g_fastNow.store(fast, std::memory_order_relaxed);
+    }
+}
+
+// Current emulated-speed multiplier (the EE scheduler, every deadline it schedules).
+int64_t suikodenCurrentSpeed()
+{
+    const int now = g_speedNow.load(std::memory_order_relaxed);
+    return now > baseSpeed() ? now : baseSpeed();
+}
+
+// True while the cutscene skip runs (VU1 programs skipped, tools/runtime-integration.cmake).
+bool suikodenSkipActive()
+{
+    return g_skipNow.load(std::memory_order_relaxed);
+}
+
+// True while fast-forwarding or skipping (host audio mutes).
+bool suikodenFastForwarding()
+{
+    return g_fastNow.load(std::memory_order_relaxed);
+}
+
+// Window thread, once per drawn frame: hotkeys (IsKeyPressed needs the thread that polls).
+void suikodenTurboPoll()
+{
+    if (IsWindowReady() && IsKeyPressed(KEY_F4))
+    {
+        g_toggle = !g_toggle;
+        std::fprintf(stderr, "[TURBO] fast-forward %s (F4)\n", g_toggle ? "on" : "off");
+    }
+    updateSpeed();
+}
+
+// Each game pad read (runtime/suikoden5_overrides.cpp): `buttons` is the real input,
+// active-high in libpad2 bit order (START 0x0008, CROSS 0x4000). Returns what the game sees.
+uint16_t suikodenSkipFilter(uint16_t buttons)
+{
+    constexpr uint16_t kStart = 0x0008u, kCross = 0x4000u;
+    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 600, 0, 10000);
+    // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from pad read FIRST for COUNT reads.
+    static const std::pair<uint64_t, uint64_t> test = [] {
+        const char *v = std::getenv("SUIKODEN_SKIP_TEST");
+        if (!v || !v[0])
+            return std::pair<uint64_t, uint64_t>{0, 0};
+        char *end = nullptr;
+        const uint64_t first = std::strtoull(v, &end, 10);
+        const uint64_t count = (end && *end == ',') ? std::strtoull(end + 1, nullptr, 10) : 0;
+        return std::pair<uint64_t, uint64_t>{first, count};
+    }();
+    const bool testHeld = test.second != 0u && g_skip.reads >= test.first && g_skip.reads < test.first + test.second;
+    const bool held = startHeld() || (buttons & kStart) != 0u || testHeld;
+    const auto now = std::chrono::steady_clock::now();
+    buttons = static_cast<uint16_t>(buttons & ~kStart);
+    ++g_skip.reads;
+    if (held && !g_skip.startDown)
+    {
+        g_skip.startDown = true;
+        g_skip.since = now;
+    }
+    else if (!held && g_skip.startDown)
+    {
+        g_skip.startDown = false;
+        if (g_skip.skipping)
+        {
+            g_skip.skipping = false;
+            std::fprintf(stderr, "[SKIP] off\n");
+        }
+        else
+            g_skip.releasePresses = 3; // a short press: deliver Start now
+    }
+    if (g_skip.startDown && !g_skip.skipping && now - g_skip.since >= std::chrono::milliseconds(holdMs))
+    {
+        g_skip.skipping = true;
+        std::fprintf(stderr, "[SKIP] on: fast-forward and Cross on every other pad read\n");
+    }
+    if (g_skip.releasePresses > 0)
+    {
+        --g_skip.releasePresses;
+        buttons = static_cast<uint16_t>(buttons | kStart);
+    }
+    if (g_skip.skipping && (g_skip.reads & 1u) == 0u)
+        buttons = static_cast<uint16_t>(buttons | kCross);
+    updateSpeed();
+    return buttons;
+}

@@ -26,6 +26,7 @@
 
 // Buttons pressed by the opt-in in-game input script (suikoden5_diagnostics.cpp).
 uint16_t suikoden5ScriptButtons();
+uint16_t suikodenSkipFilter(uint16_t buttons); // runtime/suikoden5_turbo.cpp
 void suikoden5NotePadRead(uint64_t vsyncTick);
 void suikoden5RecordPad(uint16_t pressed);
 void suikoden5CountPadRead(uint64_t vsyncTick);
@@ -206,6 +207,13 @@ namespace
             uint8_t *data = out + 0x1C;
             suikoden5NotePadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
             suikoden5CountPadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
+            {
+                // Cutscene skip (runtime/suikoden5_turbo.cpp): hold Start; real input only.
+                const uint16_t real = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8)));
+                const uint16_t seen = suikodenSkipFilter(real);
+                pad[2] = static_cast<uint8_t>(~seen & 0xFFu);
+                pad[3] = static_cast<uint8_t>(~(seen >> 8) & 0xFFu);
+            }
             const uint16_t scripted = suikoden5ScriptButtons();
             pad[2] = static_cast<uint8_t>(pad[2] & ~(scripted & 0xFFu));
             pad[3] = static_cast<uint8_t>(pad[3] & ~(scripted >> 8));

@@ -4976,3 +4976,23 @@ lookups drained the CPU backend's worker at every texture-cache miss (~6% waitin
   forest battle, a state saved after it and reloaded (same picture, `async-battle-1013`,
   `async-reload-1014`), and the deterministic route from boot to the Lordlake street
   (`regress-async-1015`).
+
+## Fast-forward and cutscene skip (2026-11-24, user request)
+
+`runtime/suikoden5_turbo.cpp`. The scheduler's speed multiplier (`SUIKODEN_SPEED`, host-time
+deadlines compressed N times) is now live (`suikodenCurrentSpeed()`).
+- **Fast-forward:** hold Space, or F4 toggles it: `SUIKODEN_TURBO_SPEED` (default 3). With the
+  scene drawn the game thread is the limit: 34-40 flips/s instead of 30 at 2x, 3x or 8x
+  (`skip-fps-1021`, `skip-fps2-1022`, `skip-fps3-1023`), about 1.25x.
+- **Cutscene skip:** hold Start (Enter or the gamepad's Start) for 0.6 s
+  (`SUIKODEN_SKIP_HOLD_MS`): VU1 programs are skipped as with `--fast-until` (nothing is
+  drawn; the window shows "Skipping >>>"), speed `SUIKODEN_SKIP_SPEED` (default 4) and Cross
+  on every other pad read to advance dialogue, until Start is released. Measured 69-90
+  flips/s at 4x (`skip-s4-1025`), about 2.5-3x; at 16x the pacing broke (0-8 flips/s,
+  `skip-s16-1026`). Text dialogue advances (palace, `skip-palace-on-1020`); the boat
+  scene's dialogue follows its movie, so there only time runs faster (`skip-on-1018`).
+  Start is held back while down; a shorter press reaches the game on release (three pad
+  reads). Dialogue choices get their default answer while skipping. The game has no skip
+  of its own for its real-time scenes.
+- Sound is muted while either runs (queue trimmed to its target). Scripted probe input is
+  not filtered; `SUIKODEN_SKIP_TEST=FIRST,COUNT` simulates holding Start for COUNT pad reads.
