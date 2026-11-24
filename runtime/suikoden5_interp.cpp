@@ -167,6 +167,13 @@ namespace
     bool blendable(const uint8_t *a, const uint8_t *b, uint32_t n)
     {
         bool ok = true;
+        // Vertex displacements, to check that the packet moves as one surface: at the screen
+        // edges the game clips polygons, so the vertex at an index is another point in the next
+        // frame (coordinates on the clip limits, drawing bits flipping). Blending those drew
+        // spikes (ferid-test-1244, the close-up's bottom edge).
+        static thread_local std::vector<int> dxs, dys;
+        dxs.clear();
+        dys.clear();
         forEachTag(b, n, [&](uint64_t, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t bytes) {
             const uint8_t *other = a + (data - b);
             if (!ok)
@@ -196,19 +203,44 @@ namespace
                     const int dy = int(bits(la, 32, 16)) - int(bits(lb, 32, 16));
                     if (std::abs(dx) > kMaxJump || std::abs(dy) > kMaxJump)
                         ok = false;
+                    dxs.push_back(dx);
+                    dys.push_back(dy);
                 }
             }
         });
-        return ok;
+        if (!ok || dxs.size() < 3u)
+            return ok;
+        // Vertices follow each other along strips, and neighbours move alike (perspective changes
+        // smoothly). A vertex whose motion differs from both neighbours' by more than 6 px plus
+        // half their own motion is another point: the packet is taken as it is.
+        auto far = [](int ax, int ay, int bx, int by) {
+            const double lim = 6.0 * 16.0 + 0.5 * std::hypot(double(bx), double(by));
+            return std::hypot(double(ax - bx), double(ay - by)) > lim;
+        };
+        for (size_t k = 0; k < dxs.size(); ++k)
+        {
+            const bool prevFar = k == 0 || far(dxs[k], dys[k], dxs[k - 1], dys[k - 1]);
+            const bool nextFar = k + 1 == dxs.size() || far(dxs[k], dys[k], dxs[k + 1], dys[k + 1]);
+            if (prevFar && nextFar)
+                return false;
+        }
+        return true;
     }
 
     // Writes into out (a copy of b) the blend of a and b at t (0 = a, 1 = b).
+    //
+    // Positions are blended before the perspective division when the vertex has a Q (1/w, from
+    // its ST): x*w, y*w, z*w and w are linear in 3D, the screen position is not. A corner far off
+    // screen (large water polygons on the bridge, spike-bridge-walk-1248) otherwise put the
+    // visible edge in the wrong place. S and T then follow from s = S/Q at the blended Q.
     void blend(const uint8_t *a, const uint8_t *b, uint8_t *out, uint32_t n, float t)
     {
+        constexpr double kCentre = 2048.0 * 16.0; // any constant works: (x - c) * w stays linear
         forEachTag(b, n, [&](uint64_t, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t) {
             if (flg != 0u)
                 return;
             const size_t base = size_t(data - b);
+            size_t stOff = ~size_t(0); // this vertex's ST qword
             for (uint32_t i = 0; i < nloop * nreg; ++i)
             {
                 const uint32_t reg = uint32_t((hi >> (4u * (i % nreg))) & 0xFu);
@@ -218,9 +250,35 @@ namespace
                 std::memcpy(&ha, a + q + 8, 8);
                 std::memcpy(&lb, b + q, 8);
                 std::memcpy(&hb, b + q + 8, 8);
-                if (la == lb && ha == hb)
+                if (reg == 0x2u)
+                    stOff = q;
+                const bool vertex = isVertexReg(reg);
+                if (la == lb && ha == hb && !(vertex && stOff != ~size_t(0)))
+                {
+                    if (vertex)
+                        stOff = ~size_t(0);
                     continue;
+                }
                 uint64_t lo = lb, hi2 = hb;
+                // Perspective weights of this vertex in A and B (from its ST's Q).
+                double wa = 0.0, wb = 0.0;
+                bool persp = false;
+                if (vertex && stOff != ~size_t(0))
+                {
+                    float qa, qb;
+                    std::memcpy(&qa, a + stOff + 8, 4);
+                    std::memcpy(&qb, b + stOff + 8, 4);
+                    if (std::isfinite(qa) && std::isfinite(qb) && qa > 1e-12f && qb > 1e-12f)
+                    {
+                        wa = 1.0 / qa;
+                        wb = 1.0 / qb;
+                        persp = std::isfinite(wa) && std::isfinite(wb);
+                    }
+                }
+                const double w = wa + (wb - wa) * t;
+                auto homog = [&](double va, double vb, double c) {
+                    return ((va - c) * wa + ((vb - c) * wb - (va - c) * wa) * t) / w + c;
+                };
                 switch (reg)
                 {
                 case 0x1: // RGBAQ: R 0-7, G 32-39, B 64-71, A 96-103
@@ -229,26 +287,61 @@ namespace
                     hi2 = setBits(hi2, 0, 8, uint64_t(std::clamp(lerpInt(bits(ha, 0, 8), bits(hb, 0, 8), t), 0, 255)));
                     hi2 = setBits(hi2, 32, 8, uint64_t(std::clamp(lerpInt(bits(ha, 32, 8), bits(hb, 32, 8), t), 0, 255)));
                     break;
-                case 0x2: // ST: S 0-31, T 32-63, Q 64-95 (floats)
+                case 0x2: // ST: S 0-31, T 32-63, Q 64-95 (floats); rewritten with its vertex if perspective
                     lo = setBits(lo, 0, 32, lerpFloatBits(uint32_t(la), uint32_t(lb), t));
                     lo = setBits(lo, 32, 32, lerpFloatBits(uint32_t(la >> 32), uint32_t(lb >> 32), t));
                     hi2 = setBits(hi2, 0, 32, lerpFloatBits(uint32_t(ha), uint32_t(hb), t));
                     break;
                 case 0x4: // XYZF2
                 case 0xC: // XYZF3: X 0-15, Y 32-47, Z 68-91, F 100-107 (ADC from B)
-                    lo = setBits(lo, 0, 16, uint64_t(std::clamp(lerpInt(bits(la, 0, 16), bits(lb, 0, 16), t), 0, 0xFFFF)));
-                    lo = setBits(lo, 32, 16, uint64_t(std::clamp(lerpInt(bits(la, 32, 16), bits(lb, 32, 16), t), 0, 0xFFFF)));
-                    hi2 = setBits(hi2, 4, 24, uint64_t(std::clamp(lerpInt(bits(ha, 4, 24), bits(hb, 4, 24), t), 0, 0xFFFFFF)));
-                    hi2 = setBits(hi2, 36, 8, uint64_t(std::clamp(lerpInt(bits(ha, 36, 8), bits(hb, 36, 8), t), 0, 255)));
-                    break;
                 case 0x5: // XYZ2
                 case 0xD: // XYZ3: X 0-15, Y 32-47, Z 64-95
-                    lo = setBits(lo, 0, 16, uint64_t(std::clamp(lerpInt(bits(la, 0, 16), bits(lb, 0, 16), t), 0, 0xFFFF)));
-                    lo = setBits(lo, 32, 16, uint64_t(std::clamp(lerpInt(bits(la, 32, 16), bits(lb, 32, 16), t), 0, 0xFFFF)));
-                    hi2 = setBits(hi2, 0, 32, uint64_t(uint32_t(std::clamp<int64_t>(
-                                                  std::llround(double(bits(ha, 0, 32)) + (double(bits(hb, 0, 32)) - double(bits(ha, 0, 32))) * t),
-                                                  0, 0xFFFFFFFFll))));
+                {
+                    const bool f24 = reg == 0x4u || reg == 0xCu;
+                    const double xa = double(bits(la, 0, 16)), xb = double(bits(lb, 0, 16));
+                    const double ya = double(bits(la, 32, 16)), yb = double(bits(lb, 32, 16));
+                    const double za = double(f24 ? bits(ha, 4, 24) : bits(ha, 0, 32));
+                    const double zb = double(f24 ? bits(hb, 4, 24) : bits(hb, 0, 32));
+                    double x, y, z;
+                    if (persp && w > 0.0)
+                    {
+                        x = homog(xa, xb, kCentre);
+                        y = homog(ya, yb, kCentre);
+                        z = homog(za, zb, 0.0);
+                        // S and T at the blended Q: s = S/Q is linear in 3D like the position.
+                        float sa, ta, sb, tb;
+                        std::memcpy(&sa, a + stOff, 4);
+                        std::memcpy(&ta, a + stOff + 4, 4);
+                        std::memcpy(&sb, b + stOff, 4);
+                        std::memcpy(&tb, b + stOff + 4, 4);
+                        const double s0 = sa * wa, t0 = ta * wa, s1 = sb * wb, t1 = tb * wb;
+                        const float qm = float(1.0 / w);
+                        const float sm = float((s0 + (s1 - s0) * t) / w), tm = float((t0 + (t1 - t0) * t) / w);
+                        if (std::isfinite(qm) && std::isfinite(sm) && std::isfinite(tm))
+                        {
+                            std::memcpy(out + stOff, &sm, 4);
+                            std::memcpy(out + stOff + 4, &tm, 4);
+                            std::memcpy(out + stOff + 8, &qm, 4);
+                        }
+                    }
+                    else
+                    {
+                        x = xa + (xb - xa) * t;
+                        y = ya + (yb - ya) * t;
+                        z = za + (zb - za) * t;
+                    }
+                    lo = setBits(lo, 0, 16, uint64_t(std::clamp<int64_t>(std::llround(x), 0, 0xFFFF)));
+                    lo = setBits(lo, 32, 16, uint64_t(std::clamp<int64_t>(std::llround(y), 0, 0xFFFF)));
+                    if (f24)
+                    {
+                        hi2 = setBits(hi2, 4, 24, uint64_t(std::clamp<int64_t>(std::llround(z), 0, 0xFFFFFF)));
+                        hi2 = setBits(hi2, 36, 8, uint64_t(std::clamp(lerpInt(bits(ha, 36, 8), bits(hb, 36, 8), t), 0, 255)));
+                    }
+                    else
+                        hi2 = setBits(hi2, 0, 32, uint64_t(std::clamp<int64_t>(std::llround(z), 0, 0xFFFFFFFFll)));
+                    stOff = ~size_t(0);
                     break;
+                }
                 case 0xA: // FOG: F 100-107
                     hi2 = setBits(hi2, 36, 8, uint64_t(std::clamp(lerpInt(bits(ha, 36, 8), bits(hb, 36, 8), t), 0, 255)));
                     break;
@@ -511,8 +604,71 @@ namespace
             }
             hits.push_back(h);
         });
-        if (found == 0)
+        // Pairs must move together (a scrolling texture, like the bridge's water, pairs each vertex
+        // with another point): pairs further than 6 px plus half the median motion from the
+        // median are dropped.
+        if (found > 0)
+        {
+            std::vector<int> pdx, pdy;
+            for (const Hit &h : hits)
+                if (h.partner >= 0)
+                {
+                    int32_t bx, by;
+                    int64_t bz;
+                    xyzOf(out + h.xyz, h.reg, bx, by, bz);
+                    pdx.push_back(sorted[size_t(h.partner)].x - bx);
+                    pdy.push_back(sorted[size_t(h.partner)].y - by);
+                }
+            std::vector<int> mxs = pdx, mys = pdy;
+            std::nth_element(mxs.begin(), mxs.begin() + long(mxs.size() / 2u), mxs.end());
+            std::nth_element(mys.begin(), mys.begin() + long(mys.size() / 2u), mys.end());
+            const int medx = mxs[mxs.size() / 2u], medy = mys[mys.size() / 2u];
+            const double lim = 6.0 * 16.0 + 0.5 * std::hypot(double(medx), double(medy));
+            size_t k = 0;
+            found = 0;
+            sx = sy = sz = 0.0;
+            for (Hit &h : hits)
+                if (h.partner >= 0)
+                {
+                    if (std::hypot(double(pdx[k] - medx), double(pdy[k] - medy)) > lim)
+                        h.partner = -1;
+                    else
+                    {
+                        int32_t bx, by;
+                        int64_t bz;
+                        xyzOf(out + h.xyz, h.reg, bx, by, bz);
+                        const UvVertex &a = sorted[size_t(h.partner)];
+                        sx += a.x - bx;
+                        sy += a.y - by;
+                        sz += double(a.z - bz);
+                        ++found;
+                    }
+                    ++k;
+                }
+        }
+        // Only for compact objects fully on screen (characters), with at least half of their
+        // vertices paired: large repeated-texture surfaces (the bridge's water layers) share
+        // texture coordinates everywhere and drew wedges (spike-bridge-walk-1248, persp-uv0-1253).
+        if (found == 0 || found * 2 < int(hits.size()))
             return;
+        {
+            int x0 = 1 << 30, x1 = -(1 << 30), y0 = x0, y1 = x1;
+            for (const Hit &h : hits)
+            {
+                int32_t bx, by;
+                int64_t bz;
+                xyzOf(out + h.xyz, h.reg, bx, by, bz);
+                x0 = std::min(x0, bx);
+                x1 = std::max(x1, bx);
+                y0 = std::min(y0, by);
+                y1 = std::max(y1, by);
+            }
+            constexpr int kMaxSize = 256 * 16, kMargin = 32 * 16;
+            const int sx0 = (2048 - 320) * 16 - kMargin, sx1 = (2048 + 320) * 16 + kMargin;
+            const int sy0 = (2048 - 224) * 16 - kMargin, sy1 = (2048 + 224) * 16 + kMargin;
+            if (x1 - x0 > kMaxSize || y1 - y0 > kMaxSize || x0 < sx0 || x1 > sx1 || y0 < sy0 || y1 > sy1)
+                return;
+        }
         const double mx = sx / found, my = sy / found, mz = sz / found;
         const float back = 1.0f - t; // B + (A - B) * (1 - t)
         for (const Hit &h : hits)
@@ -702,7 +858,8 @@ bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &ou
         ++s.packets;
         if (match[j] < 0)
         {
-            if (pb.vertices && !uvA.empty())
+            static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
+            if (uvPairing && pb.vertices && !uvA.empty())
                 uvBlend(out.data() + at + 4u, pb.size, t, uvA, s);
             continue;
         }

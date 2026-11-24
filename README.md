@@ -5411,3 +5411,38 @@ smoother, but saw disturbing graphics and sound glitches, and F3 still showed 60
 - **Sound.** No audio underruns with interpolation on (`SUIKODEN_AUDIO_STATS=1`,
   `aud-street-geom-1235`, `aud-bridge-r0-1240`). The reported sound glitches have not been
   reproduced. The redraw's stutter is the likely cause.
+
+**Visual glitches from the user's second session (2026-11-24).** The user's recording
+(`Enregistrement 2026-11-24 222803.mp4`, the palace close-up where Ferid holds the Prince's head)
+showed torn geometry. Two separate things are in it.
+- **Not from interpolation.** The straight cuts through Ferid's sleeve over the Prince's hair
+  are also there with interpolation off (`ferid-off-1243`, capture `d`). The camera is inside
+  the arm, which is clipped.
+- **Interpolation defects**, found with `SUIKODEN_INTERP_TEST` and a 64-pixel block search for
+  places where the in-between picture is worse than both neighbouring frames:
+  - **Spikes at the screen edges** (close-up, `ferid-test-1244`: 31.7 dB, worse than
+    repeating a frame). The game clips polygons at the edges, so the vertex at an index is
+    another point in the next frame. `blendable` now refuses a packet when a vertex's motion
+    differs from both strip neighbours' by more than 6 px plus half their motion.
+  - **Wedges on the bridge water** (`spike-bridge-walk-1248`, 24.9 dB). There were two
+    causes:
+    - *Perspective.* Blending in screen space is wrong for large polygons with corners far off
+      screen. Positions are now blended before the perspective division: x*w, y*w, z*w and w,
+      with w = 1/Q from the vertex's ST, and S/T are re-derived at the blended Q.
+    - *Texture-coordinate pairing.* The water's texture scrolls, so its coordinates pair with
+      the wrong points (`persp-uv0-1253`: clean without the pairing). The pairing now applies
+      only to compact packets (under 256 px, on screen) with at least half their vertices
+      paired. Pairs that do not move with the packet's median motion are dropped.
+- **Results** (in-between picture vs the real middle frame; worst 64-px block, how much worse
+  than the better of the two neighbours):
+
+| Scene | Before | After | Worst block before → after |
+|---|---|---|---|
+| Palace close-up | 31.7 dB (repeat 33.4-34.9) | 36.0 / 35.6 dB (repeat 33.3-34.8) | 26 → 0.4 / 0.8 (`tight-close-1260`, `-1261`) |
+| Bridge walk | 24.9 dB (repeat 28.2) | 28.2 dB (repeat 27.4-27.7) | 33 → 1.8 (`tight-bridge-walk-1257`) |
+| Forest walk | 40.2 dB | 40.1 dB (repeat 35.3-35.8) | better everywhere (`tight-forest-before-battle-1259`) |
+
+- **Cost.** Speed is unchanged: bridge 54.7 flips/s, thread 65-70% busy, pairing 3.4 ms per
+  frame, every frame with an in-between picture (`perf-bridge-tight-1262`).
+- **Camera cuts.** At a cut the in-between picture is nearly the new frame: most packets jump
+  too far to blend (`tight-lordlake-street-spu2-1258`).
