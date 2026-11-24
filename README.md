@@ -5494,3 +5494,14 @@ available.
     pictures per second: an in-between picture for every frame.
 - Six encounter loops in the Withered Forest (`stress-forest-1288`): 115-120 pictures per
   second while walking and fighting, short dips at transitions, no errors.
+
+**Quality sweep after the fixes.** These were tested with `SUIKODEN_INTERP_TEST=360`; the
+worst block is how much worse than the better of the two real neighbours:
+- 0.2-0.9 levels: the Lordlake save point, the bridge with its backdrop, the Lordlake exit
+  (`sw2-*-1289` to `-1292`).
+- Better everywhere: user quick save q3 (`-1293`).
+- 2.9-3.6 levels, Talgeyl dialogue (`-1290`): the dialogue's spinning "next" coin turns
+  about a quarter per frame, and its halfway picture shows two overlapping halves.
+- 4-6.6 levels, quick save q5, the Queen's audience (`-1294`): a staff cut by the bottom edge
+  has jagged edges.
+- Battles (`sw-battle-1263`/`-1264`), the palace (`sw-palace-1265`): at most 1.0.
