@@ -5505,3 +5505,6 @@ worst block is how much worse than the better of the two real neighbours:
 - 4-6.6 levels, quick save q5, the Queen's audience (`-1294`): a staff cut by the bottom edge
   has jagged edges.
 - Battles (`sw-battle-1263`/`-1264`), the palace (`sw-palace-1265`): at most 1.0.
+- The field menu (Select, Equipment submenu) while it opens, from the save point
+  (`sw3-menu-1295` to `-1297`): the in-between picture is better than both neighbours
+  everywhere (40.1-40.3 dB against 38.5-39.2 for repeats).
