@@ -5005,3 +5005,16 @@ deadlines compressed N times) is now live (`suikodenCurrentSpeed()`).
   "Skip" with a ring filling over `SUIKODEN_SKIP_HOLD_MS` (3000) in the top-right corner.
 - Sound is muted while either runs (queue trimmed to its target). Scripted probe input is
   not filtered; `SUIKODEN_SKIP_TEST=FIRST,COUNT` simulates holding Start for COUNT pad reads.
+
+## Cutscene skip: the event interpreter (investigation started 2026-11-24)
+
+User request: a skip that ends the scene instead of speeding it up. The game has no skip of
+its own; its story scenes run as cooperative tasks. Found so far (`evt-prof-1041`, host
+profile during the palace scene; `tools/DecompileFunctions.java` writes Ghidra decompilations
+to `private/notes/evt/`):
+- `0x229130` saves a task context (callee-saved GPRs, FPRs, sp, ra; setjmp-like);
+- `0x229750(value, task)` yields: stores `value` at task+0x124, saves the context and switches
+  to the scheduler context at `0x782B20` (`0x2291A0`, longjmp-like);
+- `0x21FCD0` is one such task (a memory-card/system state machine at `0x780661`).
+Next: find the event script interpreter (scene tasks, likely partly in `OVL/*.ROM`
+overlays), its frame waits, text display and input waits, and where a scene ends.
