@@ -608,7 +608,7 @@ namespace
         bool ready = false, highResolution = false;
         SuikodenVramMirror mirror;
         std::vector<uint8_t> mirrorSave;
-        MidSlot mids[12];
+        MidSlot mids[24];
         uint32_t midNext = 0;
         std::vector<uint8_t> midStreams[3], realStream;
         std::vector<uint8_t> testA, testTruth;
@@ -719,7 +719,7 @@ namespace
     {
         Vulkan::Device &device = *g_interp.device2;
         MidSlot &slot = g_interp.mids[g_interp.midNext];
-        g_interp.midNext = (g_interp.midNext + 1u) % 12u;
+        g_interp.midNext = (g_interp.midNext + 1u) % 24u;
         const uint32_t w = mid->get_width(), h = mid->get_height();
         {
             std::lock_guard<std::mutex> frameLock(g_frameMutex);
@@ -773,12 +773,11 @@ namespace
         int count = 1;
         if (t < 1.0f && !testing)
         {
-            // SUIKODEN_INTERP_MAX (default 1): more than one per frame is experimental. At 240 Hz
-            // three were made (3.00 per frame in the save-point menu, 4.4 ms each) but the last ones
-            // came after their slot: 172 distinct pictures/s, uneven (multi-menu-1302).
+            // SUIKODEN_INTERP_MAX (default 3): at most this many per frame. At 240 Hz, three in the
+            // save-point menu gave 213-215 distinct pictures/s (multi-menu-1316).
             static const int maxCount = [] {
                 const char *v = std::getenv("SUIKODEN_INTERP_MAX");
-                return v && v[0] ? std::clamp(std::atoi(v), 1, 3) : 1;
+                return v && v[0] ? std::clamp(std::atoi(v), 1, 3) : 3;
             }();
             const int refreshes = std::clamp(std::min(g_interpWantedMids.load(std::memory_order_relaxed), maxCount) + 1, 2, 4);
             const double budget = 0.85 / 60.0;
@@ -1402,6 +1401,18 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &h
             height = m.height;
             return true;
         }
+    return false;
+}
+
+// Whether in-between picture index of the frame after the taken one is read back (log only).
+bool suikodenPgsMidReady(int index)
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    if (g_takenInterpFrame == 0u || !g_interp.device2)
+        return false;
+    for (MidSlot &m : g_interp.mids)
+        if (m.ready && m.frame == g_takenInterpFrame + 1u && m.index == index)
+            return !m.fence || m.fence->wait_timeout(0);
     return false;
 }
 

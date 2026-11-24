@@ -16,3 +16,4 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &, uint32_t &, uint32_t &, int, int
 void suikodenPgsSetInterpolationCount(int) {}
 void suikodenPgsSetInterpolation(bool) {}
 void suikodenGsDispfbWrite(uint64_t) {}
+bool suikodenPgsMidReady(int) { return false; }

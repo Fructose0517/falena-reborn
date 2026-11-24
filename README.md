@@ -5509,7 +5509,7 @@ worst block is how much worse than the better of the two real neighbours:
   (`sw3-menu-1295` to `-1297`): the in-between picture is better than both neighbours
   everywhere (40.1-40.3 dB against 38.5-39.2 for repeats).
 
-**More than one in-between picture per frame (experimental, `SUIKODEN_INTERP_MAX=3`).** At
+**More than one in-between picture per frame (240 Hz; default since the slot fix below).** At
 240 Hz a 60 fps frame spans four refreshes, so three in-between pictures (at 1/4, 1/2 and
 3/4) could make every refresh a new picture.
 - **How it works.** The window reports its refreshes per frame. The thread pairs the packets
@@ -5522,6 +5522,23 @@ worst block is how much worse than the better of the two real neighbours:
     `multi-menu-1302`). They are made one after another, so the last comes after its slot.
   - On the street each costs ~6 ms, so only one fits (`multi-street-1301`).
 - **Default stays 1.** Showing them on time would need a few milliseconds of display delay.
+
+**Fixed: the window's schedule, not the thread.**
+- A readiness log (`SUIKODEN_INTERP_LOG=1`, `multi-menu-1315`) shows all three read back at
+  0.05 of the frame.
+- At 240 Hz the refreshes fall on the slot boundaries (0, 1/4, 1/2, 3/4 of the frame), and
+  the window truncated: about half the pictures went one refresh late or were skipped.
+- It now takes the nearest slot.
+  - Three per frame in the save-point menu: 213-215 distinct pictures/s, one every 4.6 ms
+    (`multi-menu-1316`).
+  - One per frame: exactly 120/s every 8.3 ms, before ~110 every 9.0 ms (`multi-menu-1317`).
+- The maximum is now 3 by default. The thread falls back to one where three do not fit:
+  - street and bridge: 1.00 per frame, ~120 pictures/s (`max3-street-1318`,
+    `max3-bridge-1319`);
+  - forest: 1.24 per frame on average (`max3-forest-1320`);
+  - 120/144 Hz windows ask for one.
+- `SUIKODEN_INTERP_MAX=1` restores one per frame. `SUIKODEN_INTERP_DELAY` (0-0.25 of a frame,
+  default 0) delays the schedule (experiment).
 
 **HD movies and interpolation.** HD movie frames (opt-in `SUIKODEN_HD_MOVIES=1`) are
 swapped in by the main instance only. A frame that draws a movie picture (a 1024x512
