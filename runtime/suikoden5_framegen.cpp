@@ -251,6 +251,8 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         Texture2D midTex{};
         bool midValid = false;
         std::vector<uint8_t> midPixels;
+        double arrivalSum = 0.0;
+        int arrivals = 0, arrivalLate = 0, frames = 0;
     };
     FrameGen g_fg;
 
@@ -470,6 +472,7 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
         g_fg.arrive = t;
         g_fg.newFlip = true;
         g_fg.midValid = false;
+        ++g_fg.frames;
         return;
     }
     // The texture still holds the previous picture: keep it as A.
@@ -496,28 +499,7 @@ void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t)
     if (!g_fg.ok || !g_fg.enabled)
         return;
     if (g_fg.geometry)
-    {
-        if (!g_fg.newFlip)
-            return;
-        g_fg.newFlip = false;
-        uint32_t w = 0, h = 0;
-        if (!suikodenPgsTakeMid(g_fg.midPixels, w, h) || w == 0u || h == 0u)
-            return;
-        for (size_t i = 3; i < g_fg.midPixels.size(); i += 4)
-            g_fg.midPixels[i] = 0xFF; // the scanout's alpha is not opacity
-        if (g_fg.midTex.id == 0 || g_fg.midTex.width != int(w) || g_fg.midTex.height != int(h))
-        {
-            if (g_fg.midTex.id != 0)
-                UnloadTexture(g_fg.midTex);
-            Image image = GenImageColor(int(w), int(h), BLACK);
-            g_fg.midTex = LoadTextureFromImage(image);
-            UnloadImage(image);
-            SetTextureFilter(g_fg.midTex, TEXTURE_FILTER_BILINEAR);
-        }
-        UpdateTexture(g_fg.midTex, g_fg.midPixels.data());
-        g_fg.midValid = true;
-        return;
-    }
+        return; // the in-between picture is fetched while the frame is shown (suikodenFramegenDraw)
     if (g_fg.flowValid || !g_fg.havePrev)
         return;
     if (cur.width != g_fg.prev.w || cur.height != g_fg.prev.h)
@@ -536,6 +518,49 @@ void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t)
 
 namespace
 {
+    // Geometry mode: fetches the in-between picture after the current frame once it is read back.
+    bool takeMid()
+    {
+        uint32_t w = 0, h = 0;
+        if (!suikodenPgsTakeMid(g_fg.midPixels, w, h) || w == 0u || h == 0u)
+            return false;
+        for (size_t i = 3; i < g_fg.midPixels.size(); i += 4)
+            g_fg.midPixels[i] = 0xFF; // the scanout's alpha is not opacity
+        if (g_fg.midTex.id == 0 || g_fg.midTex.width != int(w) || g_fg.midTex.height != int(h))
+        {
+            if (g_fg.midTex.id != 0)
+                UnloadTexture(g_fg.midTex);
+            Image image = GenImageColor(int(w), int(h), BLACK);
+            g_fg.midTex = LoadTextureFromImage(image);
+            UnloadImage(image);
+            SetTextureFilter(g_fg.midTex, TEXTURE_FILTER_BILINEAR);
+        }
+        UpdateTexture(g_fg.midTex, g_fg.midPixels.data());
+        return true;
+    }
+
+    // Distinct pictures shown per second (F3 overlay): game frames plus in-between pictures.
+    std::atomic<float> g_shownRate{0.0f};
+    uint64_t g_shownLast = ~0ull, g_shownCount = 0, g_shownSerial = 0;
+    double g_shownSince = 0.0;
+    void countShown(uint64_t id)
+    {
+        const double now = nowSeconds();
+        if (g_shownSince == 0.0)
+            g_shownSince = now;
+        if (id != g_shownLast)
+        {
+            g_shownLast = id;
+            ++g_shownCount;
+        }
+        if (now - g_shownSince >= 0.5)
+        {
+            g_shownRate.store(float(g_shownCount / (now - g_shownSince)), std::memory_order_relaxed);
+            g_shownCount = 0;
+            g_shownSince = now;
+        }
+    }
+
     // The test needs A = FLIP and B = FLIP+2: they are captured separately.
     Image g_testA{};
     bool g_testHaveA = false;
@@ -563,20 +588,46 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     if (g_fg.enabled && nowSeconds() - statStart >= 2.0)
     {
         const double span = nowSeconds() - statStart;
-        std::fprintf(stderr, "[FRAMEGEN] window %.1f fps, generated %.1f/s, game pictures every %.1f ms\n",
-                     statWindow / span, statGenerated / span, g_fg.interval * 1000.0);
+        std::fprintf(stderr, "[FRAMEGEN] window %.1f fps, generated %.1f/s, shown %.1f pictures/s, game pictures every %.1f ms",
+                     statWindow / span, statGenerated / span, double(g_shownRate.load()), g_fg.interval * 1000.0);
+        if (g_fg.geometry)
+            std::fprintf(stderr, "; in-between pictures for %d of %d frames, available at %.2f of the frame on average, %d after the half",
+                         g_fg.arrivals, g_fg.frames, g_fg.arrivals ? g_fg.arrivalSum / g_fg.arrivals : 0.0, g_fg.arrivalLate);
+        std::fprintf(stderr, "\n");
+        g_fg.arrivals = g_fg.arrivalLate = g_fg.frames = 0;
+        g_fg.arrivalSum = 0.0;
         statStart = nowSeconds();
         statWindow = statGenerated = 0;
     }
     if (g_fg.geometry)
     {
         // The game draws one frame ahead, so the in-between picture lies after this frame:
-        // the frame for the first half of its time, then the in-between picture.
-        if (!g_fg.ok || !g_fg.enabled || !g_fg.midValid)
+        // the frame for the first half of its time, then the in-between picture. It is asked for
+        // on every refresh until it has been drawn and read back.
+        if (!g_fg.ok || !g_fg.enabled)
+        {
+            countShown(g_fg.lastFlip << 1);
             return false;
+        }
         const double since = nowSeconds() - g_fg.arrive;
-        if (since < 0.5 * g_fg.interval || since > 2.0 * g_fg.interval)
+        if (!g_fg.midValid && since < 1.5 * g_fg.interval)
+        {
+            g_fg.midValid = takeMid();
+            if (g_fg.midValid)
+            {
+                // When in the frame's time the in-between picture became available (log).
+                const double f = since / g_fg.interval;
+                g_fg.arrivalSum += f;
+                g_fg.arrivalLate += f > 0.5 ? 1 : 0;
+                ++g_fg.arrivals;
+            }
+        }
+        if (!g_fg.midValid || since < 0.5 * g_fg.interval || since > 2.0 * g_fg.interval)
+        {
+            countShown(g_fg.lastFlip << 1);
             return false;
+        }
+        countShown((g_fg.lastFlip << 1) | 1u);
         ++statGenerated;
         // The in-between picture may be smaller (SUIKODEN_INTERP_SS): same region, scaled.
         const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
@@ -587,18 +638,34 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         return true;
     }
     if (!g_fg.ok || !g_fg.enabled || !g_fg.havePrev || !g_fg.flowValid || g_fg.cut)
+    {
+        countShown(g_fg.lastFlip << 1);
         return false;
+    }
     const double since = nowSeconds() - g_fg.arrive;
     if (since > 2.0 * g_fg.interval)
+    {
+        countShown(g_fg.lastFlip << 1);
         return false; // no new picture for a while (pause, menu): show it as is
+    }
     const float s = static_cast<float>(std::clamp(since / g_fg.interval, 0.0, 1.0));
     if (s >= 0.999f)
+    {
+        countShown(g_fg.lastFlip << 1);
         return false;
+    }
     render(cur, s, g_fg.warp);
+    countShown((uint64_t(1) << 63) | ++g_shownSerial); // every warped picture differs
     ++statGenerated;
     if (!suikodenUpscaleDraw(g_fg.out.rt.texture, srcRect, dstRect))
         DrawTexturePro(g_fg.out.rt.texture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
     return true;
+}
+
+// Distinct pictures shown per second, game frames plus generated ones (the F3 overlay).
+float suikodenFramegenShownRate()
+{
+    return g_shownRate.load(std::memory_order_relaxed);
 }
 
 // Test hook, called with every new picture whatever the mode (see SUIKODEN_FRAMEGEN_TEST).

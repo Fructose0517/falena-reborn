@@ -104,9 +104,9 @@ namespace
     std::atomic<uint64_t> g_takenFlip{0};
     uint64_t g_takenSerial = ~0ull; // under g_frameMutex
     // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
-    const uint8_t *g_midPtr = nullptr;
-    uint32_t g_midWidth = 0, g_midHeight = 0;
-    uint64_t g_midSerial = ~0ull; // g_frameSerial of the picture it precedes
+    // Frame interpolation: the interpolation frame count of the latest published picture and of
+    // the one the window took (the in-between picture after it is looked up by that count).
+    uint64_t g_frameInterpFrame = 0, g_takenInterpFrame = 0;
     // Frame interpolation wanted (window toggle) or forced by SUIKODEN_INTERP_TEST.
     std::atomic<bool> g_interpWanted{false};
     bool g_presenting = false;
@@ -582,7 +582,8 @@ namespace
         Vulkan::BufferHandle buffer;
         uint32_t width = 0, height = 0;
         uint64_t frame = 0; // the in-between picture before this frame (after frame - 1)
-        bool ready = false; // read back; frame and ready are guarded by g_frameMutex
+        bool ready = false; // readback submitted (fence); slots are guarded by g_frameMutex
+        Vulkan::Fence fence;
     };
 
     // The interpolation thread (README "Frame interpolation from GS packets"). It owns the second
@@ -708,7 +709,8 @@ namespace
         std::fprintf(stderr, "[INTERP] second paraLLEl-GS instance ready (own thread)\n");
     }
 
-    // Copies the in-between picture into the next slot and publishes it once read back.
+    // Copies the in-between picture into the next slot. The window takes it once the copy is
+    // done (suikodenPgsTakeMid checks the fence): this thread does not wait for the GPU.
     void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId)
     {
         Vulkan::Device &device = *g_interp.device2;
@@ -718,8 +720,6 @@ namespace
         {
             std::lock_guard<std::mutex> frameLock(g_frameMutex);
             slot.ready = false;
-            if (slot.buffer && g_midPtr == device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT))
-                g_midPtr = nullptr;
         }
         if (!slot.buffer || slot.width != w || slot.height != h)
         {
@@ -737,8 +737,8 @@ namespace
                      VK_ACCESS_HOST_READ_BIT);
         Vulkan::Fence fence;
         device.submit(cmd, &fence);
-        fence->wait();
         std::lock_guard<std::mutex> frameLock(g_frameMutex);
+        slot.fence = fence;
         slot.frame = frameId;
         slot.ready = true;
         ++g_interp.statMids;
@@ -991,10 +991,12 @@ namespace
         job.dispfb = dispfb;
         job.frameId = p.frameId;
         job.tick = p.lastTick;
-        // SUIKODEN_INTERP_REDRAW: 1 (default) redraw the real frame after the in-between one when
-        // frames read the previous picture, 0 never (cheaper: in-between pictures then blend the
-        // previous in-between picture).
-        static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return !(v && v[0] == '0'); }();
+        // SUIKODEN_INTERP_REDRAW=1: redraw the real frame after the in-between one when frames
+        // read the previous picture. Off by default: it doubles the thread's work, and on the
+        // street the thread then ran at 100%, in-between pictures came late and the game fell to
+        // ~51 fps with uneven frame times (aud-street-r1-1239 against aud-street-r0-1238).
+        // Without it, in-between pictures blend the previous in-between picture instead.
+        static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return v && v[0] == '1'; }();
         job.redraw = (redrawAllowed && p.feedbackFrames > 0) || testAt != 0u;
         job.drawMid = backlog <= 2u;
         job.priv = p.iface.get_priv_register_state();
@@ -1200,18 +1202,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 g_frameHeight = ready.height;
                 g_frameFlip = ready.flip;
                 ++g_frameSerial;
-                g_midPtr = nullptr;
-                if (p->interpCapturing)
-                    for (auto &m : g_interp.mids) // complete (read back) when ready is set
-                        if (m.ready && m.frame == ready.frame + 1u)
-                        {
-                            g_midPtr = static_cast<const uint8_t *>(g_interp.device2->map_host_buffer(*m.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
-                            g_midWidth = m.width;
-                            g_midHeight = m.height;
-                            ++p->statShown;
-                            break;
-                        }
-                g_midSerial = g_frameSerial;
+                g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
                 static const bool ink = [] { const char *v = std::getenv("SUIKODEN_TEXT_INK"); return v && v[0] == '1'; }();
@@ -1289,6 +1280,7 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     height = g_frameHeight;
     serial = g_frameSerial;
     g_takenSerial = g_frameSerial;
+    g_takenInterpFrame = g_frameInterpFrame;
     g_takenFlip.store(g_frameFlip, std::memory_order_relaxed);
     return true;
 }
@@ -1331,17 +1323,26 @@ void suikodenGsDispfbWrite(uint64_t value)
     }
 }
 
-// The interpolated picture to show before the picture suikodenPgsTakeFrame returned last
-// (frame interpolation).
+// The in-between picture to show after the picture suikodenPgsTakeFrame returned last (frame
+// interpolation). False while it is not drawn and read back yet: the window asks again on
+// each refresh of that picture.
 bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height)
 {
     std::lock_guard<std::mutex> frameLock(g_frameMutex);
-    if (!g_midPtr || g_midSerial != g_takenSerial)
+    if (g_takenInterpFrame == 0u || !g_interp.device2)
         return false;
-    rgba.assign(g_midPtr, g_midPtr + size_t(g_midWidth) * g_midHeight * 4u);
-    width = g_midWidth;
-    height = g_midHeight;
-    return true;
+    for (MidSlot &m : g_interp.mids)
+        if (m.ready && m.frame == g_takenInterpFrame + 1u)
+        {
+            if (m.fence && !m.fence->wait_timeout(0))
+                return false;
+            const auto *src = static_cast<const uint8_t *>(g_interp.device2->map_host_buffer(*m.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+            rgba.assign(src, src + size_t(m.width) * m.height * 4u);
+            width = m.width;
+            height = m.height;
+            return true;
+        }
+    return false;
 }
 
 // Window toggle of frame interpolation (runtime/suikoden5_framegen.cpp).

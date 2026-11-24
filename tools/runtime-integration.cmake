@@ -220,8 +220,12 @@ function(suikoden_attach_generated_code)
             {
                 const float vblanks = g_suikodenFpsVblanks.load(std::memory_order_relaxed);
                 char text[128];
-                std::snprintf(text, sizeof(text), "Game %.1f fps  Speed %.0f%%  Window %d fps",
-                              g_suikodenFpsFlips.load(std::memory_order_relaxed), vblanks * 100.0f / 59.94f, GetFPS());
+                // Shown = distinct pictures on screen per second: game frames plus in-between
+                // pictures from frame generation/interpolation (runtime/suikoden5_framegen.cpp).
+                float suikodenFramegenShownRate();
+                std::snprintf(text, sizeof(text), "Game %.1f fps  Shown %.0f fps  Speed %.0f%%  Window %d fps",
+                              g_suikodenFpsFlips.load(std::memory_order_relaxed), suikodenFramegenShownRate(),
+                              vblanks * 100.0f / 59.94f, GetFPS());
                 const int fontSize = std::max(14, static_cast<int>(screenHeight / 36.0f));
                 const int width = MeasureText(text, fontSize);
                 DrawRectangle(6, 6, width + 12, fontSize + 8, Color{0, 0, 0, 160});

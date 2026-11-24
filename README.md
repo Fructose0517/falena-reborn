@@ -5385,3 +5385,29 @@ Results, 60 fps mode, x4 in-between pictures:
   (water, haze), but by eye the in-between picture is a clean frame with the geometry
   halfway.
 - **Not judged yet:** how 120/144 Hz looks in play (user).
+
+**First play session and fixes (2026-11-24, `play-geometry-1234`).** The user found it
+smoother, but saw disturbing graphics and sound glitches, and F3 still showed 60 fps.
+- **Most in-between pictures were never shown.**
+  - The window looked for the in-between picture only at the moment it took a new frame.
+  - With the real-frame redraw the thread was at 100%, so each in-between picture was
+    usually a little late. The window (237 Hz) showed 0-57 per second instead of ~120,
+    irregularly: motion alternated between 60 and 120 Hz.
+  - The window now asks on every refresh of the frame, and the thread no longer waits for
+    the readback (the window checks its fence).
+- **The redraw slowed the game itself.** On the street the game fell to ~51 fps with
+  17-28 ms frames (`aud-street-r1-1239`). It is now opt-in (`SUIKODEN_INTERP_REDRAW=1`).
+  Without it the thread is 40-48% busy (`aud-street-r0-1237`). In scenes that blend in
+  the previous picture, in-between pictures then blend the previous in-between picture.
+- **F3** now also shows "Shown": distinct pictures on screen per second, game frames plus
+  in-between ones.
+- **Log.** The `[FRAMEGEN]` line gives how many frames had an in-between picture and when in
+  the frame it became available.
+- **Results.**
+  - Street (`aud-street-r0-1238`): in-between pictures for all frames, available at
+    6-7% of the frame, never after the half; 98-115 pictures shown per second at ~57 game
+    fps.
+  - Bridge (`aud-bridge-r0-1240`): the same, up to 116 pictures/s.
+- **Sound.** No audio underruns with interpolation on (`SUIKODEN_AUDIO_STATS=1`,
+  `aud-street-geom-1235`, `aud-bridge-r0-1240`). The reported sound glitches have not been
+  reproduced. The redraw's stutter is the likely cause.
