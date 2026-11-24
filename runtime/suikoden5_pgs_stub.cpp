@@ -10,3 +10,5 @@ bool suikodenPgsPresenting() { return false; }
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
 bool suikodenPgsGpuOnly() { return false; }
 void suikodenPgsCopyVram(uint8_t *, size_t) {}
+
+uint64_t suikodenPgsTakenFlip() { return 0; }

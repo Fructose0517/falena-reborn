@@ -124,7 +124,14 @@ function(suikoden_attach_generated_code)
     # Drawn on the window only: probe captures read VRAM and do not include it.
     suikoden_replace_once(runtime
         "        DrawTexturePro(frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);\n"
-        [=[        DrawTexturePro(suikodenPgsShown ? suikodenPgsTex : frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        [=[        {
+            // GPU renderer picture: FSR 1 upscale when the window is larger (runtime/suikoden5_upscale.cpp).
+            bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect);
+            bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect);
+            if (!(suikodenPgsShown && (suikodenFramegenDraw(suikodenPgsTex, srcRect, dstRect) ||
+                                       suikodenUpscaleDraw(suikodenPgsTex, srcRect, dstRect))))
+                DrawTexturePro(suikodenPgsShown ? suikodenPgsTex : frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        }
         {
             extern std::atomic<float> g_suikodenFpsFlips;
             extern std::atomic<float> g_suikodenFpsVblanks;
@@ -189,9 +196,16 @@ function(suikoden_attach_generated_code)
     # larger), in a texture of its own drawn with bilinear filtering.
     suikoden_replace_once(runtime
         "        UploadFrame(frameTex, this, presentWidth, presentHeight);\n"
-        [=[        UploadFrame(frameTex, this, presentWidth, presentHeight);
+        [=[        static Texture2D suikodenPgsTex{};
+        {
+            // GPU-only mode: the window shows paraLLEl-GS's picture, so the CPU front end's
+            // VRAM-to-RGBA presentation frame is not built once that picture exists (it was
+            // ~4% of a core at 60 fps, README "60 fps: performance").
+            extern bool suikodenPgsGpuOnly();
+            if (!(suikodenPgsGpuOnly() && suikodenPgsTex.id != 0))
+                UploadFrame(frameTex, this, presentWidth, presentHeight);
+        }
         bool suikodenPgsShown = false;
-        static Texture2D suikodenPgsTex{};
         {
             extern bool suikodenPgsPresenting();
             extern bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial);
@@ -216,7 +230,17 @@ function(suikoden_attach_generated_code)
                     }
                     for (size_t i = 3; i < pgsPixels.size(); i += 4)
                         pgsPixels[i] = 0xFF; // the scanout's alpha is not opacity
+                    // Frame generation (runtime/suikoden5_framegen.cpp) keeps the previous
+                    // picture and estimates motion when a new game frame arrives.
+                    extern uint64_t suikodenPgsTakenFlip();
+                    void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip);
+                    void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t flip);
+                    void suikodenFramegenTest(Texture2D cur, uint64_t flip);
+                    const uint64_t pgsFlip = suikodenPgsTakenFlip();
+                    suikodenFramegenBeforeUpdate(suikodenPgsTex, pgsFlip);
                     UpdateTexture(suikodenPgsTex, pgsPixels.data());
+                    suikodenFramegenAfterUpdate(suikodenPgsTex, pgsFlip);
+                    suikodenFramegenTest(suikodenPgsTex, pgsFlip);
                 }
                 if (suikodenPgsTex.id != 0)
                 {
@@ -726,6 +750,16 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # frame time grows (README "Lordlake colour wash").
     suikoden_replace_once(scheduler "#include \"runtime/ee_scheduler.h\"\n"
         "#include \"runtime/ee_scheduler.h\"\n#include <atomic>\n#include <chrono>\n\nnamespace\n{\n    std::atomic<uint64_t> g_nextVBlankCycle{0};\n    std::atomic<int64_t> g_nextVBlankHostNs{0};\n    uint32_t g_hostPaceCounter = 0;\n\n    void recordNextVBlank(uint64_t cycle, std::chrono::steady_clock::time_point host)\n    {\n        g_nextVBlankCycle.store(cycle, std::memory_order_relaxed);\n        g_nextVBlankHostNs.store(std::chrono::duration_cast<std::chrono::nanoseconds>(host.time_since_epoch()).count(), std::memory_order_relaxed);\n    }\n}\n")
+    # NTSC field rate (README "Movie sound behind the picture": VBlank rate). The scheduler
+    # used 16,667 us (59.9988 Hz); a PS2 NTSC field lasts 1001/60000 s (59.94 Hz). The game
+    # counts VBlanks as time, so its clock ran 0.1% fast against the 48 kHz sound: boat-scene
+    # text drifted 0.1 s per 100 s ahead of the voices in the movie track (boat-compare-914).
+    suikoden_replace_once(scheduler
+        "    constexpr auto kVBlankPeriod = std::chrono::microseconds(16667);\n"
+        "    constexpr auto kVBlankPeriod = std::chrono::nanoseconds(16683333); // 1001/60000 s\n")
+    suikoden_replace_once(scheduler
+        "    constexpr uint64_t kVBlankPeriodCycles = microsecondsToEeCycles(16667u);\n"
+        "    constexpr uint64_t kVBlankPeriodCycles = EeScheduler::kEeClockHz * 1001ull / 60000ull; // 4,920,115 EE cycles\n")
     # Set by postEvent (see the processPendingEvents patch above).
     suikoden_replace_once(scheduler "    uint32_t g_hostPaceCounter = 0;\n"
         "    uint32_t g_hostPaceCounter = 0;\n    std::atomic<bool> g_eeEventsQueued{false};\n")
@@ -807,6 +841,13 @@ static void suikodenCountFrames(uint64_t dispfb1)
     file(READ "${rpc_source}" rpc)
     suikoden_replace_once(rpc "#include \"Common.h\"\n#include \"RPC.h\"\n#include \"../../ps2_iop_transport.h\""
         "#include \"Syscalls/Common.h\"\n#include \"Syscalls/RPC.h\"\n#include \"ps2_iop_transport.h\"\n\nnamespace\n{\n    // SIDs whose g_rpc_servers entry is a bind-time placeholder for an IOP server.\n    std::unordered_set<uint32_t> g_iopPlaceholderSids;\n}")
+    # After a save-state load the placeholder set (not part of the state) was empty, so
+    # restored binds to IOP servers were never re-checked: starting from pre-boat.state, the
+    # CRI_ADXI reload at the end of MOV1_01 again let SifCallRpc reach 0x90000200 before
+    # the new instance registered it (black screen, rpc-state-939). The state loader calls
+    # suikodenRpcMarkIopPlaceholders to mark every restored SID the IOP hosts.
+    suikoden_replace_once(rpc "namespace ps2_syscalls\n{\n"
+        "void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime)\n{\n    std::lock_guard<std::mutex> lock(g_rpc_mutex);\n    g_iopPlaceholderSids.clear();\n    for (const auto &[sid, server] : g_rpc_servers)\n        if (PS2IopTransport::canBindRpc(runtime, sid))\n            g_iopPlaceholderSids.insert(sid);\n}\n\nnamespace ps2_syscalls\n{\n")
     suikoden_replace_once(rpc "            g_rpc_servers.clear();\n"
         "            g_rpc_servers.clear();\n            g_iopPlaceholderSids.clear();\n")
     suikoden_replace_once(rpc

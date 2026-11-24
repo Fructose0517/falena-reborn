@@ -56,7 +56,10 @@
 #   --widescreen     16:9 (the default since 2026-11-23): wider camera, 2D kept at 4:3,
 #                    4:3 movies pillarboxed, 16:9 window
 #   --4x3            the original 4:3 picture (SUIKODEN_WIDESCREEN=0)
+#   --no-hd          no HD replacement textures (SUIKODEN_HD_TEXTURES=0; README "HD textures")
+#   --hd-log         log every HD replacement used (SUIKODEN_HD_LOG=1)
 #   --fps60          experimental 60 fps (frame interval 1, halved walk speed)
+#   --framegen       frame generation for high-refresh displays (SUIKODEN_FRAMEGEN=1, F7)
 #   (default)        the game's default renderer: paraLLEl-GS alone (GPU only, 16x
 #                    supersampling); with --present-dump, shadow mode instead (both
 #                    renderers, frames from each for tools/pgs_compare.py)
@@ -96,7 +99,10 @@ while (($#)); do
         --fullscreen) export SUIKODEN_FULLSCREEN=1; export WSLENV="SUIKODEN_FULLSCREEN:${WSLENV:-}"; shift ;;
         --widescreen) export SUIKODEN_WIDESCREEN=1; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
         --4x3) export SUIKODEN_WIDESCREEN=0; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
+        --no-hd) export SUIKODEN_HD_TEXTURES=0; export WSLENV="SUIKODEN_HD_TEXTURES:${WSLENV:-}"; shift ;;
+        --hd-log) export SUIKODEN_HD_LOG=1; export WSLENV="SUIKODEN_HD_LOG:${WSLENV:-}"; shift ;;
         --fps60) export SUIKODEN_FPS60=1; export WSLENV="SUIKODEN_FPS60:${WSLENV:-}"; shift ;;
+        --framegen) export SUIKODEN_FRAMEGEN=1; export WSLENV="SUIKODEN_FRAMEGEN:${WSLENV:-}"; shift ;;
         --cpu) export SUIKODEN_PGS=cpu; export WSLENV="SUIKODEN_PGS:${WSLENV:-}"; shift ;;
         --gpu-only) export SUIKODEN_PGS=gpu; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then export SUIKODEN_PGS_SS=$2; shift 2; else export SUIKODEN_PGS_SS=4; shift; fi
                export WSLENV="SUIKODEN_PGS:SUIKODEN_PGS_SS:${WSLENV:-}" ;;

@@ -1,0 +1,578 @@
+// Frame generation for high-refresh displays (README "Frame generation"), opt-in with
+// SUIKODEN_FRAMEGEN=1 or F7 in the window.
+//
+// The game draws 30 (or, with SUIKODEN_FPS60, 60) pictures per second; a 120/144 Hz
+// window shows each one several times. Here the window instead shows in-between pictures:
+// for each new game picture B (with A the one before) the GPU estimates motion from A to B
+// by hierarchical block matching on luma (1/16, 1/8, 1/4 and 1/2 resolution, a zero-motion
+// bias that keeps the HUD and text still), and each display refresh warps A forward and B
+// backward to the refresh's time between them. Where the two warps disagree (occlusions,
+// effects) the nearer picture is used; on a scene cut (poor match everywhere) B is shown as
+// is. Costs one game picture of latency (33 ms at 30 fps, 17 ms at 60 fps).
+//
+// SUIKODEN_FRAMEGEN_TEST=FLIP (with SUIKODEN_VRAM_DUMP_DIR, best with SUIKODEN_FPS60=1):
+// pictures FLIP and FLIP+2 are interpolated at the midpoint and compared with the real
+// picture FLIP+1 and with a plain 50% blend (PSNR printed, PNGs written).
+#include "raylib.h"
+#include "rlgl.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <mutex>
+#include <string>
+
+extern std::mutex g_suikodenToastMutex; // runtime/suikoden5_savestate.cpp
+extern std::string g_suikodenToast;
+extern std::atomic<int64_t> g_suikodenToastUntilMs;
+bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect); // runtime/suikoden5_upscale.cpp
+
+namespace
+{
+    double nowSeconds()
+    {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void toast(const std::string &text)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_suikodenToastMutex);
+            g_suikodenToast = text;
+        }
+        g_suikodenToastUntilMs.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch()).count() + 2500,
+                                     std::memory_order_release);
+    }
+
+    // Every pass writes the texel whose sampling position (image coordinates, origin at the
+    // top-left, as for uploaded textures) is p; raylib render textures are stored upside
+    // down, hence the flip.
+    const char *kHeader = R"(#version 330
+in vec2 fragTexCoord;
+out vec4 finalColor;
+uniform sampler2D texture0;
+vec2 P() { return vec2(fragTexCoord.x, 1.0 - fragTexCoord.y); }
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+)";
+
+    // Copy of a picture (the previous game picture is kept in a render texture).
+    const char *kCopy = R"(
+void main() { finalColor = vec4(texture(texture0, P()).rgb, 1.0); }
+)";
+
+    // Luma at half the size of the input (2x2 box). The first level reads colour.
+    const char *kDown = R"(
+uniform vec2 srcTexel; // 1 / input size
+uniform int fromColor;
+float L(vec2 q) { vec4 c = texture(texture0, q); return fromColor != 0 ? luma(c.rgb) : c.r; }
+void main()
+{
+    vec2 p = P();
+    vec2 o = 0.5 * srcTexel;
+    float l = 0.25 * (L(p + vec2(-o.x, -o.y)) + L(p + vec2(o.x, -o.y)) + L(p + vec2(-o.x, o.y)) + L(p + vec2(o.x, o.y)));
+    finalColor = vec4(l, l, l, 1.0);
+}
+)";
+
+    // Block matching at one pyramid level. Flow = displacement in full-resolution pixels
+    // from A to B (B(p) ~ A(p - v)). Coarse level: search +-range texels around zero;
+    // finer levels: around the upsampled coarser flow.
+    const char *kMatch = R"(
+uniform sampler2D lumA;
+uniform sampler2D lumB;
+uniform sampler2D coarse;   // previous level's flow (unused at the coarsest)
+uniform int hasCoarse;
+uniform vec2 texel;         // 1 / level size
+uniform float pixelsPerTexel; // full-resolution pixels per level texel
+uniform int range;
+uniform vec2 fullSize;      // full-resolution size in pixels
+void main()
+{
+    vec2 p = P();
+    vec2 base = hasCoarse != 0 ? texture(coarse, p).xy : vec2(0.0);
+    vec2 baseT = base / pixelsPerTexel; // in level texels
+    float bestCost = 1e9;
+    vec2 best = base;
+    float zeroCost = 0.0;
+    for (int dy = -range; dy <= range; ++dy)
+        for (int dx = -range; dx <= range; ++dx)
+        {
+            vec2 d = baseT + vec2(dx, dy);
+            float cost = 0.0;
+            for (int oy = -1; oy <= 1; ++oy)
+                for (int ox = -1; ox <= 1; ++ox)
+                {
+                    vec2 q = p + vec2(ox, oy) * texel;
+                    cost += abs(texture(lumB, q).r - texture(lumA, q - d * texel).r);
+                }
+            // Prefer small motion (still HUD, text, flat areas): 1% of a luma step per texel.
+            float vfull = length(d) * pixelsPerTexel;
+            cost += 0.0004 * vfull;
+            if (cost < bestCost)
+            {
+                bestCost = cost;
+                best = d * pixelsPerTexel;
+            }
+        }
+    // Plain zero motion wins ties.
+    for (int oy = -1; oy <= 1; ++oy)
+        for (int ox = -1; ox <= 1; ++ox)
+        {
+            vec2 q = p + vec2(ox, oy) * texel;
+            zeroCost += abs(texture(lumB, q).r - texture(lumA, q).r);
+        }
+    if (zeroCost <= bestCost + 0.002)
+    {
+        best = vec2(0.0);
+        bestCost = zeroCost;
+    }
+    finalColor = vec4(best, bestCost / 9.0, 1.0);
+}
+)";
+
+    // 3x3 median of the flow (each component), removing isolated wrong vectors.
+    const char *kMedian = R"(
+uniform vec2 texel;
+float med9(float a[9])
+{
+    for (int i = 0; i < 9; ++i)
+        for (int j = i + 1; j < 9; ++j)
+            if (a[j] < a[i]) { float t = a[i]; a[i] = a[j]; a[j] = t; }
+    return a[4];
+}
+void main()
+{
+    vec2 p = P();
+    float xs[9], ys[9];
+    int k = 0;
+    for (int oy = -1; oy <= 1; ++oy)
+        for (int ox = -1; ox <= 1; ++ox)
+        {
+            vec4 f = texture(texture0, p + vec2(ox, oy) * texel);
+            xs[k] = f.x; ys[k] = f.y; ++k;
+        }
+    finalColor = vec4(med9(xs), med9(ys), texture(texture0, p).z, 1.0);
+}
+)";
+
+    // The in-between picture at time s (0 = A, 1 = B).
+    const char *kWarp = R"(
+uniform sampler2D picA;
+uniform sampler2D flow;
+uniform float s;
+uniform vec2 fullTexel; // 1 / full size
+void main()
+{
+    vec2 p = P();
+    vec2 v = texture(flow, p).xy * fullTexel;
+    vec3 a = texture(picA, p - s * v).rgb;
+    vec3 b = texture(texture0, p + (1.0 - s) * v).rgb;
+    vec3 c = mix(a, b, s);
+    // Where the two warps disagree, take the nearer picture's warp alone.
+    float disagree = abs(luma(a) - luma(b));
+    vec3 nearer = s < 0.5 ? a : b;
+    float w = smoothstep(0.08, 0.2, disagree);
+    finalColor = vec4(mix(c, nearer, w), 1.0);
+}
+)";
+
+    // Plain blend, for the test only.
+    const char *kBlend = R"(
+uniform sampler2D picA;
+uniform float s;
+void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(texture0, p).rgb, s), 1.0); }
+)";
+
+    struct Target
+    {
+        RenderTexture2D rt{};
+        int w = 0, h = 0;
+    };
+
+    // A render target with a 16-bit float colour texture (flow) or RGBA8 (pictures, luma).
+    void ensure(Target &t, int w, int h, bool floatFormat, bool linear)
+    {
+        if (t.rt.id != 0 && t.w == w && t.h == h)
+            return;
+        if (t.rt.id != 0)
+            UnloadRenderTexture(t.rt);
+        if (!floatFormat)
+            t.rt = LoadRenderTexture(w, h);
+        else
+        {
+            RenderTexture2D rt{};
+            rt.id = rlLoadFramebuffer();
+            rlEnableFramebuffer(rt.id);
+            rt.texture.id = rlLoadTexture(nullptr, w, h, RL_PIXELFORMAT_UNCOMPRESSED_R16G16B16A16, 1);
+            rt.texture.width = w;
+            rt.texture.height = h;
+            rt.texture.format = PIXELFORMAT_UNCOMPRESSED_R16G16B16A16;
+            rt.texture.mipmaps = 1;
+            rlFramebufferAttach(rt.id, rt.texture.id, RL_ATTACHMENT_COLOR_CHANNEL0, RL_ATTACHMENT_TEXTURE2D, 0);
+            rlFramebufferComplete(rt.id);
+            rlDisableFramebuffer();
+            t.rt = rt;
+        }
+        SetTextureFilter(t.rt.texture, linear ? TEXTURE_FILTER_BILINEAR : TEXTURE_FILTER_POINT);
+        SetTextureWrap(t.rt.texture, TEXTURE_WRAP_CLAMP);
+        t.w = w;
+        t.h = h;
+    }
+
+    struct FrameGen
+    {
+        bool tried = false, ok = false, enabled = false;
+        Shader copy{}, down{}, match{}, median{}, warp{}, blend{};
+        Target prev;           // previous game picture (A), colour
+        Target lum[2][4];      // luma pyramids (1/2 .. 1/16) for A and B
+        int lumCur = 0;        // which pyramid is B's
+        bool lumValid[2] = {false, false};
+        Target flowL[4], flowMed;
+        Target out;
+        bool flowValid = false, cut = false;
+        double arrive = 0.0, interval = 1.0 / 30.0;
+        uint64_t lastFlip = ~0ull;
+        bool havePrev = false;
+        int width = 0, height = 0;
+    };
+    FrameGen g_fg;
+
+    Shader load(const char *body)
+    {
+        const std::string src = std::string(kHeader) + body;
+        return LoadShaderFromMemory(nullptr, src.c_str());
+    }
+
+    void init()
+    {
+        g_fg.tried = true;
+        const char *v = std::getenv("SUIKODEN_FRAMEGEN");
+        g_fg.enabled = v && v[0] == '1';
+        g_fg.copy = load(kCopy);
+        g_fg.down = load(kDown);
+        g_fg.match = load(kMatch);
+        g_fg.median = load(kMedian);
+        g_fg.warp = load(kWarp);
+        g_fg.blend = load(kBlend);
+        g_fg.ok = IsShaderValid(g_fg.copy) && IsShaderValid(g_fg.down) && IsShaderValid(g_fg.match) &&
+                  IsShaderValid(g_fg.median) && IsShaderValid(g_fg.warp) && IsShaderValid(g_fg.blend);
+        std::fprintf(stderr, "[FRAMEGEN] %s\n", !g_fg.ok ? "shaders failed to compile; off" : g_fg.enabled ? "on" : "available (F7)");
+        if (!g_fg.ok)
+            g_fg.enabled = false;
+    }
+
+    // Draws a full-target quad with texture0 = src into target t using shader sh.
+    void pass(Target &t, Shader sh, Texture2D src)
+    {
+        BeginTextureMode(t.rt);
+        BeginShaderMode(sh);
+        DrawTexturePro(src, Rectangle{0.0f, 0.0f, static_cast<float>(src.width), static_cast<float>(src.height)},
+                       Rectangle{0.0f, 0.0f, static_cast<float>(t.w), static_cast<float>(t.h)}, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+    }
+
+    void setF(Shader sh, const char *name, float v) { SetShaderValue(sh, GetShaderLocation(sh, name), &v, SHADER_UNIFORM_FLOAT); }
+    void setI(Shader sh, const char *name, int v) { SetShaderValue(sh, GetShaderLocation(sh, name), &v, SHADER_UNIFORM_INT); }
+    void setV2(Shader sh, const char *name, float x, float y)
+    {
+        const float v[2] = {x, y};
+        SetShaderValue(sh, GetShaderLocation(sh, name), v, SHADER_UNIFORM_VEC2);
+    }
+    void setTex(Shader sh, const char *name, Texture2D t) { SetShaderValueTexture(sh, GetShaderLocation(sh, name), t); }
+
+    // Luma pyramid of the picture into slot k.
+    void pyramid(int k, Texture2D pic)
+    {
+        int w = pic.width, h = pic.height;
+        for (int level = 0; level < 4; ++level)
+        {
+            const Texture2D input = level == 0 ? pic : g_fg.lum[k][level - 1].rt.texture;
+            w = std::max(1, w / 2);
+            h = std::max(1, h / 2);
+            ensure(g_fg.lum[k][level], w, h, false, true);
+            BeginTextureMode(g_fg.lum[k][level].rt);
+            BeginShaderMode(g_fg.down);
+            setV2(g_fg.down, "srcTexel", 1.0f / input.width, 1.0f / input.height);
+            setI(g_fg.down, "fromColor", level == 0 ? 1 : 0);
+            DrawTexturePro(input, Rectangle{0.0f, 0.0f, static_cast<float>(input.width), static_cast<float>(input.height)},
+                           Rectangle{0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h)}, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            EndShaderMode();
+            EndTextureMode();
+        }
+        g_fg.lumValid[k] = true;
+    }
+
+    // Motion from A (pyramid 1 - lumCur) to B (pyramid lumCur), coarse to fine.
+    void estimate()
+    {
+        const int a = 1 - g_fg.lumCur, b = g_fg.lumCur;
+        const float fullW = static_cast<float>(g_fg.width), fullH = static_cast<float>(g_fg.height);
+        for (int level = 3; level >= 0; --level)
+        {
+            Target &la = g_fg.lum[a][level], &lb = g_fg.lum[b][level];
+            ensure(g_fg.flowL[level], lb.w, lb.h, true, true);
+            BeginTextureMode(g_fg.flowL[level].rt);
+            BeginShaderMode(g_fg.match);
+            setTex(g_fg.match, "lumA", la.rt.texture);
+            setTex(g_fg.match, "lumB", lb.rt.texture);
+            setI(g_fg.match, "hasCoarse", level < 3 ? 1 : 0);
+            if (level < 3)
+                setTex(g_fg.match, "coarse", g_fg.flowL[level + 1].rt.texture);
+            setV2(g_fg.match, "texel", 1.0f / lb.w, 1.0f / lb.h);
+            setF(g_fg.match, "pixelsPerTexel", fullW / lb.w);
+            setI(g_fg.match, "range", level == 3 ? 4 : (level == 0 ? 1 : 2));
+            setV2(g_fg.match, "fullSize", fullW, fullH);
+            DrawTexturePro(lb.rt.texture, Rectangle{0.0f, 0.0f, static_cast<float>(lb.w), static_cast<float>(lb.h)},
+                           Rectangle{0.0f, 0.0f, static_cast<float>(lb.w), static_cast<float>(lb.h)}, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            EndShaderMode();
+            EndTextureMode();
+        }
+        Target &f0 = g_fg.flowL[0];
+        ensure(g_fg.flowMed, f0.w, f0.h, true, true);
+        BeginTextureMode(g_fg.flowMed.rt);
+        BeginShaderMode(g_fg.median);
+        setV2(g_fg.median, "texel", 1.0f / f0.w, 1.0f / f0.h);
+        DrawTexturePro(f0.rt.texture, Rectangle{0.0f, 0.0f, static_cast<float>(f0.w), static_cast<float>(f0.h)},
+                       Rectangle{0.0f, 0.0f, static_cast<float>(f0.w), static_cast<float>(f0.h)}, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+        // Scene cut: the coarse match is poor on average.
+        Image img = LoadImageFromTexture(g_fg.flowL[3].rt.texture);
+        double sum = 0.0;
+        int n = 0;
+        if (img.data && img.format == PIXELFORMAT_UNCOMPRESSED_R16G16B16A16)
+        {
+            const uint16_t *px = static_cast<const uint16_t *>(img.data);
+            for (int i = 0; i < img.width * img.height; ++i, ++n)
+            {
+                // half float to float (cost channel z)
+                const uint16_t hbits = px[i * 4 + 2];
+                const int e = (hbits >> 10) & 31, m = hbits & 1023;
+                sum += e == 0 ? m / 16777216.0 : std::ldexp(1.0 + m / 1024.0, e - 15);
+            }
+        }
+        UnloadImage(img);
+        g_fg.cut = n > 0 && sum / n > 0.12;
+        g_fg.flowValid = true;
+    }
+
+    // Writes the in-between picture at time s into g_fg.out.
+    void render(Texture2D cur, float s, Shader sh)
+    {
+        ensure(g_fg.out, cur.width, cur.height, false, true);
+        BeginTextureMode(g_fg.out.rt);
+        BeginShaderMode(sh);
+        setTex(sh, "picA", g_fg.prev.rt.texture);
+        if (sh.id == g_fg.warp.id)
+            setTex(sh, "flow", g_fg.flowMed.rt.texture);
+        setF(sh, "s", s);
+        setV2(sh, "fullTexel", 1.0f / cur.width, 1.0f / cur.height);
+        DrawTexturePro(cur, Rectangle{0.0f, 0.0f, static_cast<float>(cur.width), static_cast<float>(cur.height)},
+                       Rectangle{0.0f, 0.0f, static_cast<float>(cur.width), static_cast<float>(cur.height)}, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+    }
+
+    // ---- test: interpolate FLIP and FLIP+2 at 0.5, compare with FLIP+1 -------------------
+    struct Test
+    {
+        uint64_t at = 0;
+        std::string dir;
+        Image truth{};
+        int stage = 0; // 4: done
+    };
+    Test g_test;
+
+    double psnr(const Image &x, const Image &y)
+    {
+        if (!x.data || !y.data || x.width != y.width || x.height != y.height)
+            return 0.0;
+        const uint8_t *a = static_cast<const uint8_t *>(x.data), *b = static_cast<const uint8_t *>(y.data);
+        double se = 0.0;
+        const size_t n = size_t(x.width) * x.height;
+        for (size_t i = 0; i < n; ++i)
+            for (int c = 0; c < 3; ++c)
+            {
+                const double d = double(a[i * 4 + c]) - double(b[i * 4 + c]);
+                se += d * d;
+            }
+        const double mse = se / (n * 3.0);
+        return mse <= 0.0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+    }
+
+    Image readUpright(Texture2D t, bool renderTarget)
+    {
+        (void)renderTarget; // our passes store render targets upright (see P())
+        Image img = LoadImageFromTexture(t);
+        ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        return img;
+    }
+}
+
+// Called by the window before it overwrites the GPU picture texture with a newly taken one.
+// flip: the game frame of the new picture.
+void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
+{
+    if (!g_fg.tried)
+        init();
+    if (!g_fg.ok || flip == g_fg.lastFlip)
+        return;
+    static const bool testOn = [] {
+        const char *a = std::getenv("SUIKODEN_FRAMEGEN_TEST");
+        const char *d = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        if (a && a[0] && d && d[0])
+        {
+            g_test.at = std::strtoull(a, nullptr, 10);
+            g_test.dir = d;
+            return true;
+        }
+        return false;
+    }();
+    if (!g_fg.enabled && !testOn)
+    {
+        g_fg.lastFlip = flip;
+        g_fg.havePrev = false;
+        return;
+    }
+    // The texture still holds the previous picture: keep it as A.
+    if (cur.id != 0 && g_fg.lastFlip != ~0ull)
+    {
+        ensure(g_fg.prev, cur.width, cur.height, false, true);
+        pass(g_fg.prev, g_fg.copy, cur);
+        g_fg.havePrev = true;
+    }
+    g_fg.lastFlip = flip;
+    const double t = nowSeconds();
+    if (g_fg.arrive > 0.0)
+    {
+        const double d = std::clamp(t - g_fg.arrive, 1.0 / 240.0, 1.0 / 10.0);
+        g_fg.interval = 0.8 * g_fg.interval + 0.2 * d;
+    }
+    g_fg.arrive = t;
+    g_fg.flowValid = false;
+}
+
+// Called after the texture holds the new picture (same frame as the call above).
+void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t)
+{
+    if (!g_fg.ok || !g_fg.enabled)
+        return;
+    if (g_fg.flowValid || !g_fg.havePrev)
+        return;
+    if (cur.width != g_fg.prev.w || cur.height != g_fg.prev.h)
+    {
+        g_fg.havePrev = false;
+        return;
+    }
+    g_fg.width = cur.width;
+    g_fg.height = cur.height;
+    g_fg.lumCur = 1 - g_fg.lumCur;
+    if (!g_fg.lumValid[1 - g_fg.lumCur])
+        pyramid(1 - g_fg.lumCur, g_fg.prev.rt.texture);
+    pyramid(g_fg.lumCur, cur);
+    estimate();
+}
+
+namespace
+{
+    // The test needs A = FLIP and B = FLIP+2: they are captured separately.
+    Image g_testA{};
+    bool g_testHaveA = false;
+}
+
+// Draws the picture for this display refresh. Returns false when frame generation is off or
+// not ready (the caller draws the latest picture itself).
+bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
+{
+    if (!g_fg.tried)
+        init();
+    if (IsKeyPressed(KEY_F7) && g_fg.ok)
+    {
+        g_fg.enabled = !g_fg.enabled;
+        g_fg.havePrev = false;
+        g_fg.lumValid[0] = g_fg.lumValid[1] = false;
+        toast(g_fg.enabled ? "Frame generation: on" : "Frame generation: off");
+    }
+    // Once every 2 s while on: window refreshes and generated pictures per second.
+    static double statStart = nowSeconds();
+    static int statWindow = 0, statGenerated = 0;
+    ++statWindow;
+    if (g_fg.enabled && nowSeconds() - statStart >= 2.0)
+    {
+        const double span = nowSeconds() - statStart;
+        std::fprintf(stderr, "[FRAMEGEN] window %.1f fps, generated %.1f/s, game pictures every %.1f ms\n",
+                     statWindow / span, statGenerated / span, g_fg.interval * 1000.0);
+        statStart = nowSeconds();
+        statWindow = statGenerated = 0;
+    }
+    if (!g_fg.ok || !g_fg.enabled || !g_fg.havePrev || !g_fg.flowValid || g_fg.cut)
+        return false;
+    const double since = nowSeconds() - g_fg.arrive;
+    if (since > 2.0 * g_fg.interval)
+        return false; // no new picture for a while (pause, menu): show it as is
+    const float s = static_cast<float>(std::clamp(since / g_fg.interval, 0.0, 1.0));
+    if (s >= 0.999f)
+        return false;
+    render(cur, s, g_fg.warp);
+    ++statGenerated;
+    if (!suikodenUpscaleDraw(g_fg.out.rt.texture, srcRect, dstRect))
+        DrawTexturePro(g_fg.out.rt.texture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+    return true;
+}
+
+// Test hook, called with every new picture whatever the mode (see SUIKODEN_FRAMEGEN_TEST).
+void suikodenFramegenTest(Texture2D cur, uint64_t flip)
+{
+    if (g_test.at == 0 || g_test.stage >= 4 || !g_fg.ok)
+        return;
+    if (flip == g_test.at && !g_testHaveA)
+    {
+        g_testA = readUpright(cur, false);
+        g_testHaveA = true;
+        return;
+    }
+    if (flip == g_test.at + 1 && g_testHaveA && !g_test.truth.data)
+    {
+        g_test.truth = readUpright(cur, false);
+        return;
+    }
+    if (flip != g_test.at + 2 || !g_testHaveA || !g_test.truth.data)
+        return;
+    g_test.stage = 4;
+    // Rebuild A as a texture, estimate A -> B (B = cur), render the midpoint both ways.
+    Texture2D texA = LoadTextureFromImage(g_testA);
+    SetTextureFilter(texA, TEXTURE_FILTER_BILINEAR);
+    ensure(g_fg.prev, cur.width, cur.height, false, true);
+    pass(g_fg.prev, g_fg.copy, texA);
+    g_fg.width = cur.width;
+    g_fg.height = cur.height;
+    pyramid(1 - g_fg.lumCur, g_fg.prev.rt.texture);
+    pyramid(g_fg.lumCur, cur);
+    estimate();
+    const std::string base = g_test.dir + "/framegen-" + std::to_string(g_test.at);
+    render(cur, 0.5f, g_fg.warp);
+    Image interp = readUpright(g_fg.out.rt.texture, true);
+    render(cur, 0.5f, g_fg.blend);
+    Image blend = readUpright(g_fg.out.rt.texture, true);
+    Image b = readUpright(cur, false);
+    const double pInterp = psnr(interp, g_test.truth), pBlend = psnr(blend, g_test.truth);
+    const double pA = psnr(g_testA, g_test.truth), pB = psnr(b, g_test.truth);
+    std::fprintf(stderr, "[FRAMEGEN] test flips %llu..%llu: PSNR vs real middle picture: interpolated %.2f dB, 50%% blend %.2f dB, repeat A %.2f dB, repeat B %.2f dB%s\n",
+                 (unsigned long long)g_test.at, (unsigned long long)(g_test.at + 2), pInterp, pBlend, pA, pB,
+                 g_fg.cut ? " (scene cut detected)" : "");
+    ExportImage(g_test.truth, (base + "-truth.png").c_str());
+    ExportImage(interp, (base + "-interp.png").c_str());
+    ExportImage(blend, (base + "-blend.png").c_str());
+    ExportImage(g_testA, (base + "-a.png").c_str());
+    ExportImage(b, (base + "-b.png").c_str());
+    UnloadImage(interp);
+    UnloadImage(blend);
+    UnloadImage(b);
+    UnloadTexture(texA);
+}

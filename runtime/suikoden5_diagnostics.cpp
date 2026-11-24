@@ -321,6 +321,24 @@ namespace
         writeBmp(dir + "/" + name + ".bmp", width, height, rgb);
         writeBmp(dir + "/" + name + "-alpha.bmp", width, height, alpha);
         std::fprintf(stderr, "[VRAMDUMP] %s dispfb=%llX\n", name, static_cast<unsigned long long>(dispfb));
+        // The GPU renderer's latest picture as shown, at its full resolution (<tag>-gpu).
+        {
+            bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &);
+            std::vector<uint8_t> rgba;
+            uint32_t gw = 0, gh = 0;
+            uint64_t serial = ~0ull;
+            if (suikodenPgsTakeFrame(rgba, gw, gh, serial) && gw && gh)
+            {
+                std::vector<uint8_t> bgr(size_t(gw) * gh * 3u);
+                for (size_t i = 0; i < size_t(gw) * gh; ++i)
+                {
+                    bgr[i * 3u] = rgba[i * 4u + 2u];
+                    bgr[i * 3u + 1u] = rgba[i * 4u + 1u];
+                    bgr[i * 3u + 2u] = rgba[i * 4u];
+                }
+                writeBmp(dir + "/" + tag + "-gpu.bmp", gw, gh, bgr);
+            }
+        }
     }
 
     void dumpRawVram(PS2Runtime *runtime, const std::string &dir, const std::string &tag)

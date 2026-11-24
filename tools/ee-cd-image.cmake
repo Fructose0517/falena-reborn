@@ -19,7 +19,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
     file(READ "${stubs}/CD.cpp" cd)
     suikoden_replace_once(cd
         "#include \"CD.h\""
-        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include <cstdlib>\n#include <mutex>")
+        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;")
     string(REGEX MATCHALL "readCdSectors\\(" calls "${cd}")
     list(LENGTH calls count)
     if(NOT count EQUAL 3)
@@ -31,7 +31,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
     {
         static const bool logReads = [] { const char *v = std::getenv("SUIKODEN_CD_LOG"); return v && v[0] == '1'; }();
         if (logReads)
-            std::cerr << "[CDLOG] ee lbn=0x" << std::hex << lbn << " sectors=" << std::dec << sectors << std::endl;
+            std::cerr << "[CDLOG] ee lbn=0x" << std::hex << lbn << " sectors=" << std::dec << sectors << " flip=" << g_suikodenFlipCount.load() << std::endl;
         const auto image = getCdImagePath();
         if (image.empty())
             return readCdSectors(lbn, sectors, dst, byteCount);

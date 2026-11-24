@@ -74,15 +74,12 @@ void suikodenGsRecordMarker(uint8_t code, uint32_t value)
     suikoden_replace_once(frontend
         "        m_trxdir = static_cast<uint32_t>(value & 0x3);\n\n        if (m_backend)\n        {\n"
         "        m_trxdir = static_cast<uint32_t>(value & 0x3);\n\n        if (m_backend && m_trxdir == 1u && suikodenPgsGpuOnly())\n        {\n            m_backend->Flush();\n            m_backend->Sync(GSSyncReason::LocalToHost);\n            suikodenPgsCopyVram(m_localMemoryStorage, m_localMemorySize);\n        }\n        if (m_backend)\n        {\n")
-    # GPU-only mode: no draw batches or CPU-side image uploads (paraLLEl-GS has both; the CPU
-    # VRAM is refreshed from it where read). Registers are still decoded: transfers,
-    # SIGNAL/FINISH and save states use the front end's state.
+    # GPU-only mode: no draw batches (paraLLEl-GS draws; the CPU VRAM is refreshed from it
+    # where read). Registers are still decoded and image uploads still applied: transfers,
+    # SIGNAL/FINISH, save states and HD texture hashing (runtime/suikoden5_pgs.cpp) use them.
     suikoden_replace_once(frontend
         "    if (drawing && m_backend)\n    {\n        GSPrimitiveBatch batch = buildDrawBatch(needed);\n"
         "    if (drawing && m_backend && !suikodenPgsGpuOnly())\n    {\n        GSPrimitiveBatch batch = buildDrawBatch(needed);\n")
-    suikoden_replace_once(frontend
-        "void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)\n{\n    if (m_backend)\n"
-        "void GS::processImageData(const uint8_t *data, uint32_t sizeBytes)\n{\n    if (m_backend && !suikodenPgsGpuOnly())\n")
     # Asynchronous GS raster backend (runtime/suikoden5_gs_async.cpp): the
     # frontend creates its backend through suikodenMakeRasterBackend() at all
     # three creation sites.

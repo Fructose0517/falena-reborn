@@ -36,6 +36,8 @@
 #include <variant>
 #include <vector>
 
+void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/runtime-integration.cmake)
+
 // Defined in the appendices and our own files.
 void suikodenIopSubsystemSave(ps2x::iop::IopSubsystem &subsystem, ps2x::StateWriter &out);
 bool suikodenIopSubsystemLoad(ps2x::iop::IopSubsystem &subsystem, ps2x::StateReader &in);
@@ -997,6 +999,8 @@ struct PS2StateAccess
             std::string reason;
             const auto start = std::chrono::steady_clock::now();
             const bool ok = load(runtime, scheduler, loadPath, reason);
+            if (ok)
+                suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (README "Save states")
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] load %s: %s (%lld ms, VBlank %llu, frame %llu)\n", loadPath.c_str(), ok ? "ok" : reason.c_str(),
                          static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
@@ -1014,7 +1018,28 @@ struct PS2StateAccess
             if (!std::ifstream(path, std::ios::binary) && !loadPath.empty())
                 path = loadPath;
             std::string reason;
+            // No state yet (F9 before any F5), or a file of another kind or version: nothing
+            // has been touched, so tell the player and play on instead of aborting.
+            {
+                std::ifstream head(path, std::ios::binary);
+                char header[12] = {};
+                head.read(header, sizeof(header));
+                uint32_t version = 0;
+                std::memcpy(&version, header + 8, 4);
+                const char *problem = !head ? "no quick state yet (F5 saves one)"
+                                    : std::memcmp(header, kMagic, sizeof(kMagic)) != 0 ? "not a state file"
+                                    : version != kVersion ? "state made by another build" : nullptr;
+                if (problem)
+                {
+                    std::fprintf(stderr, "[STATE] hotkey load %s: %s\n", path.c_str(), problem);
+                    suikodenToast(std::string("State not loaded: ") + problem);
+                    std::fflush(stderr);
+                    return;
+                }
+            }
             const bool ok = load(runtime, scheduler, path, reason);
+            if (ok)
+                suikodenRpcMarkIopPlaceholders(&runtime);
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] hotkey load %s: %s (frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),
                          static_cast<unsigned long long>(g_suikodenFlipCount.load()));
@@ -1086,4 +1111,18 @@ void suikodenGsGlobalRegisters(void *gsPointer, uint64_t out[9])
     out[6] = uint64_t(gs.m_texa.ta0) | (uint64_t(gs.m_texa.aem ? 1u : 0u) << 15) | (uint64_t(gs.m_texa.ta1) << 32);
     out[7] = uint64_t(gs.m_texclut.cbw) | (uint64_t(gs.m_texclut.cou) << 6) | (uint64_t(gs.m_texclut.cov) << 12);
     out[8] = uint64_t(gs.m_fogR) | (uint64_t(gs.m_fogG) << 8) | (uint64_t(gs.m_fogB) << 16);
+}
+
+// HD texture replacement (runtime/suikoden5_pgs.cpp): the front end's VRAM with every queued
+// upload applied (the asynchronous backend drained), for hashing textures as PCSX2 does.
+const uint8_t *suikodenGsDrainedVram(void *gsPointer)
+{
+    GS &gs = *static_cast<GS *>(gsPointer);
+    std::lock_guard<std::recursive_mutex> lock(gs.m_stateMutex);
+    if (gs.m_backend)
+    {
+        gs.m_backend->Flush();
+        gs.m_backend->Sync(GSSyncReason::DebugReadback);
+    }
+    return gs.m_localMemoryStorage;
 }

@@ -4448,3 +4448,336 @@ is in the pack. (A direct VRAM dump did not work: textures are streamed into reu
 so the box is in VRAM only around its draws.) Python's `xxhash` 4.1.0 is installed in
 `.venv` for this (the user agreed). Next: hash textures where paraLLEl-GS caches them and
 sample the replacements (ROADMAP "HD textures by default").
+
+## HD textures (2026-11-23, on by default)
+
+The GPU renderer now draws the user's PCSX2 replacement pack. The pack is extracted from
+`resources/SLUS-21291_SuikoV_3.0.7z` to
+`%LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements`, kept local and never
+committed. That folder is the default; `SUIKODEN_HD_TEXTURES=DIR` points elsewhere, and
+`SUIKODEN_HD_TEXTURES=0` / `probe.sh --no-hd` turns it off.
+
+- **paraLLEl-GS changes** (build copies of `gs_interface.cpp` and `gs_renderer.cpp`, made by
+  `tools/parallel-gs.cmake`):
+  - Before paraLLEl-GS decodes a texture into its cache, it calls
+    `suikodenPgsReplacement()`. This happens only for single-sample, single-level textures.
+  - An image returned by that call is used as the cached texture: no decode, no CPU promotion
+    and no sampler feedback.
+  - The shader gets the texture's logical size (`1/(1<<TW)`, `1/(1<<TH)`) and a zero bias, so
+    its normalised coordinates land in the whole HD image, at any scale per axis.
+  - Images that are not RGBA8 are kept out of the image recycling pool.
+  - The texture's CBP/CSM are kept in globals before the descriptor clears them.
+- **Runtime** (`runtime/suikoden5_pgs.cpp`):
+  - At start, it indexes `<TEX0Hash>[-<CLUTHash>]-<bits>.dds`. There are 7,152 entries;
+    `UI/Widescreen_portraits` is skipped, see below.
+  - On a call, it first checks whether the pack has any file with that PSM/TW/TH. If so, it
+    waits for queued uploads (`suikodenGsDrainedVram`) and hashes the texture as PCSX2 does:
+    - the texture hash is XXH3-64 of the 256-byte GS blocks in row-major block order
+      (PSMCT32, PSMT8, PSMT4);
+    - the palette hash is XXH3-64 of the PSMCT32 palette entries in index order (CSM1).
+  - It then loads level 0 of the DDS, kept for the rest of the run. Supported formats:
+    BC1/2/3/7, and uncompressed 32-bit, which becomes B8G8R8A8.
+  - The pack stores alpha in the PS2 range (0x80 = opaque), so texels are used as they are.
+- **Uploads in GPU-only mode:** image uploads are applied to the front end's VRAM again, for
+  the hash. Draws are still skipped.
+- **xxHash:** `external/xxhash/xxhash.h` (v0.8.2, BSD-2-Clause, single header).
+
+**Results:**
+- Talgeyl's dialogue (`hd-talgeyl-874`, `-877`): 35 textures replaced, including the dialogue
+  box (`a191c69462b2756d-3d9ff0bf6906d4cc`), ground, walls and the 4-bit font.
+- Lordlake street (`hd-street-878`): 66 textures replaced (crates, paving, walls) and a steady
+  30 fps. Its lowest one-second sample was 28.8 fps, against 29.7 without HD (`hd-street-879`).
+- No missing targets.
+- Captures now also write `<name>-gpu.png`, the GPU picture at its shown resolution
+  (1280x896 at x16).
+
+**Known limits:**
+- **Widescreen portraits:** `UI/Widescreen_portraits` holds portraits pre-squeezed for PCSX2's
+  widescreen patch. Our widescreen HUD pass already narrows 2D, so they came out squeezed twice
+  (`hd-talgeyl-875`). They are skipped; `SUIKODEN_HD_WIDESCREEN_PORTRAITS=1` keeps them.
+- **The pack's font is not used.** `d2e41745c8547fa8-a5afe48bc10e5f03-00002214`
+  (1024x1024 for 256x256) has 1-texel strokes at 4x. At our 1280x896 output, the text was
+  thinner and fainter than the original font (`hd-talgeyl-877`).
+  - Both of the pack's font textures are skipped, `d2e41745c8547fa8` and `eee4ff343ceb3219`,
+    with every palette. The second is a smooth HD font that never matched in our runs.
+  - The game's own font is kept (`hd-talgeyl-880`, 34 textures replaced).
+  - `SUIKODEN_HD_FONT=1` uses the pack's font again. It could suit a much higher output
+    resolution.
+- **Not hashed yet:**
+  - 16-bit textures and 16-bit palettes;
+  - textures smaller than one block (PCSX2 hashes expanded texels there);
+  - region-clamp names (`-r`);
+  - CSM2 palettes.
+
+  Such textures keep their original look.
+- **Palette source:** the palette is read from VRAM at the texture's CBP, not from the palette
+  the GS actually loaded. A palette overwritten after its load would not match.
+- **Loading cost:** files are read on first use on the EE thread, about 1-2 MB each.
+- `SUIKODEN_HD_LOG=1` (`probe.sh --hd-log`) logs every replacement used and each key the pack
+  lacks for a known PSM/TW/TH.
+
+## Sound: output latency (2026-11-24)
+
+**User report:** in the boat scene, voices were out of sync with the text and the mouths.
+
+**Cause:** the host audio queue (`runtime/suikoden5_audio.cpp`) was a plain FIFO with a
+250 ms cap. The emulated machine produces about 1.5% more than 48,000 samples per host
+second (48.1-48.9 kHz measured), so the queue filled to the cap and stayed there. Every
+sound, including voices, movie sound and effects, played about 245 ms behind the picture,
+plus the device's own buffer. The real-time boat run `boat-sync-885` measured min 233-241,
+average 242-247 and max 250 ms queued, and dropped about 700 frames a second.
+
+**Fix:**
+- The device callback resamples the queue with linear interpolation, at a ratio steered
+  by a PI controller toward `SUIKODEN_AUDIO_LATENCY_MS`. The default is 60 ms. The ratio
+  stays within ±0.5% (first ±4%, which was audible, see "Movie sound behind the
+  picture").
+- Beyond 3 times the target (`--speed N`, long stalls), the oldest samples are dropped
+  back to the target.
+- `SUIKODEN_AUDIO_STATS=1` prints the queue every host second: min/avg/max ms, produced
+  rate, ratio, underruns and drops.
+
+**Measured** in real time at the Lordlake street (`lordlake-street-spu2`):
+- With a 40 ms target (`audio-latency-886`): average about 45 ms, but 10 underrun callbacks
+  in 40 s.
+- With 60 ms (`audio-latency-887`): median 64 ms, range 47-83 ms. The only underruns were
+  2, in the one second where the game itself delivered less sound (45.8 kHz in the 40 ms
+  run at the same moment).
+- The picture trails the game by about two VBlanks (the paraLLEl-GS readback ring), so
+  60 ms of sound keeps the two close.
+
+This took about 0.2 s off, but voices were still late: the main cause was in movie
+playback (next section).
+
+## Movie sound behind the picture (2026-11-24)
+
+**User report:** after the latency fix, boat-scene voices were still 0.5-1 s late
+against the text.
+
+**The voices are in the movie.** The boat scene's background is `MOVIE/MOV1_01.PSS`
+(LBN 0x10405), and the voices are part of its PCM track.
+- Subtracting the movie's own PCM track (demuxed from the `.pss`, aligned and
+  gain-fitted per 0.5 s) from our output leaves a residual of about 1 LSB for the whole
+  dialogue (`voice-base-891`).
+- No voice clip is read during the dialogue: every EE read belongs to the movie stream.
+  The `DATA.PAK` reads happen at the scene start (`boat-sync-890`, with frame numbers in
+  `[CDLOG] ee`).
+- The voices therefore follow the movie's sound clock, while the text and the 3D
+  characters follow the game's frame clock.
+
+**Measured offset:**
+- Method: `untilf:` captures at frames 5000/5600/6200, with the movie picture identified
+  against ffmpeg's decode of the `.pss` (480-px pillarbox crop). The movie sound playing at
+  the same frame is found by correlating the audio dump with the movie's PCM track, using
+  the new `<dump>.sync` file ("SAMPLES FLIPS" per burst).
+- Result: the picture was 0.43-0.45 s ahead of its own sound (`boat-av-892`).
+- In PCSX2, voices start within about 0.1 s of their text line (8 of 9 lines detected in
+  the user's recording).
+
+**How the game syncs movies** (read from the translated code):
+- The movie loop (`0x2EFB10`) paces pictures by its own clock. It adds up each frame's
+  elapsed time, fetches a picture every 1/30 s, and corrects every third frame for
+  29.97 fps. It never looks at the audio.
+- The PCM callback (`0x2EF260`) copies packets into an EE ring (`0xA2FFE0`) and returns 0
+  when the ring is full.
+- The ring is sent to an SPU2 AutoDMA buffer through libsd remote calls (`0x2ED220`,
+  `0x2ED630`). The first 40 bytes (the SShd/SSbd header) are skipped, and playback starts
+  only once a prefill has been sent.
+- So the sound starts later than the picture by however much of that prefill has not yet
+  been demultiplexed when the first picture appears. On a PS2 that is set by libmpeg's
+  video input buffer: demultiplexing runs ahead of the pictures until that buffer is full.
+
+**Cause:** the MPEG HLE models that buffer as `kMaxDecodedPicturesAhead`, the number of
+decoded pictures after which it refuses to demultiplex (0 bytes consumed, the game retries
+later). It was 8.
+- With `SUIKODEN_AV_LOG=1` (`[AVLOG]`: first audio packet and first picture of each movie
+  second, with frame numbers; `boat-av-893`):
+  - the sound of second T was handed to the game 9-10 frames before its picture;
+  - it was heard about 35 frames after that;
+  - the sound started 25 frames (0.83 s) after the first picture.
+- Offset by cap size: 8 pictures gave +0.44 s (picture ahead); 32 gave −0.33 s
+  (`av-cap32-899`). That is 1/30 s per picture, linear.
+- With 22 pictures: −0.025 to −0.036 s (sound 1 frame ahead) at all three points
+  (`av-cap22-900`, repeated `av-default-901`, `-902`).
+
+**Fix:**
+- In `tools/ee-mpeg-nodata.cmake`, `kMaxDecodedPicturesAhead` comes from
+  `SUIKODEN_MPEG_LEAD_FRAMES`. The default is 33; 8 restores the old behaviour.
+- The opening movie still plays (`intro-check-903`).
+
+**Calibrated against PCSX2, by the text rather than the movie picture.** With 22, the
+user still heard voices about 0.3 s late. What has to line up is the game's clock (text,
+3D characters, mouths) with the movie's sound; the movie picture is only the sea behind
+them.
+- Host side, the sound of a frame reaches the audio device within ±30 ms of the window
+  taking that frame's picture (median −7 ms, `SUIKODEN_AV_HOST_LOG=1`, `av-host-905`).
+  So the gap is not host latency.
+- Method: `SUIKODEN_TEXT_INK=1` logs the bright pixels of the dialogue text area per
+  picture (`[INK]`). A new line starts where the box clears and ink returns. The movie
+  moment at that frame comes from correlating 1 s of our audio dump with the movie's PCM.
+  The same is done on the user's PCSX2 recording: its text area at 320x240 and its audio
+  against the movie track at 16 kHz.
+- Results, our text against PCSX2's at the same movie moment (8 lines):
+  - with 22: 0.34-0.40 s earlier (`text-ink-906`), the voices late as heard;
+  - with 33: median −0.063 s (`text-cap33-907`);
+  - with 35: −0.054 s (`text-cap35-908`). The sound now starts with the first picture, so
+    a larger cap no longer moves it.
+- One line is 0.4 s off in every run: a detection difference.
+- The default is therefore 33. At 33 the movie picture trails its sound by about 0.35 s;
+  the PS2's libmpeg probably reads ahead by as much.
+
+**Sound tempo during slowdowns (user report):** the latency controller let the resampling
+ratio swing ±4%. When the game slowed down at the boat scene start and then caught up,
+pitch and tempo changed audibly. The ratio is now limited to ±0.5%. Larger deviations give
+a short silence during a slowdown, or a skip of the oldest samples beyond 3x the target
+after one. The frame rate during the boat dialogue stayed at 29.75-30 flips/s
+(`text-cap35-908`).
+
+**Tried and reverted:** calling the game's Nodata callback to top up the picture queue.
+The cap refused the extra data, so it changed nothing, and one of two runs hung after the
+movie started (`av-lead32-897`).
+
+**Remaining drift: the VBlank rate.**
+- A clean full-length comparison (`boat-compare-914`, 12 lines up to movie second 202,
+  `compare_lines.py`) started within 0.03-0.07 s of PCSX2, then drifted to −0.18 s by the
+  end.
+- That is 0.1%, exactly 60/59.94: the scheduler's VBlank was 16,667 us (59.9988 Hz), while
+  an NTSC field lasts 1001/60000 s. The game counts VBlanks as time; the sound plays at
+  exactly 48 kHz, which matches the measured 1,600.2 samples per game frame instead of
+  1,601.6.
+- `tools/runtime-integration.cmake` now sets the period to 1001/60000 s (4,920,115 EE
+  cycles).
+- Result (`boat-compare-916`): 11 of 12 lines within ±0.021 s of PCSX2 (median −0.006 s),
+  no drift over 180 s. The twelfth (movie 84.4 s) is −0.33 s in every run, a detection
+  outlier.
+- The run also had 1 underrun callback.
+- An earlier run disturbed by a concurrent ffmpeg decode on the same PC
+  (`boat-compare-910`) showed two loud 1.1 s noise bursts. After them, the movie sound
+  stayed 0.8 s behind. While the host fell behind, the emulated clock ran on, so the I/O
+  processor drained the game's sound ring.
+
+**Black screen at the end of `MOV1_01`, only from `pre-boat.state` (fixed):**
+- The game's RPC to sid 0x90000200 was "unhandled" after a state load
+  (`movie-end-cap8-911`, `-cap33-912`). From boot, the game goes through the movie end, the
+  harbour and the palace to the Queen's audience (`movie-end-boot-913`).
+- `SUIKODEN_RPC_LOG=1` now also logs IOP server registrations and removals (`[RPCLOG]
+  register` / `remove`). 0x90000200 is `CRI_ADXI`'s own server (function 0x92E20). At the
+  movie end the game stops and reloads `CRI_ADXI`, which removes the server. The game's
+  call then arrived before the new instance registered it again (`rpc-state-939`).
+- The race was already guarded from boot: `SifBindRpc` re-checks binds to IOP servers
+  (`g_iopPlaceholderSids`, `tools/runtime-integration.cmake`) and returns server 0, the
+  SDK's retry signal, while a server is missing.
+- That set is not part of a save state, so restored binds were never re-checked. After
+  each state load, `suikodenRpcMarkIopPlaceholders` now marks every restored SID that the
+  IOP hosts.
+- From `pre-boat.state` the game now continues past the movie into the palace
+  (`movie-end-state-940`, no unhandled RPC).
+
+**Not yet checked:**
+- Other movies' sync against a reference.
+- Whether another game frame rate (60 fps mode) needs a different cap.
+
+## Upscaling: FSR 1 (2026-11-24)
+
+**Resolution limit of the GPU renderer.**
+- paraLLEl-GS is a supersampler. At x16 it keeps a 2x8 sparse pattern of samples per PS2
+  pixel. Its scanout (`sample_circuit.frag`) averages four of them into each of 2x2 output
+  pixels.
+- So the largest true resolution it produces is twice the PS2's: 1280x896 for the game's
+  640x448. Its edges are very clean (16 samples per PS2 pixel).
+- A higher native resolution would need a different renderer.
+- DLSS and FSR 2/3 need motion vectors and depth per pixel, which a GS-level emulation does
+  not have. Only a spatial upscaler applies.
+
+**FSR 1 in the window** (`runtime/suikoden5_upscale.cpp`, hooked where the window draws the
+GPU picture in `tools/runtime-integration.cmake`):
+- AMD FidelityFX Super Resolution 1 (`ffx_fsr1.h`, MIT licence), ported to GLSL 330 for
+  raylib:
+  - EASU: edge-adaptive spatial upsampling, 12 taps, directional Lanczos-like kernel
+    clamped to the 2x2 neighbourhood. It renders into a render texture at the output size.
+  - RCAS: robust contrast-adaptive sharpening with FSR's noise reduction. It draws that
+    texture to the window.
+- It runs only when the window shows the picture larger than 1280x896 (1440p, 4K, full
+  screen). Otherwise plain bilinear is used.
+- Settings:
+  - `SUIKODEN_UPSCALE=fsr` (default) or `bilinear`;
+  - `SUIKODEN_SHARPEN=STOPS`: RCAS sharpness, 0 is the strongest, default 0.25, a negative
+    value turns RCAS off;
+  - **F6** toggles FSR and bilinear in the window, with an on-screen note.
+- Check: `SUIKODEN_UPSCALE_SHOT_AT=FLIP[,FLIP]` writes the picture at 3840x2160 (16:9) with
+  bilinear and with FSR (`upscale-<flip>-bilinear.png` / `-fsr.png` in the attempt folder).
+  In `fsr-talgeyl-915` (Talgeyl dialogue, HD textures), FSR gives crisper text strokes and
+  box borders, and no halos or colour shifts over the whole frame.
+- Anti-aliasing: x16 supersampling already antialiases every edge and texture (ordered
+  sparse SSAA), so no post-process AA is added.
+
+## 60 fps: performance (2026-11-24)
+
+Benchmark: `lordlake-street-spu2` with `SUIKODEN_FPS60=1`, walking about 36 s; mean
+flips/s after the first 6 s. Run-to-run spread is about ±2.
+
+| Change | Mean flips/s | Attempt |
+|---|---|---|
+| Start | 40.0 | `fps60-base-917` |
+| Scanout images pooled (see below) | 41.4 | `fps60-pool-919` |
+| No CPU rasteriser band threads in GPU-only mode | 46.3 | `fps60-nobands-920` |
+| No empty async drains; no CPU presentation frame in GPU-only mode | 48.0 | `fps60-nodrain-924` |
+| 8 Granite frame contexts instead of 4 | 51.8 (repeats 52.2, 51.9) | `fps60-ctx8-926`, `fps60-rep-928`/`-929` |
+
+- **Scanout images** (`tools/parallel-gs.cmake`, `gs_renderer.cpp` build copy): `vsync()`
+  created three about 4.5 MB images every VBlank. Driver allocations were ~4.6% of the
+  game thread (`fps60-prof-918`). With high-resolution scanout they now come from a ring of
+  10 per role.
+- **Band threads:** in GPU-only mode nothing is rasterised on the CPU, yet 12 band threads
+  each spun ~35% of a core waiting for draws (`fps60-prof-918`). They now start only when
+  the CPU rasteriser draws (`runtime/suikoden5_gs_async.cpp`, `SUIKODEN_GS_BANDS` still
+  overrides).
+- **Drains:** HD texture hashing drains the async upload backend at each texture-cache
+  miss. In GPU-only mode the drain now returns at once when every queued command is done.
+- **CPU presentation frame:** the window no longer builds the CPU front end's RGBA frame
+  once it shows paraLLEl-GS's picture (`tools/runtime-integration.cmake`).
+- **Frame contexts:** Granite waited at each `next_frame_context` for the context it
+  reused; with 8 (`SUIKODEN_PGS_FRAME_CONTEXTS`, 2-8) the GPU can be further behind.
+- **Picture hand-off:** the readback copy is made outside the shared-frame lock and swapped
+  in (no measurable change, fewer lock waits).
+- `SUIKODEN_PGS_SS=4` instead of 16 gave only 48.5 against 46.3 (`fps60-ss4-922`), so the
+  GPU is not the limit.
+- What remains on the game thread is spread over guest code, the IOP, VIF/VU1 and both GS
+  front ends (`fps60-prof-921`, call chains in `fps60-callers-923`).
+- HD textures still match (34 replacements at Talgeyl, `hd-recheck-938`).
+
+## Frame generation (opt-in, 2026-11-24)
+
+The game draws 30 pictures per second (60 with `SUIKODEN_FPS60=1`); a 120-240 Hz display
+showed each one several times. `runtime/suikoden5_framegen.cpp` generates the in-between
+pictures on the GPU:
+- **Motion:** for each new game picture B, with A the previous one, it estimates motion
+  A -> B by hierarchical block matching on luma:
+  - 1/16 size, ±4 texels, then refined at 1/8, 1/4 and 1/2 size;
+  - 3x3 sums of absolute differences, a small cost per pixel of motion and a zero-motion
+    tie rule, so the HUD and text stay still;
+  - 3x3 median smoothing.
+- **Warping:** each window refresh shows A warped forward and B backward to the refresh's
+  time between them, blended. Where the two disagree (occlusions), the nearer picture is
+  used. On a scene cut (poor coarse match), B is shown as is.
+- **Display:** the result goes through FSR 1 like any picture.
+- **Latency:** one game picture (33 ms at 30 fps).
+- **Controls:** `SUIKODEN_FRAMEGEN=1` or **F7** in the window.
+- **Measurements:**
+  - Live at the Lordlake street (30 fps game): the window refreshed 237 times a second and
+    showed 236-237 generated pictures a second (`framegen-live-937`, `[FRAMEGEN]` log).
+  - Game speed unchanged at 60 fps: 51.8 flips/s (`fps60-framegen-936`).
+- **Check** (`SUIKODEN_FRAMEGEN_TEST=FLIP` in 60 fps mode): pictures FLIP and FLIP+2 are
+  interpolated at the midpoint and compared with the real picture FLIP+1. Walking at the
+  street (`framegen-walk-935`):
+
+  | Method | PSNR | Error in the most moving 128x128 block |
+  |---|---|---|
+  | Interpolation | 41.1 dB | 1.23 |
+  | 50% blend | 40.0 dB | 2.31 |
+  | Repeating a picture (what a 144 Hz screen showed before) | 35.3 dB | 4.94 |
+
+  The interpolated roof tiles are as sharp as the real picture's; the blend doubles them.
+  One small speck artifact.
+- **Not yet checked:** fast camera moves, battles, transparent effects and movies. The
+  game's 2D and 3D move independently, and fine HUD over moving 3D may smear.

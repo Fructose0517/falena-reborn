@@ -60,6 +60,8 @@ function(suikoden_setup_spu2)
     target_include_directories(ps2_iop PRIVATE "${model}")
     # Registered as a game override: compiled into the runner, like the other override files.
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_audio.cpp")
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_upscale.cpp") # window upscaling (FSR 1)
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_framegen.cpp") # frame generation
 
     # ---- IOP memory: registers, 8/16/32-bit accesses, DMA channels 4 and 7.
     suikoden_spu2_patch(ps2_iop "(^|/)(suikoden_)?iop_memory\\.cpp$" "suikoden_spu2_iop_memory.cpp"

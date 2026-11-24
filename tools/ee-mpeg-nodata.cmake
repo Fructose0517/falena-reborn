@@ -66,6 +66,31 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
     suikoden_replace_once(mpeg
         "        const bool ended = producerEnded &&\n                           (playback.streamEnded || (playback.decoderFailed && playback.sawInput));"
         "        const bool ended = (producerEnded &&\n                            (playback.streamEnded || (playback.decoderFailed && playback.sawInput))) ||\n                           playback.sawSequenceEnd || playback.streamEnded;")
+    # Movie sound behind the picture (README "Movie sound behind the picture"): the HLE
+    # stops demultiplexing (0 bytes consumed) once kMaxDecodedPicturesAhead pictures wait,
+    # its stand-in for libmpeg's IPU input buffer. That buffer decides how far the sound
+    # packets run ahead of the pictures, and the game starts movie sound only once its
+    # prefill has reached the SPU2 (0x2ED630) while it paces pictures by its own clock
+    # (0x2EFB10). With 8 pictures the boat movie's sound trailed its picture by 0.44 s
+    # (voices late against the text); 1/30 s per picture of cap. 22 put picture and sound
+    # within a frame (av-cap22-900), but the text still came 0.35 s early against the voices
+    # compared with PCSX2; 33 brings it within ~0.06 s (text-cap33-907). The cap is
+    # SUIKODEN_MPEG_LEAD_FRAMES (8 = old behaviour).
+    suikoden_replace_once(mpeg
+        "        constexpr size_t kMaxDecodedPicturesAhead = 8u;\n"
+        "        const size_t kMaxDecodedPicturesAhead = [] {\n            const char *v = std::getenv(\"SUIKODEN_MPEG_LEAD_FRAMES\");\n            const unsigned long n = v && v[0] ? std::strtoul(v, nullptr, 10) : SUIKODEN_MPEG_LEAD_DEFAULT;\n            return size_t(n < 1ul ? 1ul : n);\n        }();\n")
+    # Opt-in A/V timing log (SUIKODEN_AV_LOG=1, README "Movie sound behind the picture"):
+    # the first audio packet and the first picture of each whole movie second, with the
+    # game frame (flip) and VBlank at which the HLE hands them to the game.
+    suikoden_replace_once(mpeg
+        "#include \"runtime/ee_scheduler.h\"\n"
+        "#include \"runtime/ee_scheduler.h\"\n#include <atomic>\n#include <cstdlib>\n#define SUIKODEN_MPEG_LEAD_DEFAULT 33\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nnamespace { bool suikodenAvLog() { static const bool on = [] { const char *v = std::getenv(\"SUIKODEN_AV_LOG\"); return v && v[0] == '1'; }(); return on; } int64_t g_suikodenAvAudioSecond = -1, g_suikodenAvPictureSecond = -1; }\n")
+    suikoden_replace_once(mpeg
+        "            MpegStreamCallbackEvent event{};\n            event.mpegAddr = mpegAddr;\n"
+        "            if (suikodenAvLog() && streamType == kMpegStrPCM && pts90k >= 0 && pts90k / 90000 != g_suikodenAvAudioSecond)\n            {\n                g_suikodenAvAudioSecond = pts90k / 90000;\n                std::fprintf(stderr, \"[AVLOG] audio pts %.3f flip %llu\\n\", pts90k / 90000.0, (unsigned long long)g_suikodenFlipCount.load());\n            }\n            MpegStreamCallbackEvent event{};\n            event.mpegAddr = mpegAddr;\n")
+    suikoden_replace_once(mpeg
+        "                frame = std::move(playback.decodedFrames.front());\n"
+        "                if (suikodenAvLog() && playback.decodedFrames.front().pts90k >= 0 && playback.decodedFrames.front().pts90k / 90000 != g_suikodenAvPictureSecond)\n                {\n                    g_suikodenAvPictureSecond = playback.decodedFrames.front().pts90k / 90000;\n                    std::fprintf(stderr, \"[AVLOG] picture pts %.3f flip %llu vsync %llu queued %zu\\n\", playback.decodedFrames.front().pts90k / 90000.0, (unsigned long long)g_suikodenFlipCount.load(), (unsigned long long)currentTick, playback.decodedFrames.size());\n                }\n                frame = std::move(playback.decodedFrames.front());\n")
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_mpeg.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

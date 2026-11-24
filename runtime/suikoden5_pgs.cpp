@@ -18,6 +18,8 @@
 #include "gs_dump_parser.hpp"
 #include "gs_renderer.hpp"
 #include "thread_id.hpp"
+#define XXH_INLINE_ALL
+#include "xxhash.h" // external/xxhash (v0.8.2, BSD-2-Clause)
 
 #include <atomic>
 #include <cstdint>
@@ -25,10 +27,17 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <unordered_map>
+#include <unordered_set>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
 
 namespace
 {
@@ -47,6 +56,7 @@ namespace
             Vulkan::BufferHandle buffer;
             Vulkan::Fence fence;
             uint32_t width = 0, height = 0;
+            uint64_t flip = 0; // game frame (g_suikodenFlipCount) at this VBlank
         };
         Readback ring[3];
         uint32_t ringIndex = 0;
@@ -65,6 +75,8 @@ namespace
     std::vector<uint8_t> g_frame;
     uint32_t g_frameWidth = 0, g_frameHeight = 0;
     uint64_t g_frameSerial = 0;
+    uint64_t g_frameFlip = 0;
+    std::atomic<uint64_t> g_takenFlip{0};
     bool g_presenting = false;
     // SUIKODEN_PGS=gpu: paraLLEl-GS alone draws; the CPU rasteriser drops draws
     // (runtime/suikoden5_gs_async.cpp) and its VRAM is refreshed from paraLLEl-GS where
@@ -103,7 +115,15 @@ namespace
             return nullptr;
         }
         state->device.set_context(state->context);
-        state->device.init_frame_contexts(4);
+        // Frame contexts: each VBlank's scanout ends one (next_frame_context), and Granite waits
+        // for the context it reuses. SUIKODEN_PGS_FRAME_CONTEXTS (default 8: 51.8 against 48.1
+        // flips/s at 4 in 60 fps mode, fps60-ctx8-926 / -ctx4-925; max 8); the scanout
+        // image ring in the gs_renderer.cpp build copy holds 10 per role, enough for 8.
+        {
+            const char *v = std::getenv("SUIKODEN_PGS_FRAME_CONTEXTS");
+            const int n = v && v[0] ? std::atoi(v) : 8;
+            state->device.init_frame_contexts(unsigned(std::max(2, std::min(8, n))));
+        }
         ParallelGS::GSOptions options = {};
         // Supersampling: SUIKODEN_PGS_SS=1|2|4|8|16, default 16 when the GPU draws (free on an
         // RTX 5070 Ti at 30 fps, and the most even narrowed text in widescreen), 1 in shadow mode.
@@ -254,9 +274,13 @@ void suikodenPgsImage(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint
 // GSRegisters), then a scanout. presented: the window latched a frame on this VBlank.
 void suikodenGsGlobalRegisters(void *gsPointer, uint64_t out[9]); // runtime/suikoden5_savestate.cpp
 
+namespace { void *g_gsPointer = nullptr; } // for HD texture hashing (suikodenPgsReplacement)
+const uint8_t *suikodenGsDrainedVram(void *gsPointer); // runtime/suikoden5_savestate.cpp
+
 void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented)
 {
     std::lock_guard<std::mutex> lock(g_pgsMutex);
+    g_gsPointer = gs;
     Pgs *p = pgs();
     if (!p)
         return;
@@ -375,6 +399,7 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                      VK_ACCESS_HOST_READ_BIT);
         slot.fence.reset();
+        slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
         p->device.submit(cmd, &slot.fence);
         auto &ready = p->ring[(p->ringIndex + 1u) % 3u]; // submitted two VBlanks ago
         if (ready.fence)
@@ -382,12 +407,31 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
             ready.fence->wait();
             const void *rgba = p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
             {
+                // Copied into a back buffer outside the lock, then swapped in: the window
+                // thread's copy (suikodenPgsTakeFrame) no longer waits for this one.
+                static std::vector<uint8_t> back;
+                back.resize(size_t(ready.width) * ready.height * 4u);
+                std::memcpy(back.data(), rgba, back.size());
                 std::lock_guard<std::mutex> frameLock(g_frameMutex);
-                g_frame.resize(size_t(ready.width) * ready.height * 4u);
-                std::memcpy(g_frame.data(), rgba, g_frame.size());
+                g_frame.swap(back);
                 g_frameWidth = ready.width;
                 g_frameHeight = ready.height;
+                g_frameFlip = ready.flip;
                 ++g_frameSerial;
+                // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
+                // (1280x896 output, widescreen box), to time new lines against the movie.
+                static const bool ink = [] { const char *v = std::getenv("SUIKODEN_TEXT_INK"); return v && v[0] == '1'; }();
+                if (ink && ready.width == 1280 && ready.height == 896)
+                {
+                    uint32_t count = 0;
+                    for (uint32_t y = 700; y < 830; y += 2)
+                        for (uint32_t x = 400; x < 1000; x += 2)
+                        {
+                            const uint8_t *px = g_frame.data() + (size_t(y) * 1280u + x) * 4u;
+                            count += px[0] > 200 && px[1] > 200 && px[2] > 200;
+                        }
+                    std::fprintf(stderr, "[INK] flip %llu ink %u\n", (unsigned long long)ready.flip, count);
+                }
             }
             p->device.unmap_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
             ready.fence.reset();
@@ -437,8 +481,319 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     if (g_frameSerial == serial || g_frame.empty())
         return false;
     rgba = g_frame;
+    // SUIKODEN_AV_HOST_LOG=1: host time at which the window takes each picture, with the
+    // game frame it shows (README "Movie sound behind the picture", host side).
+    static const bool hostLog = [] { const char *v = std::getenv("SUIKODEN_AV_HOST_LOG"); return v && v[0] == '1'; }();
+    if (hostLog)
+        std::fprintf(stderr, "[AVHOST] video %.1f flip %llu\n",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                     (unsigned long long)g_frameFlip);
     width = g_frameWidth;
     height = g_frameHeight;
     serial = g_frameSerial;
+    g_takenFlip.store(g_frameFlip, std::memory_order_relaxed);
     return true;
+}
+
+// Game frame (flip count) of the picture last returned by suikodenPgsTakeFrame (frame
+// generation, runtime/suikoden5_framegen.cpp).
+uint64_t suikodenPgsTakenFlip()
+{
+    return g_takenFlip.load(std::memory_order_relaxed);
+}
+
+// ---- HD texture replacement (README "HD textures") ----------------------------------------
+//
+// A PCSX2 replacement pack (default %LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements,
+// SUIKODEN_HD_TEXTURES=DIR elsewhere, =0 off) names each file after PCSX2's texture key:
+// <TEX0Hash>[-<CLUTHash>]-<bits>.dds. paraLLEl-GS calls suikodenPgsReplacement() before it
+// decodes a texture into its cache (build copy of gs_interface.cpp, tools/parallel-gs.cmake);
+// the key is computed here as PCSX2 computes it (GSTextureCache::HashTexture,
+// PaletteKeyHash): XXH3-64 of the texture's 256-byte GS blocks in row-major block order,
+// XXH3-64 of its palette's entries in index order. The texels come from the front end's VRAM
+// (the CPU backend still applies uploads in GPU-only mode). The file's level 0 (BC1/2/3/7)
+// (or uncompressed 32-bit) becomes the texture as is; the shader samples it with the texture's logical size.
+// Covered: PSMCT32, PSMT8 and PSMT4 textures at least one block in size, PSMCT32 palettes in
+// CSM1 layout, no region clamp names (-r). SUIKODEN_HD_LOG=1 logs every replacement used.
+namespace
+{
+    struct HdKey
+    {
+        uint64_t tex = 0, clut = 0;
+        uint32_t bits = 0;
+        bool operator==(const HdKey &o) const { return tex == o.tex && clut == o.clut && bits == o.bits; }
+    };
+    struct HdKeyHash
+    {
+        size_t operator()(const HdKey &k) const { return size_t(k.tex ^ (k.clut * 0x9E3779B97F4A7C15ull) ^ k.bits); }
+    };
+    struct HdPack
+    {
+        bool tried = false;
+        bool log = false;
+        std::unordered_map<HdKey, std::filesystem::path, HdKeyHash> files;
+        std::unordered_set<uint32_t> bits; // PSM/TW/TH combinations present: most textures skip hashing
+        std::unordered_map<HdKey, Vulkan::ImageHandle, HdKeyHash> images; // null: failed to load
+        std::unordered_set<HdKey, HdKeyHash> missed; // SUIKODEN_HD_LOG: each missing key logged once
+        uint64_t hashed = 0, used = 0, loaded = 0;
+    };
+    HdPack g_hd;
+
+    constexpr uint32_t kPsmct32 = 0x00, kPsmt8 = 0x13, kPsmt4 = 0x14;
+    constexpr uint32_t kHdBitsMask = 0x3FFFu; // PSM, TW, TH (bit 14 is a legacy field PCSX2 ignores)
+
+    constexpr uint8_t kBlock32[4][8] = {{0, 1, 4, 5, 16, 17, 20, 21}, {2, 3, 6, 7, 18, 19, 22, 23},
+                                        {8, 9, 12, 13, 24, 25, 28, 29}, {10, 11, 14, 15, 26, 27, 30, 31}};
+    constexpr uint8_t kBlock4[8][4] = {{0, 2, 8, 10}, {1, 3, 9, 11}, {4, 6, 12, 14}, {5, 7, 13, 15},
+                                       {16, 18, 24, 26}, {17, 19, 25, 27}, {20, 22, 28, 30}, {21, 23, 29, 31}};
+    constexpr uint8_t kColumn32[8][8] = {{0, 1, 4, 5, 8, 9, 12, 13}, {2, 3, 6, 7, 10, 11, 14, 15},
+                                         {16, 17, 20, 21, 24, 25, 28, 29}, {18, 19, 22, 23, 26, 27, 30, 31},
+                                         {32, 33, 36, 37, 40, 41, 44, 45}, {34, 35, 38, 39, 42, 43, 46, 47},
+                                         {48, 49, 52, 53, 56, 57, 60, 61}, {50, 51, 54, 55, 58, 59, 62, 63}};
+    constexpr uint32_t kVramMask = 4u * 1024u * 1024u - 1u;
+
+    void hdIndex()
+    {
+        g_hd.tried = true;
+        const char *log = std::getenv("SUIKODEN_HD_LOG");
+        g_hd.log = log && log[0] == '1';
+        std::filesystem::path dir;
+        const char *env = std::getenv("SUIKODEN_HD_TEXTURES");
+        if (env && env[0] == '0' && env[1] == 0)
+            return;
+        if (env && env[0])
+            dir = env;
+        else if (const char *local = std::getenv("LOCALAPPDATA"); local && local[0])
+            dir = std::filesystem::path(local) / "Suikoden5-PC" / "textures" / "SLUS-21291" / "replacements";
+        std::error_code ec;
+        if (dir.empty() || !std::filesystem::is_directory(dir, ec))
+            return;
+        size_t skipped = 0, portraits = 0;
+        // UI/Widescreen_portraits: portraits pre-squeezed for PCSX2's widescreen patch; our
+        // widescreen HUD pass already narrows 2D to 4:3 (runtime/suikoden5_widescreen_hud.cpp),
+        // so they would be squeezed twice. SUIKODEN_HD_WIDESCREEN_PORTRAITS=1 keeps them.
+        const char *wsp = std::getenv("SUIKODEN_HD_WIDESCREEN_PORTRAITS");
+        const bool keepPortraits = wsp && wsp[0] == '1';
+        // The pack's font (TEX0 hashes below, every palette): 1-texel strokes at 4x come out
+        // thinner and fainter than the game's own font at our 1280x896 output (README "HD
+        // textures"), so the original font is kept. SUIKODEN_HD_FONT=1 uses the pack's.
+        const char *font = std::getenv("SUIKODEN_HD_FONT");
+        const bool keepFont = font && font[0] == '1';
+        size_t fonts = 0;
+        for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+        {
+            if (!it->is_regular_file(ec))
+                continue;
+            const auto &path = it->path();
+            if (!keepPortraits && path.string().find("Widescreen_portraits") != std::string::npos)
+            {
+                ++portraits;
+                continue;
+            }
+            std::string ext = path.extension().string();
+            std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            const std::string stem = path.stem().string();
+            std::vector<std::string> parts;
+            for (size_t start = 0;;)
+            {
+                const size_t dash = stem.find('-', start);
+                parts.push_back(stem.substr(start, dash == std::string::npos ? std::string::npos : dash - start));
+                if (dash == std::string::npos)
+                    break;
+                start = dash + 1;
+            }
+            const auto hex = [](const std::string &t, uint64_t &out) {
+                if (t.empty() || t.size() > 16)
+                    return false;
+                char *end = nullptr;
+                out = std::strtoull(t.c_str(), &end, 16);
+                return end && *end == 0;
+            };
+            HdKey key;
+            uint64_t bits = 0;
+            bool ok = ext == ".dds" && (parts.size() == 2 || parts.size() == 3);
+            ok = ok && hex(parts[0], key.tex) && hex(parts.back(), bits) && (parts.size() == 2 || hex(parts[1], key.clut));
+            if (!ok)
+            {
+                ++skipped;
+                continue;
+            }
+            key.bits = uint32_t(bits) & kHdBitsMask;
+            if (!keepFont && (key.tex == 0xd2e41745c8547fa8ull || key.tex == 0xeee4ff343ceb3219ull))
+            {
+                ++fonts;
+                continue;
+            }
+            g_hd.files.emplace(key, path);
+            g_hd.bits.insert(key.bits);
+        }
+        std::fprintf(stderr, "[HD] %zu replacement textures in %s (%zu widescreen portraits, %zu font and %zu other files skipped)\n",
+                     g_hd.files.size(), dir.string().c_str(), portraits, fonts, skipped);
+    }
+
+    // Raw-block hash of a PSMCT32/PSMT8/PSMT4 texture (HashTextureLevel). false: other format
+    // or smaller than a block (PCSX2 then hashes expanded texels, not done here).
+    bool hdTextureHash(const uint8_t *vram, uint32_t tbp, uint32_t tbw, uint32_t psm, uint32_t tw, uint32_t th, uint64_t &out)
+    {
+        uint32_t pw, ph, bw, bh;
+        if (psm == kPsmct32)
+            pw = 64, ph = 32, bw = 8, bh = 8;
+        else if (psm == kPsmt8)
+            pw = 128, ph = 64, bw = 16, bh = 16;
+        else if (psm == kPsmt4)
+            pw = 128, ph = 128, bw = 32, bh = 16;
+        else
+            return false;
+        if (tw < bw || th < bh)
+            return false;
+        const uint32_t pagesPerRow = std::max<uint32_t>(tbw * 64u / pw, 1u);
+        XXH3_state_t state;
+        XXH3_64bits_reset(&state);
+        for (uint32_t y = 0; y < th; y += bh)
+            for (uint32_t x = 0; x < tw; x += bw)
+            {
+                const uint32_t page = x / pw + (y / ph) * pagesPerRow;
+                const uint32_t bx = (x % pw) / bw, by = (y % ph) / bh;
+                const uint32_t inPage = psm == kPsmt4 ? kBlock4[by][bx] : kBlock32[by][bx];
+                const uint32_t block = (tbp + page * 32u + inPage) & 0x3FFFu;
+                XXH3_64bits_update(&state, vram + ((block * 256u) & kVramMask), 256);
+            }
+        out = XXH3_64bits_digest(&state);
+        return true;
+    }
+
+    uint32_t hdReadCt32(const uint8_t *vram, uint32_t cbp, uint32_t x, uint32_t y)
+    {
+        const uint32_t block = (cbp + kBlock32[y >> 3][x >> 3]) & 0x3FFFu;
+        uint32_t v;
+        std::memcpy(&v, vram + ((block * 256u + kColumn32[y & 7][x & 7] * 4u) & kVramMask), 4);
+        return v;
+    }
+
+    // PaletteKeyHash: the 256 (PSMT8) or 16 (PSMT4) PSMCT32 entries in index order, read from
+    // CBP (CSM1: 8-bit palettes are stored 16x16 with entries 8-15 and 16-23 of each 32 swapped).
+    bool hdClutHash(const uint8_t *vram, uint32_t cbp, uint32_t cpsm, uint32_t csm, uint32_t psm, uint64_t &out)
+    {
+        if (cpsm != kPsmct32 || csm != 0)
+            return false;
+        uint32_t entries[256];
+        const uint32_t count = psm == kPsmt8 ? 256u : 16u;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const uint32_t j = count == 256u ? ((i & 0xE7u) | ((i & 8u) << 1) | ((i & 16u) >> 1)) : i;
+            entries[i] = count == 256u ? hdReadCt32(vram, cbp, j & 15u, j >> 4) : hdReadCt32(vram, cbp, j & 7u, j >> 3);
+        }
+        out = XXH3_64bits(entries, count * 4u);
+        return true;
+    }
+
+    // Level 0 of a BC1/BC2/BC3/BC7 DDS file (legacy FourCC or DX10 header) or of an
+    // uncompressed 32-bit one.
+    Vulkan::ImageHandle hdLoadDds(Vulkan::Device &device, const std::filesystem::path &path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (data.size() < 128 || std::memcmp(data.data(), "DDS ", 4) != 0)
+            return {};
+        const auto u32 = [&](size_t at) { uint32_t v; std::memcpy(&v, data.data() + at, 4); return v; };
+        const uint32_t height = u32(12), width = u32(16);
+        size_t offset = 128;
+        VkFormat format = VK_FORMAT_UNDEFINED;
+        uint32_t blockBytes = 16;
+        if (std::memcmp(data.data() + 84, "DX10", 4) == 0)
+        {
+            if (data.size() < 148)
+                return {};
+            offset = 148;
+            switch (u32(128))
+            {
+            case 71: case 72: format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK; blockBytes = 8; break;
+            case 74: case 75: format = VK_FORMAT_BC2_UNORM_BLOCK; break;
+            case 77: case 78: format = VK_FORMAT_BC3_UNORM_BLOCK; break;
+            case 98: case 99: format = VK_FORMAT_BC7_UNORM_BLOCK; break;
+            default: break;
+            }
+        }
+        else if (std::memcmp(data.data() + 84, "DXT1", 4) == 0)
+            format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK, blockBytes = 8;
+        else if (std::memcmp(data.data() + 84, "DXT3", 4) == 0)
+            format = VK_FORMAT_BC2_UNORM_BLOCK;
+        else if (std::memcmp(data.data() + 84, "DXT5", 4) == 0)
+            format = VK_FORMAT_BC3_UNORM_BLOCK;
+        else if ((u32(80) & 0x40u) && u32(88) == 32u && u32(104) == 0xFF000000u)
+        {
+            // Uncompressed 32-bit: B8G8R8A8 as stored (R mask 0xFF0000), or R8G8B8A8 swapped to
+            // it (an RGBA8 image would be taken for paraLLEl-GS's own decoded textures).
+            format = VK_FORMAT_B8G8R8A8_UNORM;
+            const size_t pixels = size_t(width) * height;
+            if (data.size() < offset + pixels * 4u)
+                return {};
+            if (u32(92) == 0xFFu)
+                for (size_t i = 0; i < pixels; ++i)
+                    std::swap(data[offset + i * 4u], data[offset + i * 4u + 2u]);
+            else if (u32(92) != 0xFF0000u)
+                return {};
+            Vulkan::ImageCreateInfo info = Vulkan::ImageCreateInfo::immutable_2d_image(width, height, format);
+            Vulkan::ImageInitialData initial = {data.data() + offset, 0, 0};
+            return device.create_image(info, &initial);
+        }
+        const size_t bytes = size_t((width + 3u) / 4u) * ((height + 3u) / 4u) * blockBytes;
+        if (format == VK_FORMAT_UNDEFINED || width == 0 || height == 0 || data.size() < offset + bytes)
+            return {};
+        Vulkan::ImageCreateInfo info = Vulkan::ImageCreateInfo::immutable_2d_image(width, height, format);
+        Vulkan::ImageInitialData initial = {data.data() + offset, 0, 0};
+        return device.create_image(info, &initial);
+    }
+}
+
+// CBP and CSM of the texture being set up (paraLLEl-GS clears them in its descriptor).
+uint32_t g_suikodenPgsTexCbp = 0, g_suikodenPgsTexCsm = 0;
+
+// paraLLEl-GS (gs_interface.cpp build copy) asks for a replacement before decoding a texture
+// into its cache; called with g_pgsMutex held (from inside gif_transfer).
+Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc)
+{
+    if (!g_hd.tried)
+        hdIndex();
+    if (g_hd.files.empty() || !g_pgs || !g_gsPointer)
+        return {};
+    const auto &t = desc.tex0.desc;
+    const uint32_t psm = uint32_t(t.PSM), tw = uint32_t(t.TW), th = uint32_t(t.TH);
+    HdKey key;
+    key.bits = (psm | (tw << 6) | (th << 10)) & kHdBitsMask;
+    if (!g_hd.bits.count(key.bits) || tw > 10 || th > 10)
+        return {};
+    // Uploads reach the front end's VRAM through the asynchronous backend: wait for them.
+    const uint8_t *vram = suikodenGsDrainedVram(g_gsPointer);
+    if (!vram || !hdTextureHash(vram, uint32_t(t.TBP0), uint32_t(t.TBW), psm, 1u << tw, 1u << th, key.tex))
+        return {};
+    if ((psm == kPsmt8 || psm == kPsmt4) &&
+        !hdClutHash(vram, g_suikodenPgsTexCbp, uint32_t(t.CPSM), g_suikodenPgsTexCsm, psm, key.clut))
+        return {};
+    ++g_hd.hashed;
+    auto cached = g_hd.images.find(key);
+    if (cached == g_hd.images.end())
+    {
+        const auto file = g_hd.files.find(key);
+        if (file == g_hd.files.end())
+        {
+            if (g_hd.log && g_hd.missed.insert(key).second)
+                std::fprintf(stderr, "[HD] miss %016llx-%016llx-%08x TBP %04x TBW %u CBP %04x CSA %u\n", (unsigned long long)key.tex,
+                             (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0), uint32_t(t.TBW), g_suikodenPgsTexCbp, uint32_t(t.CSA));
+            return {};
+        }
+        Vulkan::ImageHandle image = hdLoadDds(g_pgs->device, file->second);
+        ++g_hd.loaded;
+        std::fprintf(stderr, "[HD] %s %s (%ux%u texture)\n", image ? "loaded" : "FAILED to load",
+                     file->second.filename().string().c_str(), 1u << tw, 1u << th);
+        cached = g_hd.images.emplace(key, image).first;
+    }
+    if (cached->second)
+    {
+        ++g_hd.used;
+        if (g_hd.log)
+            std::fprintf(stderr, "[HD] use %016llx-%016llx-%08x TBP %04x\n", (unsigned long long)key.tex,
+                         (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0));
+    }
+    return cached->second;
 }

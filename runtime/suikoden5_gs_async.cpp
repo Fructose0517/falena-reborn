@@ -370,6 +370,12 @@ namespace
             std::lock_guard<std::mutex> staging(m_stagingMutex);
             flushStagingLocked();
             std::unique_lock<std::mutex> lock(m_mutex);
+            // GPU-only mode (no bands, no draws): when every queued command has completed
+            // there is nothing to wait for. HD texture hashing drains at each texture-cache
+            // miss (runtime/suikoden5_pgs.cpp); the empty round trips were ~4% of the game
+            // thread at 60 fps (README "60 fps: performance").
+            if (suikodenPgsGpuOnly() && m_queue.empty() && m_done >= m_queued)
+                return;
             Command barrier;
             barrier.fn = [] {};
             m_queue.push_back(std::move(barrier));
@@ -396,6 +402,15 @@ namespace
         {
             if (const char *v = std::getenv("SUIKODEN_GS_BANDS"))
                 return std::max(1, std::min(16, std::atoi(v)));
+            // GPU-only mode (SUIKODEN_PGS unset or "gpu", runtime/suikoden5_pgs.cpp): nothing is
+            // drawn here, only uploads and palettes are applied, so no band threads. With 12
+            // bands each spun ~35% of a core waiting for draws that never came, beside the game
+            // thread (README "60 fps: performance", fps60-prof-918).
+            {
+                const char *pgs = std::getenv("SUIKODEN_PGS");
+                if (!pgs || !pgs[0] || std::strcmp(pgs, "gpu") == 0)
+                    return 1;
+            }
             // Leave four logical CPUs for the EE, IOP, GS worker and window threads. At
             // the Lordlake street 12 bands held 30 frames per second with the worker
             // idle 16% of the time; 8 bands gave 29-30 (README "Lordlake speed").
