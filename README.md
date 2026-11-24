@@ -5446,3 +5446,21 @@ showed torn geometry. Two separate things are in it.
   frame, every frame with an in-between picture (`perf-bridge-tight-1262`).
 - **Camera cuts.** At a cut the in-between picture is nearly the new frame: most packets jump
   too far to blend (`tight-lordlake-street-spu2-1258`).
+
+## 60 fps mode: game speed checked (2026-11-24)
+
+`SUIKODEN_FPS60=1` forces the game's frame interval to 1. Anything that counts updates
+instead of using the interval would run twice as fast. Same save states, same inputs (held
+for a number of pad reads), captures at the same emulated times in 30 and 60 fps mode:
+- **Battle intro camera** (`scripted-battle`, `speed60-battle-m0-1269` / `-m1-1270`): identical
+  shots at the same times over 27 s.
+- **Auto battle** (`speed60-auto-m0-1275` / `-m1-1276`): the same actions at the same times
+  (37-damage hit, the wolf's attack on the Prince, back to the command menu with A 0/41 and
+  Lyon 45/50 by the sixth capture), within a fraction of a second at one moment.
+- **Voiced cutscene and dialogue** (`lordlake-street-spu2`, `speed60-text-m0-1279` /
+  `-m1-1280`): each line and the close-up start at the same times.
+- **Known difference: menu auto-repeat.** Holding a direction repeats twice as fast at 60 fps.
+  A 300 ms hold moved the battle-menu cursor two items at 60 fps and none at 30 fps
+  (`speed60-auto-m1-1272` / `-m0-1271`). The repeat counter was not found by an EE RAM diff
+  while holding Down (`padrep-1278`: no counter that is 0 before, rises while held and resets
+  after; the matching bytes are in overlay data). Still open.
