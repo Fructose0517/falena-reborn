@@ -23,13 +23,17 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <mutex>
 #include <string>
+#include <vector>
 
 extern std::mutex g_suikodenToastMutex; // runtime/suikoden5_savestate.cpp
 extern std::string g_suikodenToast;
 extern std::atomic<int64_t> g_suikodenToastUntilMs;
 bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect); // runtime/suikoden5_upscale.cpp
+bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height); // runtime/suikoden5_pgs.cpp
+void suikodenPgsSetInterpolation(bool on);
 
 namespace
 {
@@ -239,6 +243,14 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         uint64_t lastFlip = ~0ull;
         bool havePrev = false;
         int width = 0, height = 0;
+        // SUIKODEN_FRAMEGEN=geometry (README "Frame interpolation from GS packets"): the
+        // in-between picture is drawn by a second paraLLEl-GS instance from the game's own
+        // geometry (runtime/suikoden5_interp.cpp) and shown for the second half of each frame.
+        bool geometry = false;
+        bool newFlip = false;
+        Texture2D midTex{};
+        bool midValid = false;
+        std::vector<uint8_t> midPixels;
     };
     FrameGen g_fg;
 
@@ -252,7 +264,8 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
     {
         g_fg.tried = true;
         const char *v = std::getenv("SUIKODEN_FRAMEGEN");
-        g_fg.enabled = v && v[0] == '1';
+        g_fg.geometry = v && (std::strcmp(v, "geometry") == 0 || std::strcmp(v, "2") == 0);
+        g_fg.enabled = v && (v[0] == '1' || g_fg.geometry);
         g_fg.copy = load(kCopy);
         g_fg.down = load(kDown);
         g_fg.match = load(kMatch);
@@ -261,9 +274,13 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         g_fg.blend = load(kBlend);
         g_fg.ok = IsShaderValid(g_fg.copy) && IsShaderValid(g_fg.down) && IsShaderValid(g_fg.match) &&
                   IsShaderValid(g_fg.median) && IsShaderValid(g_fg.warp) && IsShaderValid(g_fg.blend);
-        std::fprintf(stderr, "[FRAMEGEN] %s\n", !g_fg.ok ? "shaders failed to compile; off" : g_fg.enabled ? "on" : "available (F7)");
+        if (g_fg.geometry)
+            g_fg.ok = true; // no shaders needed
+        std::fprintf(stderr, "[FRAMEGEN] %s%s\n", !g_fg.ok ? "shaders failed to compile; off" : g_fg.enabled ? "on" : "available (F7)",
+                     g_fg.geometry ? " (geometry: interpolated from GS packets)" : "");
         if (!g_fg.ok)
             g_fg.enabled = false;
+        suikodenPgsSetInterpolation(g_fg.enabled && g_fg.geometry);
     }
 
     // Draws a full-target quad with texture0 = src into target t using shader sh.
@@ -440,6 +457,21 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
         g_fg.havePrev = false;
         return;
     }
+    if (g_fg.geometry)
+    {
+        // Only the arrival time and interval are needed; the picture comes from paraLLEl-GS.
+        g_fg.lastFlip = flip;
+        const double t = nowSeconds();
+        if (g_fg.arrive > 0.0)
+        {
+            const double d = std::clamp(t - g_fg.arrive, 1.0 / 240.0, 1.0 / 10.0);
+            g_fg.interval = 0.8 * g_fg.interval + 0.2 * d;
+        }
+        g_fg.arrive = t;
+        g_fg.newFlip = true;
+        g_fg.midValid = false;
+        return;
+    }
     // The texture still holds the previous picture: keep it as A.
     if (cur.id != 0 && g_fg.lastFlip != ~0ull)
     {
@@ -463,6 +495,29 @@ void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t)
 {
     if (!g_fg.ok || !g_fg.enabled)
         return;
+    if (g_fg.geometry)
+    {
+        if (!g_fg.newFlip)
+            return;
+        g_fg.newFlip = false;
+        uint32_t w = 0, h = 0;
+        if (!suikodenPgsTakeMid(g_fg.midPixels, w, h) || w == 0u || h == 0u)
+            return;
+        for (size_t i = 3; i < g_fg.midPixels.size(); i += 4)
+            g_fg.midPixels[i] = 0xFF; // the scanout's alpha is not opacity
+        if (g_fg.midTex.id == 0 || g_fg.midTex.width != int(w) || g_fg.midTex.height != int(h))
+        {
+            if (g_fg.midTex.id != 0)
+                UnloadTexture(g_fg.midTex);
+            Image image = GenImageColor(int(w), int(h), BLACK);
+            g_fg.midTex = LoadTextureFromImage(image);
+            UnloadImage(image);
+            SetTextureFilter(g_fg.midTex, TEXTURE_FILTER_BILINEAR);
+        }
+        UpdateTexture(g_fg.midTex, g_fg.midPixels.data());
+        g_fg.midValid = true;
+        return;
+    }
     if (g_fg.flowValid || !g_fg.havePrev)
         return;
     if (cur.width != g_fg.prev.w || cur.height != g_fg.prev.h)
@@ -495,6 +550,8 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     if (IsKeyPressed(KEY_F7) && g_fg.ok)
     {
         g_fg.enabled = !g_fg.enabled;
+        suikodenPgsSetInterpolation(g_fg.enabled && g_fg.geometry);
+        g_fg.midValid = false;
         g_fg.havePrev = false;
         g_fg.lumValid[0] = g_fg.lumValid[1] = false;
         toast(g_fg.enabled ? "Frame generation: on" : "Frame generation: off");
@@ -510,6 +567,24 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
                      statWindow / span, statGenerated / span, g_fg.interval * 1000.0);
         statStart = nowSeconds();
         statWindow = statGenerated = 0;
+    }
+    if (g_fg.geometry)
+    {
+        // The game draws one frame ahead, so the in-between picture lies after this frame:
+        // the frame for the first half of its time, then the in-between picture.
+        if (!g_fg.ok || !g_fg.enabled || !g_fg.midValid)
+            return false;
+        const double since = nowSeconds() - g_fg.arrive;
+        if (since < 0.5 * g_fg.interval || since > 2.0 * g_fg.interval)
+            return false;
+        ++statGenerated;
+        // The in-between picture may be smaller (SUIKODEN_INTERP_SS): same region, scaled.
+        const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
+        const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
+        const Rectangle midRect{srcRect.x * kx, srcRect.y * ky, srcRect.width * kx, srcRect.height * ky};
+        if (!suikodenUpscaleDraw(g_fg.midTex, midRect, dstRect))
+            DrawTexturePro(g_fg.midTex, midRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        return true;
     }
     if (!g_fg.ok || !g_fg.enabled || !g_fg.havePrev || !g_fg.flowValid || g_fg.cut)
         return false;

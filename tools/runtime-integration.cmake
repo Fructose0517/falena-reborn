@@ -499,6 +499,8 @@ namespace
     struct SuikodenVu1Corpus
     {
         FILE *file = nullptr;
+        FILE *index = nullptr;
+        uint64_t vsync = 0;
         int remaining = 0;
         bool active = false;
         std::vector<uint8_t> preData;
@@ -515,10 +517,13 @@ namespace
     bool suikodenVu1CorpusBegin(uint64_t vsyncTick, const uint8_t *data, const void *state, size_t stateSize)
     {
         static const char *spec = std::getenv("SUIKODEN_VU1_CORPUS_AT");
-        static const double at = spec ? std::strtod(spec, nullptr) : -1.0;
+        // "+SECONDS" counts from the first VU1 call seen (useful after a state load).
+        static const bool relative = spec && spec[0] == '+';
+        static const double at = spec ? std::strtod(spec + (relative ? 1 : 0), nullptr) : -1.0;
+        static const uint64_t base = vsyncTick;
         SuikodenVu1Corpus &corpus = suikodenVu1Corpus();
         static bool opened = false;
-        if (!spec || at < 0.0 || vsyncTick < static_cast<uint64_t>(at * 60.0))
+        if (!spec || at < 0.0 || vsyncTick < static_cast<uint64_t>(at * 60.0) + (relative ? base : 0u))
             return false;
         if (!opened)
         {
@@ -527,7 +532,11 @@ namespace
             corpus.remaining = comma ? std::atoi(comma + 1) : 1000;
             const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
             if (dir && dir[0])
+            {
                 corpus.file = std::fopen((std::string(dir) + "/vu1-corpus.bin").c_str(), "wb");
+                // Side index: the vsync tick of each record (frame grouping for analysis).
+                corpus.index = std::fopen((std::string(dir) + "/vu1-corpus.idx").c_str(), "wb");
+            }
             if (corpus.file)
                 std::fwrite("SKVU1C01", 1, 8, corpus.file);
         }
@@ -536,6 +545,7 @@ namespace
         corpus.preData.assign(data, data + PS2_VU1_DATA_SIZE);
         corpus.preState.assign(static_cast<const uint8_t *>(state), static_cast<const uint8_t *>(state) + stateSize);
         corpus.active = true;
+        corpus.vsync = vsyncTick;
         return true;
     }
 
@@ -554,8 +564,13 @@ namespace
         std::fwrite(corpus.preState.data(), 1, corpus.preState.size(), corpus.file);
         std::fwrite(data, 1, PS2_VU1_DATA_SIZE, corpus.file);
         std::fwrite(state, 1, stateSize, corpus.file);
+        if (corpus.index)
+            std::fwrite(&corpus.vsync, sizeof(corpus.vsync), 1, corpus.index);
         if (--corpus.remaining == 0)
         {
+            if (corpus.index)
+                std::fclose(corpus.index);
+            corpus.index = nullptr;
             std::fclose(corpus.file);
             corpus.file = nullptr;
             std::fprintf(stderr, "[VU1CORPUS] complete\n");
@@ -727,6 +742,11 @@ static void suikodenCountFrames(uint64_t dispfb1)
     if (dispfb1 != g_suikodenLastDispfb.load(std::memory_order_relaxed))
     {
         g_suikodenFlipCount.fetch_add(1u, std::memory_order_release);
+        {
+            // GS recorder frame boundary (tools/gs-packet-record.cmake, marker 8 = flip count).
+            void suikodenGsRecordMarker(uint8_t code, uint32_t value);
+            suikodenGsRecordMarker(8u, static_cast<uint32_t>(g_suikodenFlipCount.load(std::memory_order_relaxed)));
+        }
         {
             // Exact-frame captures (script step capf:N:NAME, runtime/suikoden5_diagnostics.cpp).
             void suikoden5FrameCapture(uint64_t frame, uint64_t dispfb1);

@@ -22,6 +22,7 @@
 #include "xxhash.h" // external/xxhash (v0.8.2, BSD-2-Clause)
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +41,12 @@
 #include <vector>
 
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
+
+#include "suikoden5_interp.h"
+#include <condition_variable>
+#include <deque>
+#include <thread>
+
 
 // Scanout scale of the high-resolution output, 2 or 4 (read by the gs_renderer.cpp build copy,
 // tools/parallel-gs.cmake).
@@ -65,9 +72,19 @@ namespace
             Vulkan::Fence fence;
             uint32_t width = 0, height = 0;
             uint64_t flip = 0; // game frame (g_suikodenFlipCount) at this VBlank
+            uint64_t frame = 0; // frame shown (frame interpolation's count of DISPFB1 writes)
         };
         Readback ring[4];
         uint32_t ringIndex = 0;
+        // Frame interpolation (README "Frame interpolation from GS packets"): this side
+        // captures each frame's packets and hands the frame to the interpolation thread
+        // (g_interp), which draws the in-between pictures with a second instance.
+        ParallelGS::GSOptions options = {};
+        bool interpCapturing = false;
+        uint64_t frameId = 0;      // frames ended by the game's DISPFB1 writes
+        uint64_t lastSwap = ~0ull; // DISPFB1 of the previous frame end
+        int feedbackFrames = 0;    // > 0: frames read the previous picture (real frames redrawn)
+        uint64_t statShown = 0;
         std::FILE *dump = nullptr;
         double dumpStart = 0.0, dumpEnd = 0.0;
         uint64_t frames = 0, written = 0, lastTick = 0;
@@ -85,6 +102,13 @@ namespace
     uint64_t g_frameSerial = 0;
     uint64_t g_frameFlip = 0;
     std::atomic<uint64_t> g_takenFlip{0};
+    uint64_t g_takenSerial = ~0ull; // under g_frameMutex
+    // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
+    const uint8_t *g_midPtr = nullptr;
+    uint32_t g_midWidth = 0, g_midHeight = 0;
+    uint64_t g_midSerial = ~0ull; // g_frameSerial of the picture it precedes
+    // Frame interpolation wanted (window toggle) or forced by SUIKODEN_INTERP_TEST.
+    std::atomic<bool> g_interpWanted{false};
     bool g_presenting = false;
     // SUIKODEN_PGS=gpu: paraLLEl-GS alone draws; the CPU rasteriser drops draws
     // (runtime/suikoden5_gs_async.cpp) and its VRAM is refreshed from paraLLEl-GS where
@@ -156,6 +180,7 @@ namespace
             if (v && v[0] == '1' && factor != 16)
                 std::fprintf(stderr, "[PGS] 4x output needs SUIKODEN_PGS_SS=16; staying at 2x\n");
         }
+        state->options = options;
         state->present = std::strcmp(mode, "present") == 0 || std::strcmp(mode, "gpu") == 0;
         g_gpuOnly.store(std::strcmp(mode, "gpu") == 0, std::memory_order_release);
         if (!state->iface.init(&state->device, options))
@@ -225,6 +250,8 @@ namespace
             std::fwrite(data, 1, size, p.rec);
         }
         p.iface.gif_transfer(3, data, size);
+        if (p.interpCapturing)
+            suikodenInterpCapture(data, size);
     }
 }
 
@@ -264,6 +291,7 @@ namespace
         return enabled;
     }
     std::mutex g_batchMutex;
+    constexpr uint32_t kInterpMarker = 0x80000000u; // batch record: frame interpolation marker
     std::vector<uint8_t> g_batch;
     std::vector<std::vector<uint8_t>> g_batchSpare;
     thread_local bool t_flushingBatch = false;
@@ -335,6 +363,12 @@ void suikodenPgsGif(const uint8_t *data, uint32_t sizeBytes)
         suikodenPgsFlushBatch();
 }
 
+namespace
+{
+    void interpFrameEnd(Pgs &p, uint64_t dispfb);
+    void interpStop(Pgs &p);
+}
+
 void suikodenPgsFlushBatch()
 {
     // Not from the GS worker: it would run the batch ahead of commands still queued.
@@ -361,6 +395,14 @@ void suikodenPgsFlushBatch()
         {
             uint32_t size;
             std::memcpy(&size, at, 4);
+            if (size & kInterpMarker)
+            {
+                uint64_t value;
+                std::memcpy(&value, at + 4u, 8);
+                interpFrameEnd(p, value); // the game's DISPFB1 write (suikodenGsDispfbWrite)
+                at += 12u;
+                continue;
+            }
             send(p, at + 4u, size);
             at += 4u + size;
         }
@@ -428,6 +470,546 @@ namespace
 {
     void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds,
                    bool presented, const uint64_t *globalRegs);
+
+    // ---- frame interpolation ---------------------------------------------------------------
+
+    std::vector<uint8_t> readImage(Vulkan::Device &device, const Vulkan::ImageHandle &image)
+    {
+        const uint32_t w = image->get_width(), h = image->get_height();
+        Vulkan::BufferCreateInfo info = {};
+        info.domain = Vulkan::BufferDomain::CachedHost;
+        info.size = VkDeviceSize(w) * h * 4u;
+        info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        auto buffer = device.create_buffer(info);
+        auto cmd = device.request_command_buffer();
+        cmd->copy_image_to_buffer(*buffer, *image, 0, {}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
+        cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_ACCESS_HOST_READ_BIT);
+        Vulkan::Fence fence;
+        device.submit(cmd, &fence);
+        fence->wait();
+        const auto *rgba = static_cast<const uint8_t *>(device.map_host_buffer(*buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+        std::vector<uint8_t> out(rgba, rgba + size_t(w) * h * 4u);
+        device.unmap_host_buffer(*buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
+        out.push_back(uint8_t(w & 0xFF)); // trailing size, for the test's PPM files
+        out.push_back(uint8_t(w >> 8));
+        out.push_back(uint8_t(h & 0xFF));
+        out.push_back(uint8_t(h >> 8));
+        return out;
+    }
+
+    double psnrRgba(const std::vector<uint8_t> &a, const std::vector<uint8_t> &b)
+    {
+        if (a.size() != b.size() || a.size() < 8u)
+            return 0.0;
+        const size_t n = (a.size() - 4u) / 4u;
+        double se = 0.0;
+        for (size_t i = 0; i < n; ++i)
+            for (int c = 0; c < 3; ++c)
+            {
+                const double d = double(a[i * 4 + c]) - double(b[i * 4 + c]);
+                se += d * d;
+            }
+        const double mse = se / (double(n) * 3.0);
+        return mse <= 0.0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+    }
+
+    void writePpm(const std::string &path, const std::vector<uint8_t> &rgba)
+    {
+        if (rgba.size() < 8u)
+            return;
+        const size_t e = rgba.size();
+        const uint32_t w = rgba[e - 4] | (uint32_t(rgba[e - 3]) << 8), h = rgba[e - 2] | (uint32_t(rgba[e - 1]) << 8);
+        std::FILE *f = std::fopen(path.c_str(), "wb");
+        if (!f)
+            return;
+        std::fprintf(f, "P6\n%u %u\n255\n", w, h);
+        std::vector<uint8_t> rgb(size_t(w) * h * 3u);
+        for (size_t i = 0; i < size_t(w) * h; ++i)
+            for (int c = 0; c < 3; ++c)
+                rgb[i * 3u + c] = rgba[i * 4u + c];
+        std::fwrite(rgb.data(), 1, rgb.size(), f); // one write: row writes over the WSL share are slow
+        std::fclose(f);
+    }
+
+    // SUIKODEN_INTERP_TEST=N (with SUIKODEN_VRAM_DUMP_DIR): flips N and N+2 after the second
+    // instance starts are interpolated at the midpoint (instead of N+1 and N+2) and compared
+    // with the real flip N+1; PSNR printed, PPM pictures written.
+    uint64_t interpTestAt()
+    {
+        static const uint64_t at = [] {
+            const char *v = std::getenv("SUIKODEN_INTERP_TEST");
+            return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
+        }();
+        return at;
+    }
+
+    ParallelGS::VSyncInfo vsyncInfo(bool highResolution, uint64_t tick)
+    {
+        ParallelGS::VSyncInfo info = {};
+        info.phase = static_cast<uint32_t>(tick & 1u);
+        info.dst_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        info.dst_stage = VK_PIPELINE_STAGE_2_COPY_BIT;
+        info.dst_access = VK_ACCESS_2_TRANSFER_READ_BIT;
+        info.force_progressive = true;
+        info.anti_blur = true;
+        info.adapt_to_internal_horizontal_resolution = true;
+        info.high_resolution_scanout = highResolution;
+        return info;
+    }
+
+    // One unit of work for the interpolation thread, queued by the GS worker in stream order.
+    struct InterpJob
+    {
+        enum class Kind
+        {
+            Init,  // start from the main instance's VRAM, registers and CPU VRAM
+            Frame, // a completed frame
+            Stop,  // interpolation switched off
+        } kind = Kind::Frame;
+        SuikodenInterpFrame *frame = nullptr;
+        uint64_t dispfb = 0, frameId = 0, tick = 0;
+        ParallelGS::PrivRegisterState priv = {};
+        bool redraw = false;
+        bool drawMid = true; // false when the thread is behind: the frame is only drawn as is
+        std::vector<uint8_t> gpuVram, cpuVram; // Init
+        ParallelGS::RegisterState regs = {};    // Init
+        std::vector<uint8_t> cpuCheck;          // SUIKODEN_INTERP_MIRROR_CHECK: CPU VRAM at this frame end
+    };
+
+    struct MidSlot
+    {
+        Vulkan::BufferHandle buffer;
+        uint32_t width = 0, height = 0;
+        uint64_t frame = 0; // the in-between picture before this frame (after frame - 1)
+        bool ready = false; // read back; frame and ready are guarded by g_frameMutex
+    };
+
+    // The interpolation thread (README "Frame interpolation from GS packets"). It owns the second
+    // paraLLEl-GS instance on a Vulkan device of its own (sharing the main device's frame
+    // contexts across two recording threads made per-frame garbage pile up to all 16 GB of the
+    // GPU, perf-bridge-c4-1224), the previous frame (runtime/suikoden5_interp.cpp) and a CPU copy
+    // of VRAM for the HD texture hook.
+    struct Interp
+    {
+        Pgs *pgs = nullptr;
+        std::unique_ptr<Vulkan::Context> context2;
+        std::unique_ptr<Vulkan::Device> device2;
+        std::thread thread;
+        std::mutex mutex;
+        std::condition_variable cv;
+        std::deque<InterpJob> jobs;
+        std::atomic<bool> failed{false};
+        std::unique_ptr<ParallelGS::GSInterface> iface2;
+        bool ready = false, highResolution = false;
+        SuikodenVramMirror mirror;
+        std::vector<uint8_t> mirrorSave;
+        MidSlot mids[4];
+        uint32_t midNext = 0;
+        std::vector<uint8_t> midStream, realStream;
+        std::vector<uint8_t> testA, testTruth;
+        uint64_t statFrames = 0, statPackets = 0, statMatched = 0, statBlended = 0, statRejected = 0;
+        uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0;
+        double statSince = 0.0, statBusy = 0.0;
+        double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
+    };
+    Interp g_interp;
+
+    // The VRAM the HD texture hook hashes on this thread (the interpolation thread's copy).
+    thread_local const uint8_t *t_hdVram = nullptr;
+
+    double nowSeconds()
+    {
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void interpPost(InterpJob &&job)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_interp.mutex);
+            g_interp.jobs.push_back(std::move(job));
+        }
+        g_interp.cv.notify_one();
+    }
+
+    // Feeds [u32 size][data] records to the second instance, keeping the CPU VRAM copy in step.
+    void feed2(const std::vector<uint8_t> &stream)
+    {
+        const uint8_t *at = stream.data();
+        const uint8_t *end = at + stream.size();
+        while (at + 4u <= end)
+        {
+            uint32_t size;
+            std::memcpy(&size, at, 4);
+            suikodenInterpMirrorPacket(g_interp.mirror, at + 4u, size);
+            g_interp.iface2->gif_transfer(3, at + 4u, size);
+            at += 4u + size;
+        }
+    }
+
+    ParallelGS::ScanoutResult scan2(const InterpJob &job)
+    {
+        g_interp.iface2->get_priv_register_state() = job.priv;
+        g_interp.iface2->flush();
+        return g_interp.iface2->vsync(vsyncInfo(g_interp.highResolution, job.tick));
+    }
+
+    void interpInit(InterpJob &job)
+    {
+        Pgs &p = *g_interp.pgs;
+        if (!g_interp.device2)
+        {
+            auto context = std::make_unique<Vulkan::Context>();
+            context->set_num_thread_indices(1);
+            if (!context->init_instance_and_device(nullptr, 0, nullptr, 0, Vulkan::CONTEXT_CREATION_ENABLE_PUSH_DESCRIPTOR_BIT))
+            {
+                std::fprintf(stderr, "[INTERP] second Vulkan device failed to start\n");
+                g_interp.failed = true;
+                return;
+            }
+            auto device = std::make_unique<Vulkan::Device>();
+            device->set_context(*context);
+            device->init_frame_contexts(4);
+            g_interp.context2 = std::move(context);
+            g_interp.device2 = std::move(device);
+        }
+        if (!g_interp.iface2)
+        {
+            g_interp.iface2 = std::make_unique<ParallelGS::GSInterface>();
+            // SUIKODEN_INTERP_SS: supersampling of the in-between pictures (default x4: a 2x
+            // picture, scaled up by the window; x16 like the main instance costs a full frame).
+            ParallelGS::GSOptions options2 = p.options;
+            int factor = 4;
+            if (const char *v = std::getenv("SUIKODEN_INTERP_SS"); v && v[0])
+                factor = std::atoi(v);
+            if (factor == 1 || factor == 2 || factor == 4 || factor == 8) // x16 would need the 4x scanout shader
+                options2.super_sampling = ParallelGS::SuperSampling(factor);
+            g_interp.highResolution = int(options2.super_sampling) >= 4;
+            if (!g_interp.iface2->init(g_interp.device2.get(), options2))
+            {
+                std::fprintf(stderr, "[INTERP] second paraLLEl-GS instance failed to start\n");
+                g_interp.iface2.reset();
+                g_interp.failed = true;
+                return;
+            }
+        }
+        constexpr size_t kVram = 4u * 1024u * 1024u;
+        std::memcpy(g_interp.iface2->map_vram_write(0, kVram), job.gpuVram.data(), kVram);
+        g_interp.iface2->end_vram_write(0, kVram);
+        g_interp.iface2->get_register_state() = job.regs;
+        g_interp.iface2->clobber_register_state();
+        g_interp.iface2->write_register(ParallelGS::RegisterAddr::TEXFLUSH, uint64_t(0));
+        g_interp.mirror = SuikodenVramMirror{};
+        g_interp.mirror.vram = std::move(job.cpuVram);
+        g_interp.mirror.vram.resize(kVram);
+        suikodenInterpResetPrev();
+        g_interp.ready = true;
+        g_interp.statSince = nowSeconds();
+        std::fprintf(stderr, "[INTERP] second paraLLEl-GS instance ready (own thread)\n");
+    }
+
+    // Copies the in-between picture into the next slot and publishes it once read back.
+    void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId)
+    {
+        Vulkan::Device &device = *g_interp.device2;
+        MidSlot &slot = g_interp.mids[g_interp.midNext];
+        g_interp.midNext = (g_interp.midNext + 1u) % 4u;
+        const uint32_t w = mid->get_width(), h = mid->get_height();
+        {
+            std::lock_guard<std::mutex> frameLock(g_frameMutex);
+            slot.ready = false;
+            if (slot.buffer && g_midPtr == device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT))
+                g_midPtr = nullptr;
+        }
+        if (!slot.buffer || slot.width != w || slot.height != h)
+        {
+            Vulkan::BufferCreateInfo binfo = {};
+            binfo.domain = Vulkan::BufferDomain::CachedHost;
+            binfo.size = VkDeviceSize(w) * h * 4u;
+            binfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            slot.buffer = device.create_buffer(binfo);
+            slot.width = w;
+            slot.height = h;
+        }
+        auto cmd = device.request_command_buffer();
+        cmd->copy_image_to_buffer(*slot.buffer, *mid, 0, {}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
+        cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_ACCESS_HOST_READ_BIT);
+        Vulkan::Fence fence;
+        device.submit(cmd, &fence);
+        fence->wait();
+        std::lock_guard<std::mutex> frameLock(g_frameMutex);
+        slot.frame = frameId;
+        slot.ready = true;
+        ++g_interp.statMids;
+    }
+
+    void interpFrame(InterpJob &job)
+    {
+        const uint64_t testAt = interpTestAt();
+        const bool testing = testAt != 0u && job.frameId >= testAt && job.frameId <= testAt + 2u;
+        bool keepPrev = false;
+        float t = 0.5f;
+        if (testing && job.frameId < testAt + 2u)
+        {
+            t = 1.0f; // frames N and N+1 drawn as they are
+            keepPrev = job.frameId == testAt + 1u; // the previous frame stays N
+        }
+        if (!job.drawMid && !testing)
+        {
+            t = 1.0f;
+            ++g_interp.statSkipped;
+        }
+        const double t0 = nowSeconds();
+        SuikodenInterpStats st;
+        const bool had = suikodenInterpEndFrame(job.frame, g_interp.midStream, t, &st, keepPrev);
+        const bool mid = had && t < 1.0f;
+        const double t1 = nowSeconds();
+        if (mid && job.redraw)
+            g_interp.mirrorSave = g_interp.mirror.vram;
+        t_hdVram = g_interp.mirror.vram.data();
+        feed2(g_interp.midStream);
+        Vulkan::ImageHandle image;
+        const double t2 = nowSeconds();
+        double t3 = t2;
+        if (mid)
+        {
+            image = scan2(job).image;
+            t3 = nowSeconds();
+            // The game blends the previous frame's picture into each new one (interp-bridge-1192):
+            // the real frame is drawn again over the in-between one, so that this instance holds
+            // what the main one holds. Its image transfers replay from the frame's start.
+            if (job.redraw)
+            {
+                g_interp.mirror.vram.swap(g_interp.mirrorSave);
+                g_interp.mirror.active = false;
+                suikodenInterpLastFrame(g_interp.realStream);
+                feed2(g_interp.realStream);
+                ++g_interp.statRedrawn;
+            }
+        }
+        t_hdVram = nullptr;
+        if (!job.cpuCheck.empty() && job.cpuCheck.size() == g_interp.mirror.vram.size())
+        {
+            size_t diff = 0;
+            for (size_t i = 0; i < job.cpuCheck.size(); ++i)
+                diff += job.cpuCheck[i] != g_interp.mirror.vram[i];
+            std::fprintf(stderr, "[INTERP] mirror check at frame %llu: %zu bytes differ from the CPU VRAM\n",
+                         (unsigned long long)job.frameId, diff);
+        }
+        ++g_interp.statFrames;
+        g_interp.statPackets += st.packets;
+        g_interp.statMatched += st.matched;
+        g_interp.statBlended += st.blended;
+        g_interp.statRejected += st.rejected;
+        g_interp.statUvVertices += st.uvVertices;
+        g_interp.statUvMatched += st.uvMatched;
+        if (testing)
+        {
+            // SUIKODEN_INTERP_TEST=N: frames N and N+2 blended at the midpoint against the real
+            // frame N+1, all drawn by the second instance.
+            Vulkan::Device &device = *g_interp.device2;
+            if (job.frameId == testAt)
+                g_interp.testA = readImage(device, scan2(job).image);
+            else if (job.frameId == testAt + 1u)
+                g_interp.testTruth = readImage(device, scan2(job).image);
+            else if (image)
+            {
+                const std::vector<uint8_t> m = readImage(device, image);
+                const std::vector<uint8_t> b = readImage(device, scan2(job).image);
+                std::vector<uint8_t> blendAB = b;
+                if (g_interp.testA.size() == b.size())
+                    for (size_t i = 0; i + 4u < b.size(); ++i)
+                        blendAB[i] = uint8_t((unsigned(g_interp.testA[i]) + b[i] + 1u) / 2u);
+                std::fprintf(stderr, "[INTERP] test frames %llu..%llu: PSNR vs real middle picture: interpolated %.2f dB, 50%% blend %.2f dB, repeat A %.2f dB, repeat B %.2f dB (matched %u/%u, blended %u, rejected %u)\n",
+                             (unsigned long long)testAt, (unsigned long long)(testAt + 2u), psnrRgba(m, g_interp.testTruth),
+                             psnrRgba(blendAB, g_interp.testTruth), psnrRgba(g_interp.testA, g_interp.testTruth),
+                             psnrRgba(b, g_interp.testTruth), st.matched, st.packets, st.blended, st.rejected);
+                const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+                const std::string base = std::string(dir ? dir : ".") + "/interp-test-";
+                writePpm(base + "mid.ppm", m);
+                writePpm(base + "truth.ppm", g_interp.testTruth);
+                writePpm(base + "a.ppm", g_interp.testA);
+                writePpm(base + "b.ppm", b);
+                std::fprintf(stderr, "[INTERP] test pictures written\n");
+            }
+        }
+        const double t4 = nowSeconds();
+        if (image)
+            interpPublish(image, job.frameId);
+        const double t5 = nowSeconds();
+        g_interp.timeMatch += t1 - t0;
+        g_interp.timeFeed += t2 - t1;
+        g_interp.timeScan += t3 - t2;
+        g_interp.timeRest += t4 - t3;
+        g_interp.timePublish += t5 - t4;
+    }
+
+    void interpThreadMain()
+    {
+        Util::register_thread_index(0); // its own Granite device
+        for (;;)
+        {
+            InterpJob job;
+            size_t backlog;
+            {
+                std::unique_lock<std::mutex> lock(g_interp.mutex);
+                g_interp.cv.wait(lock, [] { return !g_interp.jobs.empty(); });
+                job = std::move(g_interp.jobs.front());
+                g_interp.jobs.pop_front();
+                backlog = g_interp.jobs.size();
+            }
+            const double start = nowSeconds();
+            {
+                switch (job.kind)
+                {
+                case InterpJob::Kind::Init:
+                    if (!g_interp.failed)
+                        interpInit(job);
+                    break;
+                case InterpJob::Kind::Stop:
+                    g_interp.ready = false;
+                    suikodenInterpResetPrev();
+                    break;
+                case InterpJob::Kind::Frame:
+                    if (g_interp.ready)
+                        interpFrame(job);
+                    break;
+                }
+                if (g_interp.iface2)
+                    g_interp.iface2->flush();
+            }
+            suikodenInterpFree(job.frame);
+            const double now = nowSeconds();
+            g_interp.statBusy += now - start;
+            if (g_interp.ready && now - g_interp.statSince >= 2.0)
+            {
+                const double span = now - g_interp.statSince;
+                const uint64_t n = g_interp.statFrames;
+                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (skipped behind %llu), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
+                             (unsigned long long)n, span, n ? double(g_interp.statPackets) / n : 0.0,
+                             g_interp.statPackets ? 100.0 * double(g_interp.statMatched) / g_interp.statPackets : 0.0,
+                             n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0,
+                             g_interp.statUvVertices ? 100.0 * double(g_interp.statUvMatched) / double(g_interp.statUvVertices) : 0.0,
+                             (unsigned long long)g_interp.statMids, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
+                             backlog);
+                const double ms = n ? 1000.0 / double(n) : 0.0;
+                std::fprintf(stderr, "[INTERP] per frame: pairing %.1f ms, feeding %.1f, scanout %.1f, redraw/test %.1f, readback %.1f\n",
+                             g_interp.timeMatch * ms, g_interp.timeFeed * ms, g_interp.timeScan * ms,
+                             g_interp.timeRest * ms, g_interp.timePublish * ms);
+                g_interp.timeMatch = g_interp.timeFeed = g_interp.timeScan = g_interp.timeRest = g_interp.timePublish = 0.0;
+                g_interp.statSince = now;
+                g_interp.statFrames = g_interp.statPackets = g_interp.statMatched = g_interp.statBlended = g_interp.statRejected = 0;
+                g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = 0;
+                g_interp.statBusy = 0.0;
+            }
+        }
+    }
+
+    // GS worker: interpolation switched off.
+    void interpStop(Pgs &p)
+    {
+        p.interpCapturing = false;
+        suikodenInterpDiscard();
+        InterpJob job;
+        job.kind = InterpJob::Kind::Stop;
+        interpPost(std::move(job));
+    }
+
+    // A DISPFB1 write by the game (in stream order, GS worker): the frame drawn since the last
+    // one is complete and will be shown from the next VBlank on (the VBlank latch reads DISPFB1
+    // before the game's VSync handler writes it). The interpolation thread draws the picture
+    // halfway between the previous frame and this one, to be shown after the previous one.
+    void interpFrameEnd(Pgs &p, uint64_t dispfb)
+    {
+        const uint64_t testAt = interpTestAt();
+        const bool want = !g_interp.failed && (g_interpWanted.load(std::memory_order_acquire) || testAt != 0u);
+        if (!want)
+        {
+            if (p.interpCapturing)
+                interpStop(p);
+            return;
+        }
+        if (!p.interpCapturing)
+        {
+            if (!g_interp.pgs)
+            {
+                g_interp.pgs = &p;
+                g_interp.thread = std::thread(interpThreadMain);
+                g_interp.thread.detach();
+            }
+            // Same starting point as the main instance: VRAM (single-sampled), registers and
+            // the CPU VRAM the HD hook hashes.
+            InterpJob job;
+            job.kind = InterpJob::Kind::Init;
+            constexpr size_t kVram = 4u * 1024u * 1024u;
+            p.iface.flush();
+            const auto *src = static_cast<const uint8_t *>(p.iface.map_vram_read(0, kVram));
+            job.gpuVram.assign(src, src + kVram);
+            job.regs = p.iface.get_register_state();
+            if (const uint8_t *cpu = g_gsPointer ? suikodenGsDrainedVram(g_gsPointer) : nullptr)
+                job.cpuVram.assign(cpu, cpu + kVram);
+            interpPost(std::move(job));
+            p.interpCapturing = true;
+            suikodenInterpDiscard();
+            p.frameId = 0;
+            p.lastSwap = ~0ull;
+            return;
+        }
+        // A rewrite of the same buffer with nothing drawn is not a frame.
+        if (suikodenInterpPending() == 0u)
+            return;
+        ++p.frameId;
+        // Does this frame read the buffer shown while it was drawn (the previous swap)? Then the
+        // real frames are redrawn after the in-between ones; kept on for 30 frames after.
+        {
+            const uint32_t prevFbp = uint32_t(p.lastSwap & 0x1FFu);
+            const uint32_t fbw = uint32_t((p.lastSwap >> 9) & 0x3Fu);
+            const uint32_t blocks = std::max(1u, fbw) * 512u; // up to 512 lines of FBW*64 32-bit pixels
+            if (p.lastSwap != ~0ull && suikodenInterpReadsBlocks(prevFbp * 32u, blocks))
+                p.feedbackFrames = 30;
+            else if (p.feedbackFrames > 0)
+                --p.feedbackFrames;
+            p.lastSwap = dispfb;
+        }
+        size_t backlog;
+        {
+            std::lock_guard<std::mutex> lock(g_interp.mutex);
+            backlog = g_interp.jobs.size();
+        }
+        // Behind: frames are drawn as they are (cheaper, no in-between picture) until it catches
+        // up. Far behind (a long stall): start again from the current state.
+        if (backlog > 120u)
+        {
+            std::fprintf(stderr, "[INTERP] thread %zu frames behind: restarting\n", backlog);
+            interpStop(p);
+            return;
+        }
+        InterpJob job;
+        job.kind = InterpJob::Kind::Frame;
+        job.frame = suikodenInterpTake();
+        job.dispfb = dispfb;
+        job.frameId = p.frameId;
+        job.tick = p.lastTick;
+        // SUIKODEN_INTERP_REDRAW: 1 (default) redraw the real frame after the in-between one when
+        // frames read the previous picture, 0 never (cheaper: in-between pictures then blend the
+        // previous in-between picture).
+        static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return !(v && v[0] == '0'); }();
+        job.redraw = (redrawAllowed && p.feedbackFrames > 0) || testAt != 0u;
+        job.drawMid = backlog <= 2u;
+        job.priv = p.iface.get_priv_register_state();
+        if (job.priv.qwords_lo[9 * 2] == job.priv.qwords_lo[7 * 2])
+            job.priv.qwords_lo[9 * 2] = dispfb;
+        job.priv.qwords_lo[7 * 2] = dispfb;
+        static const uint64_t checkEvery = [] {
+            const char *v = std::getenv("SUIKODEN_INTERP_MIRROR_CHECK");
+            return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
+        }();
+        if (checkEvery && p.frameId % checkEvery == 0u)
+            if (const uint8_t *cpu = g_gsPointer ? suikodenGsDrainedVram(g_gsPointer) : nullptr)
+                job.cpuCheck.assign(cpu, cpu + 4u * 1024u * 1024u);
+        interpPost(std::move(job));
+    }
 }
 
 void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented)
@@ -466,6 +1048,8 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         std::memcpy(p->iface.map_vram_write(0, kVram), vram, kVram);
         p->iface.end_vram_write(0, kVram);
         p->iface.write_register(ParallelGS::RegisterAddr::TEXFLUSH, uint64_t(0));
+        p->interpCapturing = false; // the interpolating instance restarts from this VRAM
+        suikodenInterpDiscard();
         // The global registers the game wrote at boot, from the CPU front end. PRMODECONT
         // (reset value 1, never written by the game) at 0 left every primitive untextured
         // and flat; COLCLAMP at 0 made additive glows wrap round (pgs-shadow-783, -787).
@@ -488,6 +1072,8 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         std::fprintf(stderr, "[PGS] VRAM copied from the CPU rasteriser at VBlank %llu\n", static_cast<unsigned long long>(tick));
     }
     p->lastTick = tick;
+    if (p->interpCapturing && !g_interpWanted.load(std::memory_order_acquire) && interpTestAt() == 0u)
+        interpStop(*p); // frame interpolation switched off
     auto &priv = p->iface.get_priv_register_state();
     for (int i = 0; i < 15; ++i) // PMODE, SMODE1, SMODE2, SRFSH, SYNCH1, SYNCH2, SYNCV, DISPFB1, DISPLAY1,
         priv.qwords_lo[i * 2] = privRegs[i]; // DISPFB2, DISPLAY2, EXTBUF, EXTDATA, EXTWRITE, BGCOLOR
@@ -552,6 +1138,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     p->iface.flush();
     ParallelGS::ScanoutResult result = p->iface.vsync(info);
     ++p->frames;
+
     (void)presented;
     if (result.image)
     {
@@ -598,10 +1185,13 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         slot.fence.reset();
         slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
         p->device.submit(cmd, &slot.fence);
-        auto &ready = p->ring[(p->ringIndex + 2u) % 4u]; // submitted two VBlanks ago
+        slot.frame = p->frameId;
+        const uint32_t readyIndex = (p->ringIndex + 2u) % 4u;
+        auto &ready = p->ring[readyIndex]; // submitted two VBlanks ago
         if (ready.fence)
         {
             ready.fence->wait();
+            // The in-between picture after this frame (drawn when the next frame ended).
             const auto *rgba = static_cast<const uint8_t *>(p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
             {
                 std::lock_guard<std::mutex> frameLock(g_frameMutex);
@@ -610,6 +1200,18 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 g_frameHeight = ready.height;
                 g_frameFlip = ready.flip;
                 ++g_frameSerial;
+                g_midPtr = nullptr;
+                if (p->interpCapturing)
+                    for (auto &m : g_interp.mids) // complete (read back) when ready is set
+                        if (m.ready && m.frame == ready.frame + 1u)
+                        {
+                            g_midPtr = static_cast<const uint8_t *>(g_interp.device2->map_host_buffer(*m.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+                            g_midWidth = m.width;
+                            g_midHeight = m.height;
+                            ++p->statShown;
+                            break;
+                        }
+                g_midSerial = g_frameSerial;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
                 static const bool ink = [] { const char *v = std::getenv("SUIKODEN_TEXT_INK"); return v && v[0] == '1'; }();
@@ -686,8 +1288,66 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     width = g_frameWidth;
     height = g_frameHeight;
     serial = g_frameSerial;
+    g_takenSerial = g_frameSerial;
     g_takenFlip.store(g_frameFlip, std::memory_order_relaxed);
     return true;
+}
+
+// The game's DISPFB1 writes (build copy of ps2_memory.cpp, tools/dma-chain-log.cmake): frame
+// interpolation's frame boundary, queued in order with the GS packets.
+void suikodenGsRecordMarker(uint8_t code, uint32_t value); // tools/gs-packet-record.cmake
+
+void suikodenGsDispfbWrite(uint64_t value)
+{
+    suikodenGsRecordMarker(9u, static_cast<uint32_t>(value)); // GS recorder: the game's display swap
+    static const bool log = [] { const char *v = std::getenv("SUIKODEN_INTERP_LOG"); return v && v[0] == '1'; }();
+    static int logged = 0;
+    if (log && logged < 40)
+    {
+        ++logged;
+        std::fprintf(stderr, "[INTERPLOG] DISPFB1 write %llx\n", (unsigned long long)value);
+    }
+    if (!g_interpWanted.load(std::memory_order_relaxed) && interpTestAt() == 0u)
+        return;
+    if (!pgsReady() || !g_pgs)
+        return;
+    // Called from the game's swap code (sometimes inside its VSync handler): never wait here.
+    // The marker rides in the packet batch (size word with the top bit set), in stream order.
+    if (pgsAsync() && pgsBatchEnabled())
+    {
+        std::lock_guard<std::mutex> lock(g_batchMutex);
+        const size_t at = g_batch.size();
+        const uint32_t marker = kInterpMarker | 8u;
+        g_batch.resize(at + 12u);
+        std::memcpy(g_batch.data() + at, &marker, 4);
+        std::memcpy(g_batch.data() + at + 4u, &value, 8);
+        return;
+    }
+    if (!pgsAsync())
+    {
+        std::lock_guard<std::mutex> lock(g_pgsMutex);
+        if (Pgs *p = pgs())
+            interpFrameEnd(*p, value);
+    }
+}
+
+// The interpolated picture to show before the picture suikodenPgsTakeFrame returned last
+// (frame interpolation).
+bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height)
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    if (!g_midPtr || g_midSerial != g_takenSerial)
+        return false;
+    rgba.assign(g_midPtr, g_midPtr + size_t(g_midWidth) * g_midHeight * 4u);
+    width = g_midWidth;
+    height = g_midHeight;
+    return true;
+}
+
+// Window toggle of frame interpolation (runtime/suikoden5_framegen.cpp).
+void suikodenPgsSetInterpolation(bool on)
+{
+    g_interpWanted.store(on, std::memory_order_release);
 }
 
 // Game frame (flip count) of the picture last returned by suikodenPgsTakeFrame (frame
@@ -729,6 +1389,7 @@ namespace
         std::unordered_map<HdKey, std::filesystem::path, HdKeyHash> files;
         std::unordered_set<uint32_t> bits; // PSM/TW/TH combinations present: most textures skip hashing
         std::unordered_map<HdKey, Vulkan::ImageHandle, HdKeyHash> images; // null: failed to load
+        std::unordered_map<HdKey, Vulkan::ImageHandle, HdKeyHash> images2; // the interpolation thread's device
         std::unordered_set<HdKey, HdKeyHash> missed; // SUIKODEN_HD_LOG: each missing key logged once
         uint64_t hashed = 0, used = 0, loaded = 0;
     };
@@ -942,7 +1603,7 @@ namespace
 }
 
 // CBP and CSM of the texture being set up (paraLLEl-GS clears them in its descriptor).
-uint32_t g_suikodenPgsTexCbp = 0, g_suikodenPgsTexCsm = 0;
+thread_local uint32_t g_suikodenPgsTexCbp = 0, g_suikodenPgsTexCsm = 0;
 
 // paraLLEl-GS (gs_interface.cpp build copy) asks for a replacement before decoding a texture
 // into its cache; called with g_pgsMutex held (from inside gif_transfer).
@@ -959,8 +1620,8 @@ namespace
     {
         const auto &t = desc.tex0.desc;
         if (uint32_t(t.PSM) != kPsmct32 || uint32_t(t.TW) != 10u || uint32_t(t.TH) != 9u || !g_gsPointer ||
-            !suikodenMovieHdActive())
-            return {};
+            !suikodenMovieHdActive() || t_hdVram)
+            return {}; // not on the interpolation thread (the movie lookup tracks frames)
         const uint8_t *vram = suikodenGsDrainedVram(g_gsPointer);
         if (!vram)
             return {};
@@ -993,6 +1654,9 @@ namespace
 
 Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc)
 {
+    // Called from the GS worker and from the interpolation thread (its own CPU VRAM copy).
+    static std::mutex hdMutex;
+    std::lock_guard<std::mutex> hdLock(hdMutex);
     if (g_pgs)
         if (Vulkan::ImageHandle movie = movieHdReplacement(desc))
             return movie;
@@ -1007,15 +1671,19 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
     if (!g_hd.bits.count(key.bits) || tw > 10 || th > 10)
         return {};
     // Uploads reach the front end's VRAM through the asynchronous backend: wait for them.
-    const uint8_t *vram = suikodenGsDrainedVram(g_gsPointer);
+    const uint8_t *vram = t_hdVram ? t_hdVram : suikodenGsDrainedVram(g_gsPointer);
     if (!vram || !hdTextureHash(vram, uint32_t(t.TBP0), uint32_t(t.TBW), psm, 1u << tw, 1u << th, key.tex))
         return {};
     if ((psm == kPsmt8 || psm == kPsmt4) &&
         !hdClutHash(vram, g_suikodenPgsTexCbp, uint32_t(t.CPSM), g_suikodenPgsTexCsm, psm, key.clut))
         return {};
     ++g_hd.hashed;
-    auto cached = g_hd.images.find(key);
-    if (cached == g_hd.images.end())
+    // Images belong to the device of the instance asking (the interpolation thread has its own).
+    const bool second = t_hdVram != nullptr && g_interp.device2;
+    auto &images = second ? g_hd.images2 : g_hd.images;
+    Vulkan::Device &device = second ? *g_interp.device2 : g_pgs->device;
+    auto cached = images.find(key);
+    if (cached == images.end())
     {
         const auto file = g_hd.files.find(key);
         if (file == g_hd.files.end())
@@ -1025,11 +1693,12 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
                              (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0), uint32_t(t.TBW), g_suikodenPgsTexCbp, uint32_t(t.CSA));
             return {};
         }
-        Vulkan::ImageHandle image = hdLoadDds(g_pgs->device, file->second);
+        Vulkan::ImageHandle image = hdLoadDds(device, file->second);
         ++g_hd.loaded;
-        std::fprintf(stderr, "[HD] %s %s (%ux%u texture)\n", image ? "loaded" : "FAILED to load",
-                     file->second.filename().string().c_str(), 1u << tw, 1u << th);
-        cached = g_hd.images.emplace(key, image).first;
+        if (!second)
+            std::fprintf(stderr, "[HD] %s %s (%ux%u texture)\n", image ? "loaded" : "FAILED to load",
+                         file->second.filename().string().c_str(), 1u << tw, 1u << th);
+        cached = images.emplace(key, image).first;
     }
     if (cached->second)
     {

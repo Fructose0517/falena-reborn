@@ -1,0 +1,44 @@
+// Geometric frame interpolation (README "Frame interpolation from GS packets"): the CPU part,
+// runtime/suikoden5_interp.cpp. The GS worker captures each frame's packets and hands the frame
+// over; the interpolation thread (runtime/suikoden5_pgs.cpp) keeps the previous frame, builds
+// the in-between stream and keeps a CPU copy of VRAM for the HD texture hook.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+struct SuikodenInterpStats
+{
+    uint32_t packets = 0, matched = 0, blended = 0, rejected = 0;
+    uint32_t uvVertices = 0, uvMatched = 0; // vertices of unmatched packets, and those paired by texture coordinate
+};
+
+struct SuikodenInterpFrame; // one frame's packets (opaque)
+
+// A CPU copy of GS local memory kept by applying host-to-local image transfers in stream order.
+struct SuikodenVramMirror
+{
+    std::vector<uint8_t> vram; // 4 MiB
+    uint64_t bitbltbuf = 0, trxpos = 0, trxreg = 0;
+    uint32_t x = 0, y = 0;
+    bool active = false;
+};
+
+// GS worker side.
+void suikodenInterpCapture(const void *data, size_t size);
+size_t suikodenInterpPending();
+bool suikodenInterpReadsBlocks(uint32_t first, uint32_t count);
+SuikodenInterpFrame *suikodenInterpTake(); // the captured frame (null when empty)
+void suikodenInterpDiscard();              // drops the frame being captured
+
+// Interpolation thread side.
+void suikodenInterpFree(SuikodenInterpFrame *frame);
+// Fills out with frame's stream, matched packets blended toward the previous frame at t
+// (0 = previous, 1 = frame), as [u32 size][data] records. False when there was no previous
+// frame. The frame becomes the previous one unless keepPrev (it is not freed here).
+bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &out, float t, SuikodenInterpStats *stats, bool keepPrev);
+void suikodenInterpLastFrame(std::vector<uint8_t> &out); // the previous frame as drawn
+void suikodenInterpResetPrev();
+// Applies the image transfers of one packet to the mirror.
+void suikodenInterpMirrorPacket(SuikodenVramMirror &m, const uint8_t *data, uint32_t size);

@@ -26,7 +26,9 @@ std::mutex g_suikodenGsRecordMutex;
 // recording: 1 = VIF1 MSKPATH3 (value = mask bit), 2 = VIF1 FLUSH/FLUSHE/FLUSHA
 // (value = opcode), 3 = VIF1 MSCAL/MSCNT (value = start PC or ~0), 5 = PATH3
 // packet queued while masked (value = bytes), 6 = masked PATH3 queue flushed
-// (value = packets).
+// (value = packets), 7 = bytes released by a PATH3 window, 8 = displayed-frame
+// flip seen at VBlankStart (value = flip count), 9 = the game's DISPFB1 write (value = low
+// word; frame interpolation's frame boundary).
 void suikodenGsRecordMarker(uint8_t code, uint32_t value)
 {
     if (!g_suikodenGsRecord.load(std::memory_order_relaxed))

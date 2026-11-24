@@ -5223,3 +5223,165 @@ Results:
 - `SUIKODEN_WIDESCREEN_BACKDROP=0` turns the pass off.
 - `=log` lists the hash of every texture a wide textured strip samples, for adding other
   backdrops to `kBackdropHashes`.
+
+## Frame interpolation from GS packets (experimental, 2026-11-24)
+
+At 60 fps the game already updates every frame, so 120/144 Hz needs in-between pictures.
+Frame generation (`SUIKODEN_FRAMEGEN=1`) estimates motion from the finished pictures. This
+experiment instead draws the in-between picture from the game's own geometry.
+`SUIKODEN_FRAMEGEN=geometry` (F7 toggles) turns it on; the default is off.
+
+**Why it can work.** We recorded VU1 inputs and GS packets at the Lordlake street, the forest
+and the Lordlake bridge (`interp-street-1164`, `interp-street-gs-1165`,
+`interp-bridge-gs-1198`).
+- Nearly every packet of one frame has a twin in the next with the same structure: the same
+  GIF tags, the same A+D registers, the same vertex count. 99.3-99.9% of the packets pair
+  up. Only vertex values differ (XYZ, Z, STQ, fog, colour).
+- At the street walk, vertices move 2.5 px per frame at the median and 17 px at the 99th
+  percentile. 0.25% of vertices flip their drawing (ADC) bit.
+- So the in-between picture is frame B's own stream, with each paired packet's vertex
+  values blended halfway toward frame A's. Everything else is B's: register writes,
+  texture uploads and unpaired packets.
+
+**How it works.**
+- **Pairing.** `runtime/suikoden5_interp.cpp` pairs packets by a signature: the GIF tags plus
+  the A+D register addresses. It uses a Myers diff, aligned from the end of the frame.
+- **Blending.** A paired packet is blended only if its register values are equal and no
+  vertex jumps more than 128 px. Otherwise B's packet is used as is.
+- **Skinned characters.** Their vertex count changes every frame (VU1 culls back faces), so
+  their packets do not pair. Their vertices are paired by texture coordinate instead: S/Q
+  and T/Q stay the same from frame to frame, and the nearest vertex on screen wins. This
+  pairs 50-80% of them; the rest move by their packet's mean displacement.
+- **Second instance.** A second paraLLEl-GS instance (`runtime/suikoden5_pgs.cpp`) draws the
+  in-between picture. Its scanout is read back and published together with the frame
+  before it.
+- **Display.** The window shows that frame for the first half of the frame interval, then
+  the in-between picture.
+
+**Frame boundaries are the game's display swaps.**
+- Splitting the stream at VBlanks failed on the bridge. Sometimes two frames arrived before
+  one VBlank and none before the next, so a segment held 0 or 2 frames
+  (`interp-bridge-log-1178`).
+- The boundary is now the game's own DISPFB1 write: the `sceGsSwapDBuffDc` stub
+  (`tools/ee-gs-image.cmake`) and the privileged-register store
+  (`tools/dma-chain-log.cmake`). It is queued in stream order as a marker inside the
+  paraLLEl-GS packet batch. The GS recorder logs it as marker 9.
+- Our VBlank latch reads DISPFB1 before the game's VSync handler writes it. So a frame is
+  shown from the VBlank after its swap, and the in-between picture after frame k-1 is ready
+  when frame k ends, before frame k is shown. The in-between picture is shown in the
+  second half of frame k-1's time, so it adds no latency.
+
+**Pitfalls found.**
+- **Deadlock.** Each paraLLEl-GS flush ends a Granite frame context, which waits for every
+  command buffer still being recorded. So the main instance is flushed before the second
+  one works, and the second one is always left flushed. Otherwise the game froze after
+  three frames (`interp-forest-1182`).
+- **Feedback from the previous frame.** The game blends the previous frame's picture into
+  each new one; the bridge shows this as visible motion-blur ghosting. When the second
+  instance's other buffer held an in-between picture, its copy of the real frame differed
+  from the main instance's at 32.6 dB (`interp-bridge-1192`). It now redraws the real frame
+  over each in-between picture: 56-57 dB (`interp-bridge-1193`, `-1199`).
+
+**Quality** (`SUIKODEN_INTERP_TEST=N`, with `SUIKODEN_INTERP_LOG=1` for per-frame lines). The
+test blends frames N and N+2 at the midpoint and compares the result with the real frame
+N+1. All four pictures are drawn by the second instance.
+
+| Scene | In-between | 50% blend | Repeat A | Repeat B | Attempt |
+|---|---|---|---|---|---|
+| Palace dialogue, camera pan | 28.0 dB | 25.4 | 22.1 | 23.8 | `interp-test-1168` (VBlank segments) |
+| Forest | 31.1 dB | 28.0 | 26.2 | 26.2 | `interp-forest-before-battle-1172` (VBlank segments) |
+| Bridge walk, frame 450 | 27.2 dB | 31.1 | 26.4 | 26.2 | `interp-bridge-1199` |
+
+- On the bridge, the 50% blend scores higher than the in-between picture. The real frames
+  there carry the game's motion blur and water texture animation, and PSNR rewards the
+  blend's blur.
+- The geometry is placed correctly: the characters stand halfway between A and B
+  (`interp-bridge-1199/characters-a-truth-mid-b.png`).
+- The real frames show the game's own ghosting; the in-between picture shows less of it.
+- Remaining visible defect: a short notch on the bridge parapet where a packet is not
+  blended (`interp-bridge-1193/crop-a-truth-mid-b.png`).
+
+**Cost: not yet usable at 60 fps.** Bridge, 60 fps mode, flips/s:
+
+| Configuration | Flips/s | Attempt |
+|---|---|---|
+| Off | 59.0 | `perf-bridge-off2-1205` |
+| Pairing only (`SUIKODEN_INTERP_DEBUG=1`) | 56.9 | `perf-bridge-dbg1-1202` |
+| In-between picture, no redraw (`=2`) | 46.2 | `perf-bridge-dbg2-1203` |
+| Full | 32-37 | `perf-bridge-geom-1201`, `-geom2-1204` |
+
+- **CPU.** The pairing costs nothing. The second instance's front end runs on the GS worker,
+  which was already nearly full at 60 fps.
+- **GPU.** Each extra draw at x16 supersampling costs about as much as the game's own
+  frame. The GPU is at 50-58% with interpolation off and 80-86% at 32 fps with it on
+  (`nvidia-smi.log` in both attempts). Three draws per frame cannot fit in 16.7 ms on
+  this GPU.
+- **To get to 60 fps:**
+  - Give the second instance its own thread. Two threads on one Granite device need the
+    frame-context switch taken out of paraLLEl-GS's flush, and thread-local copies of the
+    scanout pool and the HD-hook globals.
+  - Give the HD texture hook a CPU VRAM copy at the right stream position. It now hashes the
+    CPU front end's VRAM, which on another thread or later in the stream holds different
+    textures in reused slots.
+  - Skip the redraw of the real frame when a frame does not read the other display buffer.
+  - Spend less GPU time on the in-between pictures, for example x4 supersampling for them.
+    This trades sharpness against smoothness.
+
+**Cheaper in-between pictures** (Lordlake street walk, 60 fps mode; street without
+interpolation: 55.6 flips/s, `perf-street-off-1206`).
+- The street's frames also read the previous display buffer, so the real frame is redrawn
+  every frame there too. The redraw is skipped only when no frame in the last 30 sampled
+  the previous swap's buffer (TEX0 TBP0 inside it).
+- `SUIKODEN_INTERP_SS` sets the second instance's supersampling. With x4 its picture is 2x
+  (1280x896), and the window scales it up.
+
+| Second instance | Flips/s | GPU | Attempt |
+|---|---|---|---|
+| x16 (as the main) | 38.4 | - | `perf-street-geom-1210` |
+| x4 | 50.3 | 88-94% | `perf-street-ss4-1211` |
+| x1 | 51.6 | 79-83% | `perf-street-ss1-1212` |
+
+- x4 and x1 give the same flips/s, so the GS worker thread is the limit; a thread of its
+  own would remove it.
+- The GPU is close behind. The main instance alone (x16, 4x output) uses about half of this
+  RTX 5070 Ti at 60 fps, and two more draws per frame (in-between and redraw) leave little
+  headroom even at x1.
+
+**Own thread and Vulkan device (2026-11-24).** The second instance now runs on its own thread,
+with its own Vulkan device, and draws at x4 by default (`SUIKODEN_INTERP_SS`, up to x8).
+- **Hand-off.** At each DISPFB1 marker the GS worker hands the frame's packets over through a
+  queue; the frame buffers are recycled.
+- **What the thread does.** It pairs the packets, draws the in-between picture (and the real
+  frame after it when frames read the previous picture), reads the result back, and
+  publishes it for the frame before.
+- **Falling behind.** With more than 2 frames queued, frames are drawn without an in-between
+  picture until the thread catches up. Only past 120 queued frames does it restart.
+- **HD textures.** The hook hashes textures from the thread's own CPU VRAM copy, kept by
+  replaying each frame's host-to-local transfers (`suikodenInterpMirrorPacket`). It matched
+  the runtime's VRAM byte for byte (`SUIKODEN_INTERP_MIRROR_CHECK=120`, `interp-thread-1213`).
+  Replacement images are cached per device. HD movie frames are not replaced on this thread.
+- **Why a second device.**
+  - Sharing the main Granite device failed. Each paraLLEl-GS flush ends a frame context, which
+    waits for the other thread's recording.
+  - Ending contexts only at VBlanks let per-frame garbage grow until all 16 GB of GPU memory
+    were used, and the game fell to 3-10 fps (`perf-bridge-c4-1224`).
+  - The build copies' shared statics are now per thread: the scanout image pool, the 4x
+    flag, and the texture's CBP/CSM for the HD hook. The 4x scanout program is kept from the
+    first (main) instance.
+
+Results, 60 fps mode, x4 in-between pictures:
+
+| Scene | Off | Interpolation | In-between pictures | Attempt |
+|---|---|---|---|---|
+| Bridge walk | 56.9 flips/s | 55.5 | 112 of 121 frames (9 skipped behind) | `perf-bridge-final-off-1233`, `perf-bridge-final-1232` |
+| Lordlake street walk | 57.0 | 56.7 | all | `perf-street-off3-1222`, `perf-street-dev2-r1-1228` |
+
+- **Thread cost**, per frame on the bridge's heaviest shot: pairing 2 ms, feeding 7 ms,
+  redraw 6 ms, readback 1 ms. At about 5,000 packets per frame the thread is close to
+  full.
+- **Quality test** (all four pictures at x4, so on the same scale): bridge 27.3 dB against
+  30.5 for a 50% blend (`interp-thr-test-1230`); forest 31.9 against 33.8
+  (`interp-thr-test-1231`). The plain blend still scores higher wherever textures animate
+  (water, haze), but by eye the in-between picture is a clean frame with the geometry
+  halfway.
+- **Not judged yet:** how 120/144 Hz looks in play (user).

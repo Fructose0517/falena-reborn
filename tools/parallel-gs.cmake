@@ -42,7 +42,7 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         file(READ "${SUIKODEN_PGS_ROOT}/gs/gs_interface.cpp" iface)
         file(READ "${SUIKODEN_PGS_ROOT}/gs/gs_renderer.cpp" rend)
         suikoden_replace_once(iface "#include \"gs_interface.hpp\"\n"
-            "#include \"gs_interface.hpp\"\nnamespace ParallelGS { struct TextureDescriptor; }\nVulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc);\nextern uint32_t g_suikodenPgsTexCbp, g_suikodenPgsTexCsm;\n")
+            "#include \"gs_interface.hpp\"\nnamespace ParallelGS { struct TextureDescriptor; }\nVulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc);\nextern thread_local uint32_t g_suikodenPgsTexCbp, g_suikodenPgsTexCsm;\n")
         # The descriptor drops CBP/CSM (the palette lives in a palette bank); the HD hash reads
         # the palette from VRAM at the texture's CBP, so keep them for suikodenPgsReplacement.
         suikoden_replace_once(iface
@@ -73,7 +73,7 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         # has waited for that frame context (4 contexts by default, at most 8).
         suikoden_replace_once(rend
             "ScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n"
-            "static Vulkan::ImageHandle suikodenScanoutImage(Vulkan::Device &device, const Vulkan::ImageCreateInfo &info, unsigned role, bool pooled)\n{\n\tif (!pooled)\n\t\treturn device.create_image(info);\n\tstatic Vulkan::ImageHandle *pool = new Vulkan::ImageHandle[3 * 10]; // never freed: lives until exit\n\tstatic unsigned next[3] = {};\n\tVulkan::ImageHandle &slot = pool[role * 10 + (next[role]++ % 10)];\n\tif (!slot || slot->get_width() != info.width || slot->get_height() != info.height || slot->get_format() != info.format)\n\t\tslot = device.create_image(info);\n\treturn slot;\n}\n\nScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n")
+            "static Vulkan::ImageHandle suikodenScanoutImage(Vulkan::Device &device, const Vulkan::ImageCreateInfo &info, unsigned role, bool pooled)\n{\n\tif (!pooled)\n\t\treturn device.create_image(info);\n\tstatic thread_local Vulkan::ImageHandle *pool = new Vulkan::ImageHandle[3 * 10]; // per thread (frame interpolation), never freed\n\tstatic thread_local unsigned next[3] = {};\n\tVulkan::ImageHandle &slot = pool[role * 10 + (next[role]++ % 10)];\n\tif (!slot || slot->get_width() != info.width || slot->get_height() != info.height || slot->get_format() != info.format)\n\t\tslot = device.create_image(info);\n\treturn slot;\n}\n\nScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n")
         suikoden_replace_once(rend
             "\t\t\tcircuit1 = device->create_image(image_info);\n"
             "\t\t\tcircuit1 = suikodenScanoutImage(*device, image_info, 0, high_resolution_scanout);\n")
@@ -83,6 +83,8 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         suikoden_replace_once(rend
             "\tauto merged = device->create_image(image_info);\n"
             "\tauto merged = suikodenScanoutImage(*device, image_info, 2, high_resolution_scanout);\n")
+        # Frame interpolation (README "Frame interpolation from GS packets") runs a second
+        # instance on its own thread and Vulkan device: the scanout image pool is per thread.
         suikoden_replace_once(rend
             "void GSRenderer::recycle_image_handle(Vulkan::ImageHandle image)\n{\n"
             "void GSRenderer::recycle_image_handle(Vulkan::ImageHandle image)\n{\n\tif (image->get_format() != VK_FORMAT_R8G8B8A8_UNORM)\n\t\treturn; // HD replacement images (runtime/suikoden5_pgs.cpp) stay out of the pool\n")
@@ -98,10 +100,10 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
                 "ScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n                                uint32_t sampling_rate_x_log2, uint32_t sampling_rate_y_log2,\n                                const Vulkan::Image *promoted1, const Vulkan::Image *promoted2)\n{\n\tconst bool suikodenWant4x = g_suikodenPgsOutputScale == 4 && g_suikodenSampleQuad4x &&\n\t                            sampling_rate_x_log2 == 2 && sampling_rate_y_log2 == 2 && !promoted1 && !promoted2;\n#define SUIKODEN_SCALE (high_resolution_scanout ? (suikodenWant4x ? 4u : 2u) : 1u)\n")
             suikoden_replace_once(rend
                 "#include \"gs_renderer.hpp\"\n"
-                "#include \"gs_renderer.hpp\"\nextern int g_suikodenPgsOutputScale; // runtime/suikoden5_pgs.cpp\nstatic Vulkan::Program *g_suikodenSampleQuad4x = nullptr;\nstatic bool g_suikodenCurrent4x = false;\n")
+                "#include \"gs_renderer.hpp\"\nextern int g_suikodenPgsOutputScale; // runtime/suikoden5_pgs.cpp\nstatic Vulkan::Program *g_suikodenSampleQuad4x = nullptr;\nstatic thread_local bool g_suikodenCurrent4x = false;\n")
             suikoden_replace_once(rend
                 "\tsample_quad[1] = device_->request_program(shaders.quad, shaders.sample_circuit[1]);\n"
-                "\tsample_quad[1] = device_->request_program(shaders.quad, shaders.sample_circuit[1]);\n\t{\n\t\tstatic const uint32_t suikodenSpv[] = {\n#include \"${suikoden_4x_spv}\"\n\t\t};\n\t\tVulkan::Shader *suikoden4x = device_->request_shader(suikodenSpv, sizeof(suikodenSpv), &shaders.sample_circuit[0]->get_layout());\n\t\tg_suikodenSampleQuad4x = suikoden4x ? device_->request_program(shaders.quad, suikoden4x) : nullptr;\n\t}\n")
+                "\tsample_quad[1] = device_->request_program(shaders.quad, shaders.sample_circuit[1]);\n\t{\n\t\tstatic const uint32_t suikodenSpv[] = {\n#include \"${suikoden_4x_spv}\"\n\t\t};\n\t\tVulkan::Shader *suikoden4x = device_->request_shader(suikodenSpv, sizeof(suikodenSpv), &shaders.sample_circuit[0]->get_layout());\n\t\tif (!g_suikodenSampleQuad4x) g_suikodenSampleQuad4x = suikoden4x ? device_->request_program(shaders.quad, suikoden4x) : nullptr; // the main instance's device (the interpolation instance never scans out 4x)\n\t}\n")
             suikoden_replace_once(rend
                 "\tcmd.set_program(sample_quad[promoted ? 1 : 0]);\n"
                 "\tcmd.set_program(g_suikodenCurrent4x ? g_suikodenSampleQuad4x : sample_quad[promoted ? 1 : 0]);\n")
@@ -160,7 +162,8 @@ endif()
 
 function(suikoden_add_parallel_gs target)
     if(SUIKODEN_PGS_FOUND)
-        target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_pgs.cpp")
+        target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_pgs.cpp"
+                                         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_interp.cpp") # frame interpolation
         target_link_libraries(${target} PRIVATE parallel-gs parallel-gs-dump)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../external/xxhash")
     else()

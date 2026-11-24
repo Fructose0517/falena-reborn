@@ -15,6 +15,17 @@ function(suikoden_patch_ee_gs_image runtime_root)
     suikoden_replace_once(gs
         "        uint32_t sbp = (static_cast<uint32_t>(img.vram_addr) * 2048u) / 256u;"
         "        uint32_t sbp = static_cast<uint32_t>(img.vram_addr); // block address (word / 64)")
+    # Frame interpolation's frame boundary (README "Frame interpolation from GS packets"): the
+    # game swaps display buffers through sceGsSwapDBuffDc; each swap ends a frame.
+    string(FIND "${gs}" "        applyGsDispEnv(runtime, db.disp[which]);\n" swap_at)
+    if(swap_at EQUAL -1)
+        message(FATAL_ERROR "ee-gs-image: sceGsSwapDBuff display write not found")
+    endif()
+    string(REPLACE "        applyGsDispEnv(runtime, db.disp[which]);\n"
+                   "        applyGsDispEnv(runtime, db.disp[which]);\n        suikodenGsDispfbWrite(db.disp[which].dispfb);\n" gs "${gs}")
+    suikoden_replace_once(gs "        applyGsDispEnv(runtime, env);\n"
+                             "        applyGsDispEnv(runtime, env);\n        suikodenGsDispfbWrite(env.dispfb);\n")
+    string(PREPEND gs "#include <cstdint>\nvoid suikodenGsDispfbWrite(uint64_t value); // runtime/suikoden5_pgs.cpp\n")
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_gs.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

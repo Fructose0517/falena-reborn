@@ -14,7 +14,15 @@ function(suikoden_patch_dma_chain_log runtime_root)
     suikoden_replace_once(memory
         "                    const int kMaxChainTags = 4096;\n"
         "                    const int kMaxChainTags = 1 << 20;\n")
-    suikoden_replace_once(memory "#include <atomic>\n" "#include <atomic>\n#include <cstdio>\n#include <cstdlib>\n")
+    suikoden_replace_once(memory "#include <atomic>\n" "#include <atomic>\n#include <cstdio>\n#include <cstdlib>\nvoid suikodenGsDispfbWrite(uint64_t value); // runtime/suikoden5_pgs.cpp (frame interpolation)\n")
+    # The game's DISPFB1 writes end a frame for frame interpolation (README "Frame
+    # interpolation from GS packets"): in program order with the frame's GS packets.
+    suikoden_replace_once(memory
+        "        else if (uint64_t *reg = gsRegPtr(gs_regs, address))\n        {\n            *reg = value;\n        }\n        return;\n"
+        "        else if (uint64_t *reg = gsRegPtr(gs_regs, address))\n        {\n            *reg = value;\n            if (regOff == 0x70u)\n                suikodenGsDispfbWrite(value);\n        }\n        return;\n")
+    suikoden_replace_once(memory
+        "            uint64_t newVal = (*reg & ~mask) | ((uint64_t)value << (off * 8));\n            *reg = newVal;\n"
+        "            uint64_t newVal = (*reg & ~mask) | ((uint64_t)value << (off * 8));\n            *reg = newVal;\n            if (regOff == 0x70u && off == 0u)\n                suikodenGsDispfbWrite(newVal);\n")
     suikoden_replace_once(memory
         "                    int tagsProcessed = 0;\n"
         "                    int tagsProcessed = 0;\n                    const uint32_t suikodenChainStart = tagAddr;\n                    uint64_t suikodenLastTag = 0;\n")

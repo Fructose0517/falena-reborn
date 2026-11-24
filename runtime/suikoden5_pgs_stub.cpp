@@ -12,3 +12,6 @@ bool suikodenPgsGpuOnly() { return false; }
 void suikodenPgsCopyVram(uint8_t *, size_t) {}
 
 uint64_t suikodenPgsTakenFlip() { return 0; }
+bool suikodenPgsTakeMid(std::vector<uint8_t> &, uint32_t &, uint32_t &) { return false; }
+void suikodenPgsSetInterpolation(bool) {}
+void suikodenGsDispfbWrite(uint64_t) {}
