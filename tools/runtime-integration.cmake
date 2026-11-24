@@ -77,6 +77,11 @@ function(suikoden_attach_generated_code)
         "        g_suikodenPresentationRequested.store(true, std::memory_order_release);\n")
     suikoden_replace_once(runtime "#include <atomic>\n"
         "#include <atomic>\n\nstd::atomic<bool> g_suikodenPresentationRequested{true};\n")
+    # Widescreen backdrop (runtime/suikoden5_widescreen_backdrop.cpp): texture uploads are
+    # hashed where packets reach the GS, in the order the GS sees them.
+    suikoden_replace_once(runtime "                                    { m_gs.processGIFPacket(data, size); });"
+        "                                    { suikodenTrackGsUploads(data, size); m_gs.processGIFPacket(data, size); });")
+    suikoden_replace_once(runtime "#include <thread>\n" "#include <thread>\nvoid suikodenTrackGsUploads(const uint8_t *data, uint32_t size);\n")
     # The window swapped without vsync, paced only by a 60 FPS software timer
     # that drifts against both the monitor and emulated vblank: torn and
     # unevenly held movie frames (README "Movie flicker"). Swap on the monitor's

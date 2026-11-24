@@ -35,6 +35,7 @@
 #include <cstdint>
 
 extern int g_suikodenWidescreen; // runtime/suikoden5_overrides.cpp
+void suikodenWidescreenBackdrop(uint8_t *data, uint32_t size);
 
 namespace
 {
@@ -701,6 +702,7 @@ namespace
 // sees all paths because the movie's TEX0/TEX1 come in a separate setup packet.
 const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1)
 {
+    suikodenWidescreenBackdrop(data, sizeBytes); // runtime/suikoden5_widescreen_backdrop.cpp (TEX0 comes by PATH2)
     static thread_local std::vector<uint8_t> none;
     std::vector<uint8_t> &extra = path1 ? const_cast<std::vector<uint8_t> &>(hudPass(data, sizeBytes)) : none;
     if (!path1)

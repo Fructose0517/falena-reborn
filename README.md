@@ -5067,8 +5067,7 @@ Forest, q3/q4 battle transition, q5 the Queen and Ferid); bridge walk: `bridge-w
 - **Ferid (q5): scene staging.** Frame by frame (`q5-cull-1069`), Ferid stands at the right
   edge of the 16:9 picture before the cut that shows him beside the Queen: the scene places
   him just outside the 4:3 frame and moves him for the next shot.
-- **Bridge walk:** the distant mountains are a flat backdrop in the world, narrower than the
-  16:9 view (`regress-async-1015/d80-gpu.png`); not fixed yet.
+- **Bridge walk: fixed**, see "Widescreen: the Sol-Falena backdrop".
 - **Prince's cheek (q1, user: the black area under the hair): fixed**, see the next section.
   The first explanation recorded here (Lyon's model behind the Prince) was wrong: the
   texture labels were swapped (`3c70476a67fd` is the Prince's texture, `2d4327f853b6`
@@ -5136,3 +5135,37 @@ continuations around the texture (`harb-defer-1108`), so it was replaced.
 - Animation phase only: name entry and the forest (`reg2-*-1115/1116`, `-1121/1122`); with
   the first version also the scripted battle, the Sol-Falena panorama, the Talgeyl dialogue
   and the battle transition (`reg-*-1099..1106`).
+
+## Widescreen: the Sol-Falena backdrop (2026-11-24)
+
+On the bridge to the palace (user state, `private/states/bridge-backdrop.state`) the
+mountains ended about 2.5% from each edge of the 16:9 picture, with bare sky colour
+beyond (`bridge-q2-1125`). Disabling the per-object frustum test changes nothing
+(`bridge-nocull-1127`): the backdrop really ends there.
+
+**What the backdrop is** (`bridge-gs-1126`): four quads (mountains and sky, left and right
+halves), sent as 9-vertex triangle strips (ST/RGBAQ/XYZF2). They are textured with one
+128x128 texture with CLAMP REPEAT, whose TEX0 arrives in a PATH2 setup packet. Their outer
+edges are slanted in perspective, from x=-8 at the top to x=24 at the horizon (PS2
+pixels), so the 4:3 view never showed them.
+
+PCSX2's widescreen patch widens the camera the same way ours does, so it has the same gap.
+The user's PCSX2 recording does not: it is 4:3 stretched to 16:9 (its harbour view has the
+4:3 field of view).
+
+**Fix** (`runtime/suikoden5_widescreen_backdrop.cpp`):
+- Texture uploads are hashed where packets reach the GS (`suikodenTrackGsUploads` on the
+  GIF arbiter output, in GS order). They are keyed by destination block, and an entry is
+  dropped when another upload overlaps it.
+- When a strip samples a known backdrop texture (hash `5977057CB58AB89E`, these
+  mountains), its vertices within 96 pixels of a screen edge move 64 pixels past it.
+- S, T, Q, Z and fog are affine in screen space on a planar triangle, so they are
+  re-evaluated on the plane of the vertex's largest original triangle. The billboard
+  continues along its own plane, and the texture repeats.
+
+Results:
+- Mountains edge to edge at the start of the walk (`bridge-bdlog-1134`) and through it
+  (`bridge-walk2-1135/sheet.png`).
+- `SUIKODEN_WIDESCREEN_BACKDROP=0` turns the pass off.
+- `=log` lists the hash of every texture a wide textured strip samples, for adding other
+  backdrops to `kBackdropHashes`.

@@ -225,6 +225,7 @@ namespace
     suikoden_replace_once(memory "#include <map>\n#include <string>\n"
         "#include <map>\n#include <string>\n#include <vector>\nconst std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1);\nconst std::vector<uint8_t> &suikodenWidescreenHudPre();\n")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_widescreen_hud.cpp")
+    target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_widescreen_backdrop.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
     endif()
