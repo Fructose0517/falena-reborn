@@ -4781,6 +4781,25 @@ Results (mean game frames/s, last partial second dropped):
 The street, palace and boat-scene start are bit-identical to the captures before the
 change (`reg3-*-1147..1149` against `reg2-*-d1`).
 
+Second round:
+- **Backdrop pass gated:** it ran a lock, a map lookup and two vector allocations for every
+  3D strip, 4.3% of the game thread (`f60-harb-prof2-1152`). It now checks only while a slot
+  holds a backdrop texture (an atomic count), and only after the hash matches.
+- **GIF arbiter buffers pooled** (`suikoden_patch_gif_arbiter`, thread-local pool of 64):
+  roughly neutral on its own (`f60-harb-pool-1154`/`-1155`).
+- **EE timers:** `advanceEeTimers`, called at every scheduler checkpoint, looked up
+  GIF_STAT in the register hash map each time and divided by the EE clock per timer
+  (~4%). The GIF_STAT entry is now cached, since the map is only cleared at
+  initialisation and its nodes do not move, and the whole-second split is skipped for
+  short intervals. Exact.
+
+| Scene | After round 1 | After round 2 | Attempts |
+|---|---|---|---|
+| Harbour (`bridge-walk`) | 57.4-59.8 | 59.8, 59.9 mean (min 59.4) | `f60-harb-tmr-1157`/`-1158` |
+| Scripted battle | 54.4-59.9 | 59.4-60.0 apart from seconds 6-8 (48-57, the battle opening) | `f60-battle-tmr-1159` |
+
+Bit-identical again (`reg4-*` against `reg2-*-d1`).
+
 ## Frame generation (opt-in, 2026-11-24)
 
 The game draws 30 pictures per second (60 with `SUIKODEN_FPS60=1`); a 120-240 Hz display

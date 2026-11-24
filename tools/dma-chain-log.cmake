@@ -226,6 +226,16 @@ namespace
         "#include <map>\n#include <string>\n#include <vector>\nconst std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1);\nconst std::vector<uint8_t> &suikodenWidescreenHudPre();\n")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_widescreen_hud.cpp")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_widescreen_backdrop.cpp")
+    # EE timers advance at every scheduler checkpoint (README "60 fps: batched paraLLEl-GS
+    # packets"): the GIF_STAT lookup is cached (the register map is only cleared at
+    # initialisation, and unordered_map nodes do not move) and the whole-second split
+    # is skipped for the usual short intervals.
+    suikoden_replace_once(memory
+        "    auto gifStatIt = m_ioRegisters.find(kGifStat);\n    if (gifStatIt != m_ioRegisters.end())\n        gifStatIt->second &= ~kGifFqcMask;\n"
+        "    static uint32_t *suikodenGifStat = nullptr;\n    if (!suikodenGifStat)\n    {\n        auto gifStatIt = m_ioRegisters.find(kGifStat);\n        if (gifStatIt != m_ioRegisters.end())\n            suikodenGifStat = &gifStatIt->second;\n    }\n    if (suikodenGifStat)\n        *suikodenGifStat &= ~kGifFqcMask;\n")
+    suikoden_replace_once(memory
+        "        const uint64_t wholeSeconds = eeCycles / kEeClockHz;\n        const uint64_t remainingCycles = eeCycles % kEeClockHz;\n"
+        "        const uint64_t wholeSeconds = eeCycles < kEeClockHz ? 0u : eeCycles / kEeClockHz;\n        const uint64_t remainingCycles = eeCycles < kEeClockHz ? eeCycles : eeCycles % kEeClockHz;\n")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
     endif()
@@ -234,6 +244,34 @@ namespace
     endif()
     get_target_property(sources ps2_runtime SOURCES)
     list(FILTER sources EXCLUDE REGEX "(^|/)src/lib/ps2_memory\\.cpp$")
+    set_property(TARGET ps2_runtime PROPERTY SOURCES "${sources}")
+    target_sources(ps2_runtime PRIVATE "${output}")
+endfunction()
+
+# GIF arbiter packet buffers (README "60 fps: batched paraLLEl-GS packets"): every packet
+# was copied into a freshly allocated vector; the vectors are now kept in a small
+# thread-local pool and reused (heap allocations were ~4% of the game thread at the
+# harbour, f60-harb-callers2-1153).
+function(suikoden_patch_gif_arbiter runtime_root)
+    set(source "${runtime_root}/src/lib/gs/ps2_gif_arbiter.cpp")
+    set(output "${CMAKE_BINARY_DIR}/suikoden_ps2_gif_arbiter.cpp")
+    file(READ "${source}" arbiter)
+    suikoden_replace_once(arbiter "#include <cstring>\n"
+        "#include <cstring>\n#include <vector>\n\nnamespace\n{\n    thread_local std::vector<std::vector<uint8_t>> t_suikodenPacketPool;\n}\n")
+    suikoden_replace_once(arbiter
+        "    pkt.data.resize(sizeBytes);\n    std::memcpy(pkt.data.data(), data, sizeBytes);\n"
+        "    if (!t_suikodenPacketPool.empty())\n    {\n        pkt.data = std::move(t_suikodenPacketPool.back());\n        t_suikodenPacketPool.pop_back();\n    }\n    pkt.data.assign(data, data + sizeBytes);\n")
+    suikoden_replace_once(arbiter
+        "    m_queue.clear();\n}"
+        "    for (auto &pkt : m_queue)\n        if (t_suikodenPacketPool.size() < 64u && pkt.data.capacity() <= (1u << 20))\n            t_suikodenPacketPool.push_back(std::move(pkt.data));\n    m_queue.clear();\n}")
+    if(EXISTS "${output}")
+        file(READ "${output}" previous)
+    endif()
+    if(NOT DEFINED previous OR NOT previous STREQUAL arbiter)
+        file(WRITE "${output}" "${arbiter}")
+    endif()
+    get_target_property(sources ps2_runtime SOURCES)
+    list(FILTER sources EXCLUDE REGEX "(^|/)src/lib/gs/ps2_gif_arbiter\\.cpp$")
     set_property(TARGET ps2_runtime PROPERTY SOURCES "${sources}")
     target_sources(ps2_runtime PRIVATE "${output}")
 endfunction()

@@ -21,6 +21,7 @@
 #include <cstring>
 #include <algorithm>
 #include <map>
+#include <atomic>
 #include <mutex>
 #include <vector>
 
@@ -60,6 +61,9 @@ namespace
 
     std::mutex g_uploadLock;
     std::map<uint32_t, std::pair<uint32_t, uint64_t>> g_uploads; // dbp -> (blocks, hash)
+    // Number of tracked slots currently holding a backdrop texture: strips are checked
+    // only while it is non-zero (every 3D strip has the backdrop's register layout).
+    std::atomic<int> g_backdropSlots{0};
 
     uint64_t hashImage(const uint8_t *data, size_t bytes)
     {
@@ -147,11 +151,17 @@ void suikodenTrackGsUploads(const uint8_t *data, uint32_t size)
                 {
                     const uint32_t s0 = it->first, s1 = it->first + it->second.first;
                     if (s0 < pendingDbp + blocks && pendingDbp < s1)
+                    {
+                        if (isBackdropHash(it->second.second))
+                            g_backdropSlots.fetch_sub(1, std::memory_order_relaxed);
                         it = g_uploads.erase(it);
+                    }
                     else
                         ++it;
                 }
                 g_uploads[pendingDbp] = {blocks, h};
+                if (isBackdropHash(h))
+                    g_backdropSlots.fetch_add(1, std::memory_order_relaxed);
                 pendingDbp = 0xFFFFFFFFu;
             }
             pos += static_cast<size_t>(nloop) * 16u;
@@ -220,6 +230,8 @@ void suikodenWidescreenBackdrop(uint8_t *data, uint32_t size)
             continue;
         }
         pos = tagEnd;
+        if (mode() != 2 && g_backdropSlots.load(std::memory_order_relaxed) == 0)
+            continue; // no backdrop texture in VRAM: nothing to check
         const int ctx = static_cast<int>((prim >> 9) & 1u);
         const uint32_t tbp = static_cast<uint32_t>(g_tex0[ctx] & 0x3FFFu);
         uint64_t h = 0;
@@ -238,6 +250,8 @@ void suikodenWidescreenBackdrop(uint8_t *data, uint32_t size)
             }
             h = it->second.second;
         }
+        if (mode() != 2 && !isBackdropHash(h))
+            continue;
         // Read the strip.
         std::vector<Vtx> v(static_cast<size_t>(nloop));
         double minX = 1e9, maxX = -1e9;
