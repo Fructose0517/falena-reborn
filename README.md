@@ -5530,3 +5530,24 @@ every other picture would be the original movie frame. The boat scene with HD mo
 0 in-between pictures, 58-60 frames per 2 s without (`hdmovie-interp-1307`). Without HD
 movies the boat scene keeps its in-between pictures (the 3D characters over the movie move
 smoothly).
+
+## Settings file (2026-11-24)
+
+The options are environment variables. To keep them without exporting each one (through
+`WSLENV` from WSL), put them in `%LOCALAPPDATA%\Suikoden5-PC\settings.ini`
+(`runtime/suikoden5_settings.cpp`):
+
+    # 60 fps with in-between pictures drawn from the game's geometry (120 Hz and faster displays)
+    SUIKODEN_FPS60=1
+    SUIKODEN_FRAMEGEN=geometry
+    # frame-rate overlay at start (F3 toggles)
+    SUIKODEN_SHOW_FPS=1
+
+- **Format.** `NAME=value` per line; `#` or `;` starts a comment.
+- **Precedence.** Each line is applied at startup, before the other files' static
+  initialisers (`#pragma init_seg(lib)`), unless the variable is already set, so command-line
+  and `tools/probe.sh` values win.
+- **Other files.** `SUIKODEN_SETTINGS=FILE` reads another file; `SUIKODEN_SETTINGS=0` none.
+- **Log.** `[SETTINGS] N setting(s) from PATH`.
+- **Check.** A test file with the three lines above turned on 60 fps mode and the geometric
+  in-between pictures (`settings-test-1308`: 58-60 flips/s, second instance ready).
