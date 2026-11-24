@@ -60,6 +60,9 @@
 #   --hd-log         log every HD replacement used (SUIKODEN_HD_LOG=1)
 #   --fps60          experimental 60 fps (frame interval 1, halved walk speed)
 #   --framegen       frame generation for high-refresh displays (SUIKODEN_FRAMEGEN=1, F7)
+#   --interp         60 fps plus in-between pictures drawn from the game's geometry, for
+#                    120 Hz and faster displays (SUIKODEN_FPS60=1 SUIKODEN_FRAMEGEN=geometry, F7;
+#                    README "Frame interpolation from GS packets")
 #   (default)        the game's default renderer: paraLLEl-GS alone (GPU only, 16x
 #                    supersampling); with --present-dump, shadow mode instead (both
 #                    renderers, frames from each for tools/pgs_compare.py)
@@ -103,6 +106,7 @@ while (($#)); do
         --hd-log) export SUIKODEN_HD_LOG=1; export WSLENV="SUIKODEN_HD_LOG:${WSLENV:-}"; shift ;;
         --fps60) export SUIKODEN_FPS60=1; export WSLENV="SUIKODEN_FPS60:${WSLENV:-}"; shift ;;
         --framegen) export SUIKODEN_FRAMEGEN=1; export WSLENV="SUIKODEN_FRAMEGEN:${WSLENV:-}"; shift ;;
+        --interp) export SUIKODEN_FPS60=1 SUIKODEN_FRAMEGEN=geometry; export WSLENV="SUIKODEN_FPS60:SUIKODEN_FRAMEGEN:${WSLENV:-}"; shift ;;
         --cpu) export SUIKODEN_PGS=cpu; export WSLENV="SUIKODEN_PGS:${WSLENV:-}"; shift ;;
         --gpu-only) export SUIKODEN_PGS=gpu; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then export SUIKODEN_PGS_SS=$2; shift 2; else export SUIKODEN_PGS_SS=4; shift; fi
                export WSLENV="SUIKODEN_PGS:SUIKODEN_PGS_SS:${WSLENV:-}" ;;
