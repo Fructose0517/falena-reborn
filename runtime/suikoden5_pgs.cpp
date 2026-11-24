@@ -35,9 +35,14 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <functional>
 #include <vector>
 
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
+
+// Scanout scale of the high-resolution output, 2 or 4 (read by the gs_renderer.cpp build copy,
+// tools/parallel-gs.cmake).
+int g_suikodenPgsOutputScale = 2;
 
 namespace
 {
@@ -138,6 +143,16 @@ namespace
             options.super_sampled_textures = !(sst && sst[0] == '0');
         }
         state->highResolution = static_cast<int>(options.super_sampling) >= 4;
+        // 4x output (README "4x output"): the scanout keeps all 16 samples of the ordered x16 grid
+        // (2560x1792) instead of averaging them 2x2. Default with x16; SUIKODEN_PGS_4X=0 for 2x.
+        {
+            const char *v = std::getenv("SUIKODEN_PGS_4X");
+            const bool want = !(v && v[0] == '0');
+            g_suikodenPgsOutputScale = want && factor == 16 ? 4 : 2;
+            options.ordered_super_sampling = true;
+            if (v && v[0] == '1' && factor != 16)
+                std::fprintf(stderr, "[PGS] 4x output needs SUIKODEN_PGS_SS=16; staying at 2x\n");
+        }
         state->present = std::strcmp(mode, "present") == 0 || std::strcmp(mode, "gpu") == 0;
         g_gpuOnly.store(std::strcmp(mode, "gpu") == 0, std::memory_order_release);
         if (!state->iface.init(&state->device, options))
@@ -378,6 +393,21 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     ParallelGS::ScanoutResult result = p->iface.vsync(info);
     ++p->frames;
     (void)presented;
+    if (result.image)
+    {
+        // Scanout changes (resolution or high-resolution state), e.g. a scene shown at 1x.
+        static uint64_t lastKey = ~0ull;
+        const uint64_t key = (uint64_t(result.image->get_width()) << 32) | (uint64_t(result.image->get_height()) << 1) |
+                             uint64_t(result.high_resolution_scanout);
+        if (key != lastKey)
+        {
+            lastKey = key;
+            std::fprintf(stderr, "[PGS] scanout %ux%u internal %ux%u high-res %d interlaced %d at VBlank %llu\n",
+                         result.image->get_width(), result.image->get_height(), result.internal_width,
+                         result.internal_height, int(result.high_resolution_scanout), int(result.interlaced),
+                         static_cast<unsigned long long>(tick));
+        }
+    }
     if (p->dump && result.image && seconds >= p->dumpStart && seconds < p->dumpEnd)
         writeFrame(*p, result.image, tick);
     if (p->present && result.image)
@@ -751,8 +781,56 @@ uint32_t g_suikodenPgsTexCbp = 0, g_suikodenPgsTexCsm = 0;
 
 // paraLLEl-GS (gs_interface.cpp build copy) asks for a replacement before decoding a texture
 // into its cache; called with g_pgsMutex held (from inside gif_transfer).
+bool suikodenMovieHdActive();
+bool suikodenMovieHdLookup(const std::function<uint32_t(int, int)> &pixel, std::shared_ptr<const std::vector<uint8_t>> &frame, int &w, int &h,
+                           int &pictureW, int &pictureH);
+
+namespace
+{
+    // HD movies (runtime/suikoden5_movie_hd.cpp): the movie picture's 1024x512 PSMCT32 texture
+    // is replaced by the upscaled frame, placed at the same scale in an image N times the
+    // texture's size (sampled in normalised coordinates like the HD texture pack).
+    Vulkan::ImageHandle movieHdReplacement(const ParallelGS::TextureDescriptor &desc)
+    {
+        const auto &t = desc.tex0.desc;
+        if (uint32_t(t.PSM) != kPsmct32 || uint32_t(t.TW) != 10u || uint32_t(t.TH) != 9u || !g_gsPointer ||
+            !suikodenMovieHdActive())
+            return {};
+        const uint8_t *vram = suikodenGsDrainedVram(g_gsPointer);
+        if (!vram)
+            return {};
+        const uint32_t tbp = uint32_t(t.TBP0), tbw = std::max<uint32_t>(1u, uint32_t(t.TBW));
+        auto pixel = [&](int x, int y) -> uint32_t {
+            const uint32_t page = uint32_t(y >> 5) * tbw + uint32_t(x >> 6);
+            const uint32_t block = tbp + page * 32u + kBlock32[(y >> 3) & 3][(x >> 3) & 7];
+            uint32_t v;
+            std::memcpy(&v, vram + ((block * 256u + kColumn32[y & 7][x & 7] * 4u) & kVramMask), 4);
+            return v;
+        };
+        static std::vector<uint8_t> image; // reused: only the picture rows are rewritten
+        std::shared_ptr<const std::vector<uint8_t>> frame;
+        int w = 0, h = 0, pw = 0, ph = 0;
+        if (!suikodenMovieHdLookup(pixel, frame, w, h, pw, ph) || !frame || pw <= 0 || ph <= 0 || w % pw != 0 ||
+            w / pw != h / ph)
+            return {};
+        const uint32_t scale = uint32_t(w / pw), iw = 1024u * scale, ih = 512u * scale;
+        if (uint32_t(w) > iw || uint32_t(h) > ih)
+            return {};
+        if (image.size() != size_t(iw) * ih * 4u)
+            image.assign(size_t(iw) * ih * 4u, 0);
+        for (int y = 0; y < h; ++y) // alpha is already 0x80 (set by the decoder thread)
+            std::memcpy(image.data() + size_t(y) * iw * 4u, frame->data() + size_t(y) * w * 4u, size_t(w) * 4u);
+        Vulkan::ImageCreateInfo info = Vulkan::ImageCreateInfo::immutable_2d_image(iw, ih, VK_FORMAT_B8G8R8A8_UNORM);
+        Vulkan::ImageInitialData initial = {image.data(), 0, 0};
+        return g_pgs->device.create_image(info, &initial);
+    }
+}
+
 Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc)
 {
+    if (g_pgs)
+        if (Vulkan::ImageHandle movie = movieHdReplacement(desc))
+            return movie;
     if (!g_hd.tried)
         hdIndex();
     if (g_hd.files.empty() || !g_pgs || !g_gsPointer)

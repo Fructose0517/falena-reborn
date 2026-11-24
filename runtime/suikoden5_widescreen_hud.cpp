@@ -25,6 +25,7 @@
 // frame are skipped, so stacked box pieces do not darken their band twice
 // (ws-fade-807: the first version did both). SUIKODEN_WIDESCREEN_HUD=0 turns the pass off.
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
@@ -231,7 +232,9 @@ const std::vector<uint8_t> &suikodenWidescreenHudPre()
     return g_hudPre;
 }
 
-const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes)
+namespace
+{
+const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
 {
     static thread_local std::vector<uint8_t> extra;
     extra.clear();
@@ -419,5 +422,251 @@ const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBy
             appendAd(extra, 0x14u + static_cast<uint32_t>(c), curTex1[c]); // restore after
         }
     }
+    return extra;
+}
+}
+
+// Movie pictures with bilinear filtering (user report: cutscenes "very pixelated" at x4/x8).
+// The game draws each decoded 640x448 picture (uploaded to a 1024x512 PSMCT32 texture) as one
+// full-screen textured draw with nearest filtering (TEX1 0, movie-tex-946). Upscaled, every
+// movie pixel becomes a hard block, and the widescreen 640->480 squeeze drops whole columns.
+// A PATH1 packet whose textured draws are all such pictures (>= 400 px tall and wide, texture
+// 1024x512 PSMCT32) gets TEX1 switched to bilinear before it and restored after it; 3D and 2D
+// are never touched. SUIKODEN_MOVIE_LINEAR=0 turns it off.
+namespace
+{
+    uint64_t g_mvTex0[2] = {0, 0};
+    uint64_t g_mvTex1[2] = {0, 0};
+    uint64_t g_mvClamp[2] = {0, 0};
+
+    // One GIF tag (A+D, EOP) carrying all the writes.
+    void appendAdList(std::vector<uint8_t> &out, const std::vector<std::pair<uint32_t, uint64_t>> &writes)
+    {
+        if (writes.empty())
+            return;
+        const uint64_t tag[2] = {uint64_t(writes.size()) | (1ull << 15) | (1ull << 60), 0xEull};
+        size_t at = out.size();
+        out.resize(at + 16u * (writes.size() + 1u));
+        std::memcpy(out.data() + at, tag, 16);
+        for (const auto &[address, value] : writes)
+        {
+            at += 16u;
+            const uint64_t q[2] = {value, address};
+            std::memcpy(out.data() + at, q, 16);
+        }
+    }
+
+    bool movieLinearEnabled()
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_MOVIE_LINEAR"); return !(v && v[0] == '0'); }();
+        return on;
+    }
+
+    void moviePass(uint8_t *data, uint32_t sizeBytes, std::vector<uint8_t> &pre, std::vector<uint8_t> &post)
+    {
+        if (!data)
+            return;
+        const uint64_t startTex1[2] = {g_mvTex1[0], g_mvTex1[1]};
+        std::vector<std::pair<uint32_t, int>> tex1Writes;
+        std::vector<std::pair<uint32_t, uint32_t>> firstVertices; // (offset, reg) per picture tag
+        uint32_t textured = 0, pictures = 0;
+        bool ctxUsed[2] = {false, false};
+        bool clampWritten = false;
+        uint32_t pictureW[2] = {0, 0}, pictureH[2] = {0, 0}; // texels the picture covers
+        uint64_t prim = 0;
+        uint32_t pos = 0;
+        while (pos + 16u <= sizeBytes)
+        {
+            uint64_t tagLo, tagHi;
+            std::memcpy(&tagLo, data + pos, 8);
+            std::memcpy(&tagHi, data + pos + 8, 8);
+            pos += 16u;
+            const uint32_t nloop = static_cast<uint32_t>(tagLo & 0x7FFFu);
+            const uint32_t flg = static_cast<uint32_t>((tagLo >> 58) & 3u);
+            uint32_t nreg = static_cast<uint32_t>((tagLo >> 60) & 0xFu);
+            if (nreg == 0u)
+                nreg = 16u;
+            if (flg == 1u)
+            {
+                pos += ((nloop * nreg + 1u) / 2u) * 16u;
+                continue;
+            }
+            if (flg != 0u)
+            {
+                pos += nloop * 16u;
+                continue;
+            }
+            if ((tagLo >> 46) & 1u)
+                prim = (tagLo >> 47) & 0x7FFu;
+            const uint32_t count = nloop * nreg;
+            const uint32_t end = (count > (sizeBytes - pos) / 16u) ? sizeBytes : pos + count * 16u;
+            bool anyVertex = false;
+            uint32_t firstVertex = 0, firstReg = 0;
+            float maxS = 0.0f, maxT = 0.0f; // normalised (STQ) texture coordinates
+            float maxU = 0.0f, maxV = 0.0f; // texel (UV) coordinates
+            int32_t minX = INT32_MAX, maxX = INT32_MIN, minY = INT32_MAX, maxY = INT32_MIN;
+            for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)
+            {
+                const uint32_t reg = static_cast<uint32_t>((tagHi >> (4u * (i % nreg))) & 0xFu);
+                uint64_t a, b;
+                std::memcpy(&a, data + at, 8);
+                std::memcpy(&b, data + at + 8, 8);
+                if (reg == 0x0u)
+                    prim = a & 0x7FFu;
+                else if (reg == 0x6u || reg == 0x7u)
+                    g_mvTex0[reg - 0x6u] = a;
+                else if (reg == 0x2u) // ST + Q
+                {
+                    float st[3];
+                    const uint32_t words[3] = {static_cast<uint32_t>(a), static_cast<uint32_t>(a >> 32), static_cast<uint32_t>(b)};
+                    std::memcpy(st, words, sizeof(st));
+                    if (st[2] > 0.0f)
+                    {
+                        maxS = std::max(maxS, st[0] / st[2]);
+                        maxT = std::max(maxT, st[1] / st[2]);
+                    }
+                }
+                else if (reg == 0x3u) // UV, 1/16 texel
+                {
+                    maxU = std::max(maxU, static_cast<float>(a & 0x3FFFu) / 16.0f);
+                    maxV = std::max(maxV, static_cast<float>((a >> 32) & 0x3FFFu) / 16.0f);
+                }
+                else if (reg == 0xEu)
+                {
+                    const uint32_t address = static_cast<uint32_t>(b & 0xFFu);
+                    if (address == 0x00u)
+                        prim = a & 0x7FFu;
+                    else if (address == 0x06u || address == 0x07u)
+                        g_mvTex0[address - 0x06u] = a;
+                    else if (address == 0x14u || address == 0x15u)
+                    {
+                        g_mvTex1[address - 0x14u] = a;
+                        tex1Writes.emplace_back(at, static_cast<int>(address - 0x14u));
+                    }
+                    else if (address == 0x08u || address == 0x09u)
+                    {
+                        g_mvClamp[address - 0x08u] = a;
+                        clampWritten = true;
+                    }
+                }
+                else if (reg == 0x8u || reg == 0x9u)
+                {
+                    g_mvClamp[reg - 0x8u] = a;
+                    clampWritten = true;
+                }
+                else if (reg == 0x4u || reg == 0x5u || reg == 0xCu || reg == 0xDu)
+                {
+                    if (!anyVertex)
+                    {
+                        firstVertex = at;
+                        firstReg = reg;
+                    }
+                    anyVertex = true;
+                    const int32_t x = static_cast<int32_t>(a & 0xFFFFu);
+                    const int32_t y = static_cast<int32_t>((a >> 32) & 0xFFFFu);
+                    minX = std::min(minX, x);
+                    maxX = std::max(maxX, x);
+                    minY = std::min(minY, y);
+                    maxY = std::max(maxY, y);
+                }
+            }
+            if (anyVertex && (prim & (1u << 4)) != 0u)
+            {
+                ++textured;
+                const int c = static_cast<int>((prim >> 9) & 1u);
+                const uint64_t tex0 = g_mvTex0[c];
+                const uint32_t psm = static_cast<uint32_t>((tex0 >> 20) & 0x3Fu);
+                const uint32_t tw = static_cast<uint32_t>((tex0 >> 26) & 0xFu);
+                const uint32_t th = static_cast<uint32_t>((tex0 >> 30) & 0xFu);
+                if (maxY - minY >= 400 * 16 && maxX - minX >= 400 * 16 && psm == 0u && tw == 10u && th == 9u)
+                {
+                    ++pictures;
+                    firstVertices.emplace_back(firstVertex, firstReg);
+                    // Macroblock-aligned extent (MPEG pictures are multiples of 16 pixels).
+                    const float u = std::max(maxU, maxS * 1024.0f), v = std::max(maxT * 512.0f, maxV);
+                    pictureW[c] = static_cast<uint32_t>(u / 16.0f + 0.5f) * 16u;
+                    pictureH[c] = static_cast<uint32_t>(v / 16.0f + 0.5f) * 16u;
+                    if (((g_mvTex1[c] >> 5) & 1u) == 0u)
+                        ctxUsed[c] = true;
+                }
+            }
+            pos = end;
+        }
+        if (!movieLinearEnabled() || textured == 0u || pictures != textured || !(ctxUsed[0] || ctxUsed[1]))
+            return;
+        static bool logged = false;
+        if (!logged)
+        {
+            logged = true;
+            std::fprintf(stderr, "[MOVIE] bilinear filtering for full-screen movie pictures (SUIKODEN_MOVIE_LINEAR=0 off): "
+                                 "picture %ux%u, clamp %llX/%llX%s\n",
+                         pictureW[0] | pictureW[1], pictureH[0] | pictureH[1],
+                         static_cast<unsigned long long>(g_mvClamp[0]), static_cast<unsigned long long>(g_mvClamp[1]),
+                         clampWritten ? " (written in packet)" : "");
+        }
+        for (const auto &[offset, c] : tex1Writes)
+        {
+            uint64_t v;
+            std::memcpy(&v, data + offset, 8);
+            std::memcpy(data + offset, &(v = linearTex1(v)), 8);
+        }
+        // paraLLEl-GS treats a triangle whose three vertices share Z (and Q) as flat UI and
+        // interpolates its texture coordinates once per PS2 pixel, so the picture stayed blocky
+        // at any resolution (movie-scan-950: every pixel pair of the 2x output equal). One unit
+        // of Z on its first vertex makes it sample per subsample, which bilinear filtering needs.
+        for (const auto &[offset, reg] : firstVertices)
+        {
+            uint64_t b;
+            std::memcpy(&b, data + offset + 8, 8);
+            if (reg == 0x4u || reg == 0xCu) // XYZF2/XYZF3: Z in bits 4..27
+            {
+                const uint64_t z = (b >> 4) & 0xFFFFFFu;
+                b = (b & ~(0xFFFFFFull << 4)) | ((z ? z - 1u : 1u) << 4);
+            }
+            else // XYZ2/XYZ3: Z in bits 0..31
+            {
+                const uint64_t z = b & 0xFFFFFFFFu;
+                b = (b & ~0xFFFFFFFFull) | (z ? z - 1u : 1u);
+            }
+            std::memcpy(data + offset + 8, &b, 8);
+        }
+        // All writes go in one A+D tag per side: the GIF arbiter ends a packet at the first
+        // EOP, so a second tag in the same buffer was dropped (movie-rec-957).
+        std::vector<std::pair<uint32_t, uint64_t>> preWrites, postWrites;
+        for (int c = 0; c < 2; ++c)
+        {
+            if (!ctxUsed[c])
+                continue;
+            preWrites.emplace_back(0x14u + static_cast<uint32_t>(c), linearTex1(startTex1[c]));
+            // Per-sample taps past the picture read whatever lies below/right of it in the
+            // 1024x512 texture (a green bottom row, movie-ss-951): clamp to the picture
+            // (REGION_CLAMP), its size taken from the draw's texture coordinates.
+            if (!clampWritten && pictureW[c] >= 16u && pictureH[c] >= 16u &&
+                pictureW[c] <= 1024u && pictureH[c] <= 512u)
+            {
+                const uint64_t region = 2ull | (2ull << 2) | (uint64_t(pictureW[c] - 1u) << 14) |
+                                        (uint64_t(pictureH[c] - 1u) << 34);
+                preWrites.emplace_back(0x08u + static_cast<uint32_t>(c), region);
+                postWrites.emplace_back(0x08u + static_cast<uint32_t>(c), g_mvClamp[c]);
+            }
+            postWrites.emplace_back(0x14u + static_cast<uint32_t>(c), g_mvTex1[c]);
+        }
+        appendAdList(pre, preWrites);
+        appendAdList(post, postWrites);
+    }
+}
+
+// Called for every GIF packet; the HUD pass only for PATH1 (VU1) packets. The movie pass
+// sees all paths because the movie's TEX0/TEX1 come in a separate setup packet.
+const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1)
+{
+    static thread_local std::vector<uint8_t> none;
+    std::vector<uint8_t> &extra = path1 ? const_cast<std::vector<uint8_t> &>(hudPass(data, sizeBytes)) : none;
+    if (!path1)
+    {
+        none.clear();
+        g_hudPre.clear();
+    }
+    moviePass(data, sizeBytes, g_hudPre, extra);
     return extra;
 }

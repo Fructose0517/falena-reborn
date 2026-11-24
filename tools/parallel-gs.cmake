@@ -3,6 +3,21 @@
 # Skipped with a notice when the checkout is missing (clone it with --recursive).
 # The library is added when this file is included (subdirectories cannot be added during
 # the deferred call that assembles the game target); suikoden_add_parallel_gs() links it.
+# Replaces every occurrence of FROM in the variable VAR, failing unless there are exactly EXPECTED.
+function(suikoden_replace_count var from to expected)
+    set(text "${${var}}")
+    string(LENGTH "${text}" before)
+    string(REPLACE "${from}" "" stripped "${text}")
+    string(LENGTH "${stripped}" after)
+    string(LENGTH "${from}" len)
+    math(EXPR found "(${before} - ${after}) / ${len}")
+    if(NOT found EQUAL expected)
+        message(FATAL_ERROR "replace: expected ${expected} occurrence(s), found ${found}: ${from}")
+    endif()
+    string(REPLACE "${from}" "${to}" text "${text}")
+    set(${var} "${text}" PARENT_SCOPE)
+endfunction()
+
 set(SUIKODEN_PGS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../external/parallel-gs")
 if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_ROOT}/Granite/vulkan/device.hpp")
     set(SUIKODEN_PGS_FOUND ON)
@@ -71,6 +86,55 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         suikoden_replace_once(rend
             "void GSRenderer::recycle_image_handle(Vulkan::ImageHandle image)\n{\n"
             "void GSRenderer::recycle_image_handle(Vulkan::ImageHandle image)\n{\n\tif (image->get_format() != VK_FORMAT_R8G8B8A8_UNORM)\n\t\treturn; // HD replacement images (runtime/suikoden5_pgs.cpp) stay out of the pool\n")
+        # 4x output (README "4x output"): with ordered x16 the renderer already computes a 4x4
+        # grid of samples per PS2 pixel; the high-resolution scanout averaged them 2x2 into a 2x
+        # picture. With g_suikodenPgsOutputScale = 4 (runtime/suikoden5_pgs.cpp) the scanout
+        # uses tools/pgs-shaders/sample_circuit_4x.frag (one sample per output pixel, compiled by
+        # tools/compile_pgs_shaders.sh) and every 2x factor of the high-resolution path becomes 4.
+        set(suikoden_4x_spv "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../private/generated/pgs/sample_circuit_4x.spv.inc")
+        if(EXISTS "${suikoden_4x_spv}")
+            suikoden_replace_once(rend
+                "ScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n                                uint32_t sampling_rate_x_log2, uint32_t sampling_rate_y_log2,\n                                const Vulkan::Image *promoted1, const Vulkan::Image *promoted2)\n{\n"
+                "ScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n                                uint32_t sampling_rate_x_log2, uint32_t sampling_rate_y_log2,\n                                const Vulkan::Image *promoted1, const Vulkan::Image *promoted2)\n{\n\tconst bool suikodenWant4x = g_suikodenPgsOutputScale == 4 && g_suikodenSampleQuad4x &&\n\t                            sampling_rate_x_log2 == 2 && sampling_rate_y_log2 == 2 && !promoted1 && !promoted2;\n#define SUIKODEN_SCALE (high_resolution_scanout ? (suikodenWant4x ? 4u : 2u) : 1u)\n")
+            suikoden_replace_once(rend
+                "#include \"gs_renderer.hpp\"\n"
+                "#include \"gs_renderer.hpp\"\nextern int g_suikodenPgsOutputScale; // runtime/suikoden5_pgs.cpp\nstatic Vulkan::Program *g_suikodenSampleQuad4x = nullptr;\nstatic bool g_suikodenCurrent4x = false;\n")
+            suikoden_replace_once(rend
+                "\tsample_quad[1] = device_->request_program(shaders.quad, shaders.sample_circuit[1]);\n"
+                "\tsample_quad[1] = device_->request_program(shaders.quad, shaders.sample_circuit[1]);\n\t{\n\t\tstatic const uint32_t suikodenSpv[] = {\n#include \"${suikoden_4x_spv}\"\n\t\t};\n\t\tVulkan::Shader *suikoden4x = device_->request_shader(suikodenSpv, sizeof(suikodenSpv), &shaders.sample_circuit[0]->get_layout());\n\t\tg_suikodenSampleQuad4x = suikoden4x ? device_->request_program(shaders.quad, suikoden4x) : nullptr;\n\t}\n")
+            suikoden_replace_once(rend
+                "\tcmd.set_program(sample_quad[promoted ? 1 : 0]);\n"
+                "\tcmd.set_program(g_suikodenCurrent4x ? g_suikodenSampleQuad4x : sample_quad[promoted ? 1 : 0]);\n")
+            suikoden_replace_once(rend
+                "\t\tvalid_extent.width *= 2;\n\t\tvalid_extent.height *= 2;\n"
+                "\t\tvalid_extent.width *= g_suikodenCurrent4x ? 4u : 2u;\n\t\tvalid_extent.height *= g_suikodenCurrent4x ? 4u : 2u;\n")
+            suikoden_replace_count(rend
+                "\t\t\t\timage_info.width *= 2;\n\t\t\t\timage_info.height *= 2;\n"
+                "\t\t\t\timage_info.width *= SUIKODEN_SCALE;\n\t\t\t\timage_info.height *= SUIKODEN_SCALE;\n" 2)
+            suikoden_replace_count(rend
+                "\t\t\thoriz_resolution0 >>= 1;\n\t\t\thoriz_resolution1 >>= 1;\n"
+                "\t\t\thoriz_resolution0 /= SUIKODEN_SCALE;\n\t\t\thoriz_resolution1 /= SUIKODEN_SCALE;\n" 1)
+            suikoden_replace_count(rend
+                "\t\t\teffective_mode_width *= 2;\n\t\t\teffective_mode_height *= 2;\n"
+                "\t\t\teffective_mode_width *= SUIKODEN_SCALE;\n\t\t\teffective_mode_height *= SUIKODEN_SCALE;\n" 1)
+            suikoden_replace_count(rend
+                " >> int(high_resolution_scanout);"
+                " / SUIKODEN_SCALE;" 2)
+            suikoden_replace_count(rend
+                " << int(high_resolution_scanout);"
+                " * SUIKODEN_SCALE;" 2)
+            suikoden_replace_count(rend
+                "\t\t\t\tvp.x *= 2.0f;\n\t\t\t\tvp.y *= 2.0f;\n\t\t\t\tvp.width *= 2.0f;\n\t\t\t\tvp.height *= 2.0f;\n"
+                "\t\t\t\tvp.x *= float(SUIKODEN_SCALE);\n\t\t\t\tvp.y *= float(SUIKODEN_SCALE);\n\t\t\t\tvp.width *= float(SUIKODEN_SCALE);\n\t\t\t\tvp.height *= float(SUIKODEN_SCALE);\n" 2)
+            suikoden_replace_count(rend
+                "\t\t\tsample_crtc_circuit(cmd, *circuit1,"
+                "\t\t\tg_suikodenCurrent4x = SUIKODEN_SCALE == 4u;\n\t\t\tsample_crtc_circuit(cmd, *circuit1," 1)
+            suikoden_replace_count(rend
+                "\t\t\tsample_crtc_circuit(cmd, *circuit2,"
+                "\t\t\tg_suikodenCurrent4x = SUIKODEN_SCALE == 4u;\n\t\t\tsample_crtc_circuit(cmd, *circuit2," 1)
+        else()
+            message(STATUS "paraLLEl-GS 4x output left out: run tools/compile_pgs_shaders.sh")
+        endif()
         foreach(pair IN ITEMS "iface;${iface_out};gs/gs_interface.cpp" "rend;${rend_out};gs/gs_renderer.cpp")
             list(GET pair 0 var)
             list(GET pair 1 out)

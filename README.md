@@ -4781,3 +4781,137 @@ pictures on the GPU:
   One small speck artifact.
 - **Not yet checked:** fast camera moves, battles, transparent effects and movies. The
   game's 2D and 3D move independently, and fine HUD over moving 3D may smear.
+
+## Movie pictures: bilinear, per-sample (2026-11-24)
+
+User report: with x4/x8 and HD textures, cutscenes (the boat) looked "very pixelated".
+- **The draw.** The game uploads each decoded 640x448 picture to a 1024x512 PSMCT32
+  texture (`0x2BC0`) and draws it as two triangle fans covering the screen (480x448 in
+  widescreen), with **nearest** filtering (TEX1 0) (`movie-tex-946`). In widescreen
+  the 640 -> 480 squeeze also dropped every fourth column.
+- **Why the resolution setting did nothing for it.** paraLLEl-GS treats a triangle
+  whose three vertices share Z (and Q) as flat UI and interpolates texture coordinates
+  once per PS2 pixel (MSAA-like, `triangle_setup.comp`), so all 2D, the movie included,
+  stays at 1x detail. The boat frame at x16 had every horizontal pixel pair of the
+  1280x896 output equal (`movie-scan-950`; a 3D field: 18% of pairs differ). The scanout
+  itself was high-resolution throughout (new `[PGS] scanout` log line).
+- **Fix** (`runtime/suikoden5_widescreen_hud.cpp`, now run on every GIF path, since the
+  movie's TEX0/TEX1 come in a separate setup packet): a packet whose textured draws are
+  all full-screen pictures (>= 400 px both ways, 1024x512 PSMCT32 texture) gets, in one
+  A+D tag before it, TEX1 bilinear and CLAMP = REGION_CLAMP to the picture (size from the
+  draw's texture coordinates rounded to 16-pixel macroblocks: 640x448), both restored
+  after it. Its first vertex's Z is lowered by one unit, so paraLLEl-GS interpolates it
+  per sample. `SUIKODEN_MOVIE_LINEAR=0` turns it off. `[MOVIE]` is logged once.
+- Two traps on the way: a second GIF tag after an EOP in the same buffer is dropped by
+  the arbiter (`movie-rec-957`: the CLAMP never arrived), and the movie upload does not
+  pass through this hook, so its size could not be tracked from BITBLTBUF/TRXREG.
+  Without the region clamp, samples in the last row read the texture row below the
+  picture (a green line, `movie-ss-951`).
+- Result: the blocks are gone (`movie-ss-960/before-after.png`); the bottom row and
+  right edge are clean; the intro movie takes the same path (`movie-intro-961`). The
+  pictures are still the disc's 640x448 MPEG-2 (soft, little detail).
+
+## HD movies: AI-upscaled cutscenes (2026-11-24, boat movie only so far)
+
+User request: AI upscaling for the cutscenes, without changing the art direction; start
+with the boat scene (`MOV1_01.PSS`) to settle the workflow. The disc's 32 movies are 640x448
+MPEG-2 at 30 fps (47 minutes, ~84,000 frames).
+- **Model:** `2xNomosUni_esrgan_multijpg` by Philip Hofmann (Phhofm; ESRGAN, 2x, trained
+  with JPEG compression down to quality 40; CC BY 4.0; Hugging Face
+  `Phips/2xNomosUni_esrgan_multijpg`, a `.safetensors` file in ComfyUI's shared
+  `models/upscale_models`). Compared on five frames with `2xNomosUni_span_multijpg_ldl`:
+  both keep colours and shading; ESRGAN removes the MPEG ringing and edge stair-steps
+  (hands, window frames), SPAN keeps more of them. 2x because paraLLEl-GS tops out at
+  1280x896. Only local ComfyUI nodes are used (no cloud/API nodes: game footage stays here).
+- **Checks** on the first 300 frames: scaled back down, the HD frames match the source at
+  39 dB; pixels static in the source change by 0.3/255 between HD frames (no flicker).
+  Full movie: 6,793 frames in 700 s (8.5 fps, RTX 5070 Ti), 486 MB.
+  Side by side (bicubic 2x | HD): `movie-hd-full-969/compare-{1800,4500,6100}.png`. Large
+  soft areas (water, hills) lose some fine grain.
+- **Workflow:** `tools/upscale_movie.py FFMPEG MODEL IN.PSS OUT.mkv` runs in ComfyUI's
+  Python environment (same spandrel loader as its UpscaleModelLoader node): ffmpeg decodes
+  the PSS (display order, no drops), the model runs in fp16 on the GPU, ffmpeg encodes HEVC
+  NVENC 4:4:4 QP 14 into `%LOCALAPPDATA%\Suikoden5-PC\movies\NAME.mkv`.
+  `tools/hd_movie_index.py OUT_DIR` writes `index.txt` (name, LBA, sectors of every
+  `MOVIE/*.PSS`, from `private/game/disc-manifest.json`). Never commit or upload these files.
+- **Runtime** (`runtime/suikoden5_movie_hd.cpp`): the game still decodes the original
+  (timing, sound and logic unchanged). EE disc reads inside a movie's extent select the
+  movie (`[HDMOVIE] streaming`); the MPEG HLE numbers every decoded picture and stores a
+  fingerprint of 256 sampled RGB pixels (`tools/ee-mpeg-nodata.cmake` hooks `convertFrame`
+  and `reset`). When paraLLEl-GS caches a 1024x512 PSMCT32 texture,
+  `suikodenPgsReplacement` fingerprints the same pixels from GS VRAM, finds the picture
+  number and returns frame N of the HD file in a 2048x1024 BGRA image (alpha 0x80), sampled
+  in normalised coordinates like the HD texture pack. A thread decodes the HD file ahead
+  (48 frames ahead, 40 kept behind; reopened when the movie restarts). The CPU renderer is
+  not affected. `SUIKODEN_HD_MOVIES=0` off, `SUIKODEN_HD_MOVIES_DIR` moves the folder.
+- **Result** (`movie-hd-968`, `movie-hd-full-969`): the whole boat movie shown in HD
+  (6,300+ replacements, 0 misses, 0 late frames, steady 30 fps); the log's HD-vs-original
+  check (HD frame box-filtered against the VRAM picture) stays at 2.5-3.7/255. Offline, HD
+  frame 898 is closest to source frame 898 (2.60 against 3.19/3.31 for 897/899), so the
+  numbering is aligned. The game continues into the next scene.
+
+## 4x output: 2560x1792 from the x16 samples (2026-11-24)
+
+paraLLEl-GS's x16 supersampling (ordered grid, its default) already rasterises a 4x4 grid of
+samples per PS2 pixel; its high-resolution scanout averaged them 2x2 into a 1280x896 picture.
+- **Change** (`tools/parallel-gs.cmake`, gs_renderer.cpp build copy): the scanout now uses
+  `tools/pgs-shaders/sample_circuit_4x.frag`, which fetches the one sample matching each
+  output pixel (sample `s` sits at x = `((s>>1)&1) + 2*((s>>3)&1)`, y = `(s&1) + 2*((s>>2)&1)`,
+  from ubershader.comp's lane layout), and every 2x factor of the high-resolution path
+  (circuit sizes, viewports, CRTC widths, result size) becomes `SUIKODEN_SCALE` (4 when 4x
+  applies: ordered x16, no promoted buffers; else 2). Picture: 2560x1792 (`[PGS] scanout`).
+  Default with x16; `SUIKODEN_PGS_4X=0` returns to 2x.
+- **Shader build:** `tools/compile_pgs_shaders.sh` compiles it with glslangValidator (the
+  copy shipped with the Android SDK emulator on this machine, or `GLSLANG=`) into
+  `private/generated/pgs/sample_circuit_4x.spv.inc`; without that file the patch is left out.
+  The program reuses sample_circuit's reflection layout, which has only specialization
+  constants 0-2, so the 4x choice is a plain constant (a `constant_id = 3` was silently
+  ignored: the first build scanned out four 2x copies, `pgs4x-dbg-975`).
+- **Checks:** the palace at 4x: 75% of neighbouring pixels differ at every sub-pixel step
+  (`pgs4x-976`; with the ignored constant only the 2x steps differed, `pgs4x-972`); side by
+  side with 2x (`pgs4x-976/compare-2x-4x.png`, different moments of the same scene). 30.0
+  flips/s at the palace with and without 4x (`pgs4x-fps1-978`, `-fps0-979`). Boat scene with
+  the HD movie (`pgs4x-boat-980`) and the Withered Forest (`pgs4x-battle-981`) render
+  correctly. Flat 2D (UI, text, portraits) is still interpolated once per PS2 pixel
+  (README "Movie pictures"), so it keeps its native detail; the HD texture pack covers much
+  of it. Not yet checked: 60 fps mode and frame generation at 4x, battle effects.
+
+## HD movies at 4x (2026-11-24, boat movie)
+
+With the 4x output (2560x1792) the 2x movie was the softest part of the picture.
+- `tools/upscale_movie.py ... --passes 2` runs `2xNomosUni_esrgan_multijpg` twice (route A of
+  the 4K test, `movie-4k-971`: faithful; the 4x RGT model invented texture, the DAT model was
+  ~10x slower). Boat movie: 6,793 frames at 2560x1792 in ~57 min, 1.35 GB (HEVC NVENC 4:4:4
+  QP 14). ffmpeg's "Truncating packet" warning on the encoder input is harmless: all frames
+  match the source scaled back down (1.0-3.4/255 on the first 60). The 2x file is kept as
+  `MOV1_01.2x.mkv.bak`.
+- **Runtime for 4x frames** (`runtime/suikoden5_movie_hd.cpp`): decoding is now driven by the
+  frame shown (8 ahead, 2 kept behind; ~180 MB at 4x instead of ~1.6 GB for the old 88-frame
+  window), frames are shared instead of copied, alpha 0x80 is set in the decoder thread, and
+  the 4096x2048 replacement image buffer is reused (`runtime/suikoden5_pgs.cpp`).
+- **Result** (`movie-hd4x-985`): every frame replaced (6,300+, 0 misses, 0 late), HD vs
+  original 3.9-4.8/255 (scaled down; 2x model: 2.5-3.7). 29.7 flips/s mean; the dips at
+  115-116 s and 162-178 s appear at the same seconds with the 2x movie (`movie-hd-full-969`),
+  so they come from the game's scene loads. Side by side (2x stretched | 4x):
+  `movie-hd4x-985/compare-2x-4x-{1800,4500}.png`: crisper edges (hair, jewellery, rail),
+  skin slightly more textured.
+- Correction to "The boat scene is a movie background": in the GS stream recorded during the
+  deck dialogue (`movie-tex-946`) the only draws are the movie picture, portrait, text and box;
+  the characters on deck are part of the movie at that moment.
+
+## Movie outpainting test, and HD movies made opt-in (2026-11-24)
+
+- **Outpainting test** (`outpaint-test-986`): 81 frames of `MOV1_01` (1800-1880) padded
+  from 640x448 to 800x448 (16:9) and filled by Wan 2.1 VACE 1.3B (fp16, umt5-xxl fp8 text
+  encoder, local ComfyUI, core nodes only: LoadVideo, ImagePadForOutpaint, WanVaceToVideo,
+  KSampler 20 steps uni_pc cfg 6, shift 8; driver script kept outside the repo). 278 s for
+  the clip. The original picture is composited back in the centre (3 dark MPEG edge columns
+  dropped, 8 px blend); seams then at most 3.0 (left) / 0.8 (right) per column step against
+  0.44 typical; the side bands change less per frame than the original next to them. The
+  extensions continue rigging, rail, hills and sea and handle a shot cut, but the user
+  judged the result not good enough. Each 81-frame chunk is independent, so longer clips
+  would also need overlap handling.
+- **Decision:** original movies by default; AI upscaling and outpainting become a later,
+  low-priority item (ROADMAP). `runtime/suikoden5_movie_hd.cpp` stays, opt-in with
+  `SUIKODEN_HD_MOVIES=1`. The bilinear, per-sample movie filtering (README "Movie pictures")
+  is unrelated to AI and stays on.

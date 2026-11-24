@@ -117,7 +117,7 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 
 | Feature | Notes | Status |
 | --- | --- | --- |
-| Internal resolution x2/x3/x4 | Needs a hardware GS backend or a supersampling software path; watch for post-effects that read the framebuffer | todo |
+| Internal resolution x2/x3/x4 | paraLLEl-GS x16: 2560x1792 (4x) output by default, FSR 1 to the window (README "4x output", "Upscaling: FSR 1"); flat 2D stays at native detail | done |
 | Widescreen (16:9, 21:9) | 16:9 done (opt-in `--widescreen`): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed (README "Display aspect and widescreen"); 21:9 todo | in progress |
 | Speed-up x2/x3 (fast-forward toggle) | `SUIKODEN_SPEED=N` exists for probes; needs a hotkey, audio handling, and faster VU1/GS emulation to reach N× in 3D scenes | in progress |
 | Dynamic shadows | Engine-level change (shadow maps on the GPU backend); research how the game draws its blob shadows first | todo |
@@ -129,6 +129,7 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | Configurable settings file and in-game overlay menu | Resolution, aspect, speed, keys | todo |
 | Save states | F5/F9 in the window, `save:`/`--load` in probes (README "Save states") | done (debug tool; no in-game menu) |
 | "Echo" pillarboxing (user idea, 2026-11-23, low priority) | Fill black side bands of 4:3 content in widescreen (movies...) with a blurred, darkened, stretched copy of the picture. Drafted and rolled back on request: detect fully black columns of each paraLLEl-GS frame, shrink the content to 256x144 then 32x18 render textures (bilinear blur), draw it over the window box tinted ~43%, then the content on top | todo (low priority) |
+| HD / widescreen movies (low priority, user decision 2026-11-24) | Original movies by default. Built and kept opt-in: AI 2x/4x upscaled movies swapped in at run time (`SUIKODEN_HD_MOVIES=1`, README "HD movies", "HD movies at 4x"; only the boat movie exists). Outpainting to 16:9 tested with Wan 2.1 VACE 1.3B (README "Movie outpainting test"): plausible sides but judged not good enough; ~6.5 h per boat movie | later |
 | Skip / fast-forward cutscenes and text | Possibly via the speed-up toggle | todo |
 | Multiple voice tracks (Japanese and English first) | The US disc has English voices; Japanese voices would come from a user-supplied Japanese disc (file mapping of CRI ADX/AFS voice data, lip-sync timing) | todo |
 | Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |

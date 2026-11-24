@@ -91,6 +91,16 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
     suikoden_replace_once(mpeg
         "                frame = std::move(playback.decodedFrames.front());\n"
         "                if (suikodenAvLog() && playback.decodedFrames.front().pts90k >= 0 && playback.decodedFrames.front().pts90k / 90000 != g_suikodenAvPictureSecond)\n                {\n                    g_suikodenAvPictureSecond = playback.decodedFrames.front().pts90k / 90000;\n                    std::fprintf(stderr, \"[AVLOG] picture pts %.3f flip %llu vsync %llu queued %zu\\n\", playback.decodedFrames.front().pts90k / 90000.0, (unsigned long long)g_suikodenFlipCount.load(), (unsigned long long)currentTick, playback.decodedFrames.size());\n                }\n                frame = std::move(playback.decodedFrames.front());\n")
+    # HD movies (runtime/suikoden5_movie_hd.cpp): every decoded picture is fingerprinted and
+    # numbered; a decoder reset restarts the count.
+    suikoden_replace_once(mpeg "#include \"MPEG.h\"\n"
+        "#include \"MPEG.h\"\n#include <cstdint>\nvoid suikodenMovieHdDecoded(const void *decoder, const uint8_t *rgba, int w, int h);\nvoid suikodenMovieHdReset(const void *decoder);\n")
+    suikoden_replace_once(mpeg
+        "            void reset()\n            {\n                if (m_swsCtx)\n"
+        "            void reset()\n            {\n                suikodenMovieHdReset(this);\n                if (m_swsCtx)\n")
+    suikoden_replace_once(mpeg
+        "                frames.push_back(std::move(decoded));\n"
+        "                suikodenMovieHdDecoded(this, decoded.rgba.data(), width, height);\n                frames.push_back(std::move(decoded));\n")
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_mpeg.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

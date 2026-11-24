@@ -190,9 +190,9 @@ namespace
         return;
 
     static thread_local bool suikodenHudBusy = false;
-    if (pathId == GifPathId::Path1 && !suikodenHudBusy)
+    if (!suikodenHudBusy)
     {
-        const std::vector<uint8_t> &suikodenExtra = suikodenWidescreenHud(const_cast<uint8_t *>(data), sizeBytes);
+        const std::vector<uint8_t> &suikodenExtra = suikodenWidescreenHud(const_cast<uint8_t *>(data), sizeBytes, pathId == GifPathId::Path1);
         const std::vector<uint8_t> &suikodenPreRef = suikodenWidescreenHudPre();
         if (!suikodenExtra.empty() || !suikodenPreRef.empty())
         {
@@ -212,7 +212,7 @@ namespace
     if (pathId == GifPathId::Path3)
 ]=])
     suikoden_replace_once(memory "#include <map>\n#include <string>\n"
-        "#include <map>\n#include <string>\n#include <vector>\nconst std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes);\nconst std::vector<uint8_t> &suikodenWidescreenHudPre();\n")
+        "#include <map>\n#include <string>\n#include <vector>\nconst std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1);\nconst std::vector<uint8_t> &suikodenWidescreenHudPre();\n")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_widescreen_hud.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
