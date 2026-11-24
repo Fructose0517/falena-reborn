@@ -5075,7 +5075,11 @@ Forest, q3/q4 battle transition, q5 the Queen and Ferid); bridge walk: `bridge-w
   (0x80808080) and are textured from the 32-bit 256x256 slots 0x3BC0 and 0x2BC0; slot 0x2BC0
   holds 4-bit, 8-bit and 32-bit textures within one frame (streamed per draw batch). A raw
   VRAM dump (`q1-vram-1090/texs.png`) shows both slots holding Georg's face and black hair
-  with Prince pieces only along the bottom: the Prince's face very likely samples Georg's
-  texture, i.e. a texture upload ordered wrongly against the draws (PATH3 vs VU1, as in
-  README "Harbour visuals fixed: two VIF/PATH3 defects"). Next: find in the recorded stream
-  the Prince's face draw and the uploads to its slot before it; compare with PCSX2.
+  with Prince pieces only along the bottom. **Correction after replaying the stream**
+  (`q1-gs-1086`, the three 256x256 uploads decoded: Georg 09563e65e8eb, Lyon 3c70476a67fd,
+  Prince 2d4327f853b6): every draw samples the texture of its own character (the uploads are
+  in order). In the cheek area 766 triangles come from slot 0x3BC0 holding **Lyon's**
+  texture (dark hair), Z 6130-9013, against the Prince's 7402-8782: the patch is Lyon's model,
+  standing close behind/next to the Prince. Identical in 4:3 (`q1-4x3-1091`), so not a
+  widescreen effect. Whether the original shows it (or the depth test is wrong here) needs a
+  PCSX2 picture of this moment.
