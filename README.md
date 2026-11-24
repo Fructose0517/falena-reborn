@@ -5003,6 +5003,9 @@ deadlines compressed N times) is now live (`suikodenCurrentSpeed()`).
   (`skip2-on-1036`, `skip2-off-1037`).
 - **Hold time 3 s with an indicator (user request):** while Start is held the window shows
   "Skip" with a ring filling over `SUIKODEN_SKIP_HOLD_MS` (3000) in the top-right corner.
+- **Skip off by default (user decision, 2026-11-24):** the hold-Start skip is opt-in
+  (`SUIKODEN_SKIP=1`); without it Start reaches the game directly. An instant per-command
+  skip is a low-priority ROADMAP item.
 - Sound is muted while either runs (queue trimmed to its target). Scripted probe input is
   not filtered; `SUIKODEN_SKIP_TEST=FIRST,COUNT` simulates holding Start for COUNT pad reads.
 

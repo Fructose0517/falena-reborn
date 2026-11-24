@@ -5,7 +5,7 @@
 // SUIKODEN_TURBO_SPEED (default 3) while fast-forwarding, SUIKODEN_SPEED otherwise. The real
 // gain is ~1.25x: with the scene still drawn the game thread is the limit (skip-fps*-1021..1023).
 //
-// Cutscene skip: hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (3 s; the
+// Cutscene skip (opt-in, SUIKODEN_SKIP=1): hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (3 s; the
 // window shows "Skip" with a filling ring meanwhile, suikodenSkipHoldProgress).
 // The game then runs at SUIKODEN_SKIP_SPEED (default 4) without its VU1 programs (no 3D or 2D is
 // drawn; the window shows "Skipping"), ~2.5-3x real speed (skip-s4-1025; 16 broke the pacing),
@@ -141,6 +141,16 @@ void suikodenTurboPoll()
 // active-high in libpad2 bit order (START 0x0008, CROSS 0x4000). Returns what the game sees.
 uint16_t suikodenSkipFilter(uint16_t buttons)
 {
+    // Off by default since 2026-11-24 (user decision: an instant per-command skip is a later
+    // item, ROADMAP); Start then reaches the game directly. SUIKODEN_SKIP=1 (or a
+    // SUIKODEN_SKIP_TEST) turns the hold-Start skip on.
+    static const bool enabled = [] {
+        const char *v = std::getenv("SUIKODEN_SKIP");
+        const char *t = std::getenv("SUIKODEN_SKIP_TEST");
+        return (v && v[0] == '1') || (t && t[0]);
+    }();
+    if (!enabled)
+        return buttons;
     constexpr uint16_t kStart = 0x0008u, kCross = 0x4000u;
     static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 3000, 0, 10000);
     // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls
