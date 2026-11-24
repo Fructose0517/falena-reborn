@@ -35,6 +35,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -227,13 +228,64 @@ namespace
     }
 }
 
+bool suikodenGsEnqueueOrdered(std::function<void()> fn); // runtime/suikoden5_gs_async.cpp
+void suikodenGsDrainOrdered();
+bool suikodenGsOnWorker();
+
+namespace
+{
+    // README "60 fps: paraLLEl-GS front end on the GS worker": in GPU-only mode the
+    // paraLLEl-GS work (GIF parsing, vertex kicks, scanout) runs on the GS worker, in order
+    // with the CPU backend's texture uploads, instead of on the EE thread.
+    // SUIKODEN_PGS_ASYNC=0 runs it on the calling thread as before.
+    bool pgsAsync()
+    {
+        static const bool allowed = [] { const char *v = std::getenv("SUIKODEN_PGS_ASYNC"); return !(v && v[0] == '0'); }();
+        return allowed && g_gpuOnly.load(std::memory_order_acquire);
+    }
+
+    // The first call initialises synchronously (GPU-only mode is decided before any draw).
+    bool pgsReady()
+    {
+        static std::atomic<bool> ready{false};
+        if (ready.load(std::memory_order_acquire))
+            return true;
+        std::lock_guard<std::mutex> lock(g_pgsMutex);
+        const bool ok = pgs() != nullptr;
+        ready.store(true, std::memory_order_release);
+        return ok;
+    }
+
+    // Runs fn with g_pgsMutex held: on the GS worker when possible, else here.
+    void pgsRun(std::function<void(Pgs &)> fn)
+    {
+        if (!pgsReady() || !g_pgs)
+            return;
+        auto job = [fn = std::move(fn)] {
+            std::lock_guard<std::mutex> lock(g_pgsMutex);
+            if (Pgs *p = pgs())
+                fn(*p);
+        };
+        if (pgsAsync() && !suikodenGsOnWorker() && suikodenGsEnqueueOrdered(job))
+            return;
+        job();
+    }
+}
+
 // Every GIF packet the GS front end processes (one GIF state, as the front end has).
 void suikodenPgsGif(const uint8_t *data, uint32_t sizeBytes)
 {
-    std::lock_guard<std::mutex> lock(g_pgsMutex);
-    Pgs *p = pgs();
-    if (p)
-        send(*p, data, sizeBytes);
+    if (!pgsReady() || !g_pgs)
+        return;
+    if (!pgsAsync())
+    {
+        std::lock_guard<std::mutex> lock(g_pgsMutex);
+        if (Pgs *p = pgs())
+            send(*p, data, sizeBytes);
+        return;
+    }
+    std::vector<uint8_t> copy(data, data + sizeBytes);
+    pgsRun([copy = std::move(copy)](Pgs &p) { send(p, copy.data(), copy.size()); });
 }
 
 namespace
@@ -249,15 +301,11 @@ namespace
 // GS::writeRegister (the runtime's direct writes, e.g. the clear stubs), as an A+D packet.
 void suikodenPgsRegister(uint8_t regAddr, uint64_t value)
 {
-    std::lock_guard<std::mutex> lock(g_pgsMutex);
-    Pgs *p = pgs();
-    if (!p)
-        return;
     std::vector<uint64_t> q;
     putAdTag(q, 1);
     q.push_back(value);
     q.push_back(regAddr);
-    send(*p, q.data(), q.size() * 8u);
+    pgsRun([q = std::move(q)](Pgs &p) { send(p, q.data(), q.size() * 8u); });
 }
 
 // GS::uploadImageNative (GIF DMA image chains taken by the runtime's fast path): the four
@@ -265,9 +313,7 @@ void suikodenPgsRegister(uint8_t regAddr, uint64_t value)
 void suikodenPgsImage(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint64_t trxdir,
                       const uint8_t *data, uint32_t sizeBytes)
 {
-    std::lock_guard<std::mutex> lock(g_pgsMutex);
-    Pgs *p = pgs();
-    if (!p || !data || sizeBytes < 16u)
+    if (!data || sizeBytes < 16u)
         return;
     std::vector<uint64_t> q;
     putAdTag(q, 4);
@@ -284,7 +330,7 @@ void suikodenPgsImage(uint64_t bitbltbuf, uint64_t trxpos, uint64_t trxreg, uint
     std::vector<uint8_t> packet(head + size_t(qwords) * 16u);
     std::memcpy(packet.data(), q.data(), head);
     std::memcpy(packet.data() + head, data, size_t(qwords) * 16u);
-    send(*p, packet.data(), packet.size());
+    pgsRun([packet = std::move(packet)](Pgs &p) { send(p, packet.data(), packet.size()); });
 }
 
 // Each VBlankStart: the privileged registers (PMODE ... BGCOLOR, in the same order as
@@ -294,13 +340,39 @@ void suikodenGsGlobalRegisters(void *gsPointer, uint64_t out[9]); // runtime/sui
 namespace { void *g_gsPointer = nullptr; } // for HD texture hashing (suikodenPgsReplacement)
 const uint8_t *suikodenGsDrainedVram(void *gsPointer); // runtime/suikoden5_savestate.cpp
 
+namespace
+{
+    void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds,
+                   bool presented, const uint64_t *globalRegs);
+}
+
 void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented)
 {
-    std::lock_guard<std::mutex> lock(g_pgsMutex);
     g_gsPointer = gs;
-    Pgs *p = pgs();
-    if (!p)
-        return;
+    // Copied now: the registers keep changing while the work waits in the queue. The global
+    // registers (read from the CPU front end) are only needed when the VRAM is copied over:
+    // the first VBlank and after a state load (the VBlank counter jumps).
+    static uint64_t lastQueuedTick = ~0ull;
+    const bool resync = lastQueuedTick == ~0ull || tick != lastQueuedTick + 1u;
+    lastQueuedTick = tick;
+    std::array<uint64_t, 15> priv{};
+    std::memcpy(priv.data(), privRegs, sizeof(priv));
+    std::array<uint64_t, 9> global{};
+    if (resync)
+    {
+        if (gs)
+            suikodenGsGlobalRegisters(gs, global.data());
+        else
+            global[0] = 1u;
+    }
+    pgsRun([=](Pgs &p) { pgsVblank(&p, gs, priv.data(), vram, tick, seconds, presented, resync ? global.data() : nullptr); });
+}
+
+namespace
+{
+void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds,
+               bool presented, const uint64_t *globalRegs)
+{
     // Start from the CPU rasteriser's VRAM (raw GS local memory, the same layout) when
     // shadowing starts and after a state load (the VBlank counter jumps), so textures
     // uploaded before that point exist on both sides.
@@ -314,7 +386,9 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         // (reset value 1, never written by the game) at 0 left every primitive untextured
         // and flat; COLCLAMP at 0 made additive glows wrap round (pgs-shadow-783, -787).
         uint64_t regs[9] = {};
-        if (gs)
+        if (globalRegs)
+            std::memcpy(regs, globalRegs, sizeof(regs));
+        else if (gs && !suikodenGsOnWorker()) // the worker must not take the GS state lock
             suikodenGsGlobalRegisters(gs, regs);
         else
             regs[0] = 1u;
@@ -480,6 +554,8 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     }
 }
 
+} // namespace
+
 // SUIKODEN_PGS=gpu (see g_gpuOnly). Decided at the first GS packet, before any draw.
 bool suikodenPgsGpuOnly()
 {
@@ -491,6 +567,8 @@ void suikodenPgsCopyVram(uint8_t *dst, size_t size)
 {
     if (!suikodenPgsGpuOnly() || !dst)
         return;
+    if (pgsAsync() && !suikodenGsOnWorker())
+        suikodenGsDrainOrdered(); // the queued GPU renderer work first
     std::lock_guard<std::mutex> lock(g_pgsMutex);
     Pgs *p = pgs();
     if (!p)

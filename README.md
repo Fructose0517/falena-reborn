@@ -4951,3 +4951,28 @@ the largest item (~11%).
 - Remaining options, larger: run the paraLLEl-GS front end (GIF parsing, vertex kicks,
   ~8% here) on its own thread; avoid drains for HD lookups when no upload touched the
   texture's pages since the last one.
+
+## 60 fps: paraLLEl-GS front end on the GS worker (2026-11-24)
+
+The paraLLEl-GS front end (GIF parsing, vertex kicks, the scanout and readback at each
+VBlank) ran on the EE thread under `g_pgsMutex` (~8% of the game thread), and HD texture
+lookups drained the CPU backend's worker at every texture-cache miss (~6% waiting).
+- **Change:** in GPU-only mode `suikodenPgsGif`/`Register`/`Image`/`Vblank`
+  (`runtime/suikoden5_pgs.cpp`) queue their work on the CPU backend's GS worker
+  (`suikodenGsEnqueueOrdered`, `runtime/suikoden5_gs_async.cpp`), in order with its texture
+  uploads. An HD texture or movie lookup made there therefore sees the CPU VRAM of exactly
+  that point of the stream, without a drain (`suikodenGsDrainedVram` returns the storage
+  directly on the worker, and takes no lock: the EE thread may hold the GS state lock while
+  waiting for queue room). Copying the work to a plain new thread would have been wrong: the
+  game reuses VRAM slots, so lookups would have hashed newer textures. The VBlank copies the
+  15 privileged registers (and the global registers on a resync) when queued;
+  `suikodenPgsCopyVram` drains the ordered queue first; the first call still initialises
+  synchronously. `SUIKODEN_PGS_ASYNC=0` restores the old path.
+- **Measured** (60 fps street walk, 4x; another game was running on the machine, so only the
+  same-session comparison counts): 47.0 and 49.2 flips/s threaded (`fps60-async-1010`,
+  `-1012`) against 39.0 synchronous between them (`fps60-sync-1011`), about +20-25%.
+- **Checks:** palace with HD textures (25 loaded, `pgs-async-1008`), boat movie with HD
+  movies opt-in (aligned, `pgs-async-boat-1009`; one first frame not decoded in time),
+  forest battle, a state saved after it and reloaded (same picture, `async-battle-1013`,
+  `async-reload-1014`), and the deterministic route from boot to the Lordlake street
+  (`regress-async-1015`).

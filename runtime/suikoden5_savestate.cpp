@@ -1115,9 +1115,16 @@ void suikodenGsGlobalRegisters(void *gsPointer, uint64_t out[9])
 
 // HD texture replacement (runtime/suikoden5_pgs.cpp): the front end's VRAM with every queued
 // upload applied (the asynchronous backend drained), for hashing textures as PCSX2 does.
+bool suikodenGsOnWorker(); // runtime/suikoden5_gs_async.cpp
+
 const uint8_t *suikodenGsDrainedVram(void *gsPointer)
 {
     GS &gs = *static_cast<GS *>(gsPointer);
+    // On the GS worker (GPU renderer work queued in order, runtime/suikoden5_pgs.cpp) the
+    // VRAM is already that of this point of the stream. Neither drain (it would wait for this
+    // thread) nor take the state lock (the EE thread may hold it while waiting for queue room).
+    if (suikodenGsOnWorker())
+        return gs.m_localMemoryStorage;
     std::lock_guard<std::recursive_mutex> lock(gs.m_stateMutex);
     if (gs.m_backend)
     {

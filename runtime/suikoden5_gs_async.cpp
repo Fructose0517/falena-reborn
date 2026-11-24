@@ -48,6 +48,7 @@ namespace
 {
     class SuikodenAsyncRasterBackend;
     std::atomic<SuikodenAsyncRasterBackend *> g_instance{nullptr};
+    thread_local bool t_onGsWorker = false; // set on the worker thread (suikodenGsOnWorker)
 
     class SuikodenAsyncRasterBackend final : public GSRasterBackend
     {
@@ -174,6 +175,17 @@ namespace
         {
             drain();
             return m_inner->GetTransferSnapshot();
+        }
+
+        // Runs fn on the worker in order with the CPU backend's own commands (GPU renderer
+        // front end, runtime/suikoden5_pgs.cpp).
+        void EnqueueOrdered(std::function<void()> fn)
+        {
+            enqueue(std::move(fn));
+        }
+        void DrainOrdered() const
+        {
+            drain();
         }
 
         void EnqueueOnInner(std::function<void(GSCpuBackend &)> command)
@@ -901,6 +913,7 @@ namespace
 
         void run()
         {
+            t_onGsWorker = true;
             std::vector<Command> work;
             std::unique_lock<std::mutex> lock(m_mutex);
             for (;;)
@@ -1068,4 +1081,29 @@ std::unique_ptr<GSRasterBackend> suikodenMakeRasterBackend()
     if (setting && std::strcmp(setting, "0") == 0)
         return std::make_unique<GSCpuBackend>();
     return std::make_unique<SuikodenAsyncRasterBackend>();
+}
+
+// GPU renderer front end on the GS worker (README "60 fps: paraLLEl-GS front end on the GS
+// worker"): runtime/suikoden5_pgs.cpp queues its paraLLEl-GS work here, in order with the
+// CPU backend's texture uploads, so the HD texture and movie lookups it makes see exactly the
+// VRAM of that point of the stream without draining. False without the async backend.
+bool suikodenGsEnqueueOrdered(std::function<void()> fn)
+{
+    SuikodenAsyncRasterBackend *backend = g_instance.load(std::memory_order_acquire);
+    if (!backend)
+        return false;
+    backend->EnqueueOrdered(std::move(fn));
+    return true;
+}
+
+// Waits until everything queued so far (ordered GPU renderer work included) has run.
+void suikodenGsDrainOrdered()
+{
+    if (SuikodenAsyncRasterBackend *backend = g_instance.load(std::memory_order_acquire))
+        backend->DrainOrdered();
+}
+
+bool suikodenGsOnWorker()
+{
+    return t_onGsWorker;
 }
