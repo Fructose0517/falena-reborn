@@ -5484,3 +5484,13 @@ against 69% at x4. The game speed and the pictures shown are the same (`perf-bri
 `-ss4-1285`). Both scan out at 2x (1280x896), against 4x (2560x1792) for the real frames:
 the 4x scanout needs all 16 samples of x16. x4 stays the default; `SUIKODEN_INTERP_SS=8` is
 available.
+
+**Stress runs with 60 fps mode and interpolation on (2026-11-24).**
+- From `pre-boat.state` (`stress-boat-1287`, 439 emulated seconds of presses): the boat movie
+  and dialogue, harbour, panorama and the palace hall (Ferid: "Georg, Lyon, thank you for
+  seeing the Prince home safely.").
+  - No missing targets, no unhandled RPCs, one IOP RPC-priority warning.
+  - The boat scene runs at 30 game fps (the movie paces it), and the window showed ~60
+    pictures per second: an in-between picture for every frame.
+- Six encounter loops in the Withered Forest (`stress-forest-1288`): 115-120 pictures per
+  second while walking and fighting, short dips at transitions, no errors.
