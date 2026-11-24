@@ -5033,3 +5033,15 @@ to `private/notes/evt/`):
   scene), but without their frame time: waits shortened, movements completed at once,
   messages closed. Jumping to the script's end would skip state changes and break the story.
   Next: log which opcodes take the frames of a typical scene, then shorten those.
+- **Scheduler** (`0x229470`, decompiled in `private/notes/evt/sched4.c`): a circular task list
+  from *(gp+0x3E70) (head = sentinel, priority 0xFFFF) through +0xE4; +0x124 > 0 is a timed
+  sleep counted down from the frame counter gp+0x3E64, -1 a wait for signal +0x132
+  (`0x229BD0(n)`, woken by `0x229B80(n)`); +0x130 state (2 = exiting). In the palace scene
+  every task waits on signal 1 or 4 each frame (`skip-waits-1047`); there are no timed
+  sleeps, so cutting sleeps short (tried, reverted) does nothing: scene commands loop one
+  frame at a time until their condition holds (movement done, message closed, counters).
+- **Cost of a hidden frame** (`skip-prof-1049`, VU1 off, 4x): 80-94 game frames/s; the game
+  thread is mostly memcpy in VIF1 processing (~18%) and the IOP (CPU, SPU2 reverb/mix, DMA;
+  ~20%), little game code. Trimming those might reach ~4x. An instant skip needs each scene
+  command to finish at once (movements placed, messages closed, counters done) - per-command
+  work on the 116 (+ extended) handlers.
