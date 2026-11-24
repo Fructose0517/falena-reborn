@@ -4933,3 +4933,21 @@ With the 4x output (2560x1792) the 2x movie was the softest part of the picture.
   while no 1024x512 CT32 texture is current. Not measurable under the same outside load
   (38.4-38.6, `fps60-4x-nocopy-997`/`-998`); pictures unchanged (`pgs4x-check-999`).
   Measure again on an idle machine.
+
+## 60 fps on an idle machine (2026-11-24)
+
+With the other game closed: 45.7 flips/s at 4x, 48.5 at 2x (`fps60-idle-4x-1000`,
+`fps60-idle-2x-1001`; earlier 2x best 52, spread +-2). The game thread is ~92% busy
+(`fps60-prof-idle-1002`), with no single dominant cost: memcpy inside `processVIF1Data` is
+the largest item (~11%).
+- **Ruled out:** redundant VU1 microcode uploads. VIF MPG re-sends the same microprograms
+  at 42-62 MB/s (`vif-probe-1003`, temporary counters), each bumping the VU1 code
+  generation; skipping byte-identical uploads gave nothing (44.7/45.4, `fps60-mpg-1004`/
+  `-1005`) and was reverted.
+- **GS worker:** producer waits for drains ~6% of the time (123-133 ms per 2 s,
+  ~1,600 drains/s, `fps60-stats-1006`), from HD texture hashing at each paraLLEl-GS texture
+  cache miss. paraLLEl-GS's own texture hash covers register state, not content, so it
+  cannot key a cache of HD lookups.
+- Remaining options, larger: run the paraLLEl-GS front end (GIF parsing, vertex kicks,
+  ~8% here) on its own thread; avoid drains for HD lookups when no upload touched the
+  texture's pages since the last one.
