@@ -4915,3 +4915,21 @@ With the 4x output (2560x1792) the 2x movie was the softest part of the picture.
   low-priority item (ROADMAP). `runtime/suikoden5_movie_hd.cpp` stays, opt-in with
   `SUIKODEN_HD_MOVIES=1`. The bilinear, per-sample movie filtering (README "Movie pictures")
   is unrelated to AI and stays on.
+
+## 4x checks and 60 fps at 4x (2026-11-24)
+
+- **Battle at 4x** (`battle4x-992`): command menu, HP boxes, attack trails, damage numbers and
+  the results screen render correctly; 2D sprites (damage numbers) keep their native pixels.
+- **Frame generation at 4x** (`framegen4x-993`): works, window ~215 pictures/s (2x: ~237).
+- **60 fps mode** (street walk, `fps60-bench` pattern): 39.2 flips/s at 4x, 41.6 at 2x
+  (`fps60-4x-988`, `fps60-2x-989`), below the 52 of `fps60-ctx8-926`. These runs had another
+  game (a ~12% CPU, GPU-using client) running on the machine, so they are not comparable; the
+  movie pass is not the cause (41.2 with it off, `fps60-nomovie-990`).
+- **Profile** (`fps60-prof4x-996`, callers): memcpy was ~20% of the game thread; 24 of its 37
+  samples were the two 18 MB copies of each 4x picture (`suikodenPgsVblank` into a back buffer,
+  `suikodenPgsTakeFrame` for the window), 18 the VIF1 transfers; `moviePass` ~3%.
+  Changes: four readback buffers stay mapped and the window copies straight from the latest
+  one (no copy on the game thread); the movie pass skips tags that write no tracked register
+  while no 1024x512 CT32 texture is current. Not measurable under the same outside load
+  (38.4-38.6, `fps60-4x-nocopy-997`/`-998`); pictures unchanged (`pgs4x-check-999`).
+  Measure again on an idle machine.

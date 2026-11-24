@@ -464,7 +464,7 @@ namespace
 
     void moviePass(uint8_t *data, uint32_t sizeBytes, std::vector<uint8_t> &pre, std::vector<uint8_t> &post)
     {
-        if (!data)
+        if (!data || !movieLinearEnabled())
             return;
         const uint64_t startTex1[2] = {g_mvTex1[0], g_mvTex1[1]};
         std::vector<std::pair<uint32_t, int>> tex1Writes;
@@ -500,6 +500,26 @@ namespace
                 prim = (tagLo >> 47) & 0x7FFu;
             const uint32_t count = nloop * nreg;
             const uint32_t end = (count > (sizeBytes - pos) / 16u) ? sizeBytes : pos + count * 16u;
+            // Fast path: a tag that writes none of the tracked registers (PRIM, TEX0, CLAMP,
+            // A+D) while no movie-sized texture is current only needs its draws counted.
+            {
+                bool tracked = false;
+                for (uint32_t r = 0; r < nreg && !tracked; ++r)
+                {
+                    const uint32_t reg = static_cast<uint32_t>((tagHi >> (4u * r)) & 0xFu);
+                    tracked = reg == 0x0u || reg == 0x6u || reg == 0x7u || reg == 0x8u || reg == 0x9u || reg == 0xEu;
+                }
+                auto movieSized = [](uint64_t tex0) {
+                    return ((tex0 >> 20) & 0x3Fu) == 0u && ((tex0 >> 26) & 0xFu) == 10u && ((tex0 >> 30) & 0xFu) == 9u;
+                };
+                if (!tracked && !movieSized(g_mvTex0[0]) && !movieSized(g_mvTex0[1]))
+                {
+                    if ((prim & (1u << 4)) != 0u && count != 0u)
+                        ++textured; // a textured draw that is not a movie picture
+                    pos = end;
+                    continue;
+                }
+            }
             bool anyVertex = false;
             uint32_t firstVertex = 0, firstReg = 0;
             float maxS = 0.0f, maxT = 0.0f; // normalised (STQ) texture coordinates

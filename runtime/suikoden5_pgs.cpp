@@ -54,8 +54,10 @@ namespace
         bool highResolution = false;
         bool present = false;
         // SUIKODEN_PGS=present: the scanout goes to the window. Each VBlank copies it into one
-        // of three host buffers; the copy made two VBlanks earlier (complete by then) becomes
-        // the latest frame, which the window thread takes (suikodenPgsTakeFrame).
+        // of four host buffers; the copy made two VBlanks earlier (complete by then) becomes
+        // the latest frame, which the window thread copies straight from the mapped buffer
+        // (suikodenPgsTakeFrame). No copy on the game thread: at 4x a picture is 18 MB and the
+        // two copies were ~13% of the game thread in 60 fps mode (fps60-prof4x-996).
         struct Readback
         {
             Vulkan::BufferHandle buffer;
@@ -63,7 +65,7 @@ namespace
             uint32_t width = 0, height = 0;
             uint64_t flip = 0; // game frame (g_suikodenFlipCount) at this VBlank
         };
-        Readback ring[3];
+        Readback ring[4];
         uint32_t ringIndex = 0;
         std::FILE *dump = nullptr;
         double dumpStart = 0.0, dumpEnd = 0.0;
@@ -77,7 +79,7 @@ namespace
 
     std::mutex g_pgsMutex;
     std::mutex g_frameMutex;
-    std::vector<uint8_t> g_frame;
+    const uint8_t *g_framePtr = nullptr; // mapped readback buffer of the latest picture
     uint32_t g_frameWidth = 0, g_frameHeight = 0;
     uint64_t g_frameSerial = 0;
     uint64_t g_frameFlip = 0;
@@ -414,6 +416,13 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     {
         auto &slot = p->ring[p->ringIndex];
         const uint32_t w = result.image->get_width(), h = result.image->get_height();
+        // This slot was published two VBlanks ago at the latest; a newer one has been published
+        // since, and the lock waits for a window copy of it that might still be running.
+        {
+            std::lock_guard<std::mutex> frameLock(g_frameMutex);
+            if (slot.buffer && g_framePtr == p->device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT))
+                g_framePtr = nullptr;
+        }
         if (!slot.buffer || slot.width != w || slot.height != h)
         {
             Vulkan::BufferCreateInfo binfo = {};
@@ -431,19 +440,14 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         slot.fence.reset();
         slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
         p->device.submit(cmd, &slot.fence);
-        auto &ready = p->ring[(p->ringIndex + 1u) % 3u]; // submitted two VBlanks ago
+        auto &ready = p->ring[(p->ringIndex + 2u) % 4u]; // submitted two VBlanks ago
         if (ready.fence)
         {
             ready.fence->wait();
-            const void *rgba = p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
+            const auto *rgba = static_cast<const uint8_t *>(p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
             {
-                // Copied into a back buffer outside the lock, then swapped in: the window
-                // thread's copy (suikodenPgsTakeFrame) no longer waits for this one.
-                static std::vector<uint8_t> back;
-                back.resize(size_t(ready.width) * ready.height * 4u);
-                std::memcpy(back.data(), rgba, back.size());
                 std::lock_guard<std::mutex> frameLock(g_frameMutex);
-                g_frame.swap(back);
+                g_framePtr = rgba;
                 g_frameWidth = ready.width;
                 g_frameHeight = ready.height;
                 g_frameFlip = ready.flip;
@@ -457,16 +461,15 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                     for (uint32_t y = 700; y < 830; y += 2)
                         for (uint32_t x = 400; x < 1000; x += 2)
                         {
-                            const uint8_t *px = g_frame.data() + (size_t(y) * 1280u + x) * 4u;
+                            const uint8_t *px = g_framePtr + (size_t(y) * 1280u + x) * 4u;
                             count += px[0] > 200 && px[1] > 200 && px[2] > 200;
                         }
                     std::fprintf(stderr, "[INK] flip %llu ink %u\n", (unsigned long long)ready.flip, count);
                 }
             }
-            p->device.unmap_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
-            ready.fence.reset();
+            ready.fence.reset(); // stays mapped (host-cached memory) while it is the latest
         }
-        p->ringIndex = (p->ringIndex + 1u) % 3u;
+        p->ringIndex = (p->ringIndex + 1u) % 4u;
     }
     p->device.next_frame_context();
     if (p->dump && seconds >= p->dumpEnd)
@@ -508,9 +511,9 @@ bool suikodenPgsPresenting()
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial)
 {
     std::lock_guard<std::mutex> frameLock(g_frameMutex);
-    if (g_frameSerial == serial || g_frame.empty())
+    if (g_frameSerial == serial || !g_framePtr)
         return false;
-    rgba = g_frame;
+    rgba.assign(g_framePtr, g_framePtr + size_t(g_frameWidth) * g_frameHeight * 4u);
     // SUIKODEN_AV_HOST_LOG=1: host time at which the window takes each picture, with the
     // game frame it shows (README "Movie sound behind the picture", host side).
     static const bool hostLog = [] { const char *v = std::getenv("SUIKODEN_AV_HOST_LOG"); return v && v[0] == '1'; }();
