@@ -275,6 +275,19 @@ namespace
             writeGuest32(rdram, gp + 0x3EB8u, 1u);
             *guestPtr(rdram, gp + 0x3BE8u) = 1u;
         }
+        // Pad auto-repeat (README "60 fps mode: game speed checked"): the pad routine 0x23A0D0
+        // counts updates since the last repeat (pad + 0x111) against a delay table at
+        // gp - 0x77F8: 15, 8, 4, 2 updates, shorter the longer the button is held. At one
+        // update per VBlank those delays are half as long, so menus scrolled twice as fast;
+        // doubled here (only this routine reads the table).
+        uint8_t *repeat = guestPtr(rdram, gp - 0x77F8u);
+        if (repeat[0] == 15u && repeat[1] == 8u && repeat[2] == 4u && repeat[3] == 2u)
+        {
+            repeat[0] = 30u;
+            repeat[1] = 16u;
+            repeat[2] = 8u;
+            repeat[3] = 4u;
+        }
         setReturnS32(ctx, static_cast<int32_t>(readGuest32(rdram, gp + 0x3E7Cu)));
         ctx->pc = getRegU32(ctx, 31);
     }

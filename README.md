@@ -5459,8 +5459,21 @@ for a number of pad reads), captures at the same emulated times in 30 and 60 fps
   Lyon 45/50 by the sixth capture), within a fraction of a second at one moment.
 - **Voiced cutscene and dialogue** (`lordlake-street-spu2`, `speed60-text-m0-1279` /
   `-m1-1280`): each line and the close-up start at the same times.
-- **Known difference: menu auto-repeat.** Holding a direction repeats twice as fast at 60 fps.
-  A 300 ms hold moved the battle-menu cursor two items at 60 fps and none at 30 fps
-  (`speed60-auto-m1-1272` / `-m0-1271`). The repeat counter was not found by an EE RAM diff
-  while holding Down (`padrep-1278`: no counter that is 0 before, rises while held and resets
-  after; the matching bytes are in overlay data). Still open.
+- **Menu auto-repeat: fixed.** Holding a direction repeated twice as fast at 60 fps (a 300 ms
+  hold moved the battle-menu cursor two items at 60 fps and none at 30 fps,
+  `speed60-auto-m1-1272` / `-m0-1271`).
+  - An EE RAM diff while holding Down did not find the counter (`padrep-1278`).
+  - The code did. The game's pad module `s_pad.cpp` (file-name string at 0x48E400, set-up at
+    0x239DC0) reads the pad at 0x23A0D0 into a structure at 0x89A380 (0x140 bytes per pad):
+    - +0x106: buttons now;
+    - +0x108: buttons of the last update;
+    - +0x10A: newly pressed;
+    - +0x10C: released;
+    - +0x10E: repeat pulses for the directions and shoulder buttons (mask 0x3F0).
+  - The byte at +0x111 counts updates since the last pulse, against a delay from the table at
+    gp - 0x77F8 = 0x6DDAF8: 15, 8, 4, 2 updates, indexed by the repeat count at +0x110 / 12.
+    Only this routine reads the table.
+  - In 60 fps mode the VBlank-count override now doubles it (30, 16, 8, 4) when it still
+    holds the original values. A 0.7 s hold now moves the cursor two items in both modes
+    (`padrep-test-m0-1283` / `-m1-1284`).
+  - A save state made in 60 fps mode carries the doubled table into a 30 fps session.
