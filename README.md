@@ -5069,17 +5069,70 @@ Forest, q3/q4 battle transition, q5 the Queen and Ferid); bridge walk: `bridge-w
   him just outside the 4:3 frame and moves him for the next shot.
 - **Bridge walk:** the distant mountains are a flat backdrop in the world, narrower than the
   16:9 view (`regress-async-1015/d80-gpu.png`); not fixed yet.
-- **Prince's cheek (q1, user: the black area under the hair):** the same with HD textures,
-  without them, at 2x and with the CPU rasteriser (`q1-fix-1080` .. `q1-cpu-1083`), so it is
-  in the GS stream itself. The triangles there (`q1-gs-1086`) have neutral vertex colours
-  (0x80808080) and are textured from the 32-bit 256x256 slots 0x3BC0 and 0x2BC0; slot 0x2BC0
-  holds 4-bit, 8-bit and 32-bit textures within one frame (streamed per draw batch). A raw
-  VRAM dump (`q1-vram-1090/texs.png`) shows both slots holding Georg's face and black hair
-  with Prince pieces only along the bottom. **Correction after replaying the stream**
-  (`q1-gs-1086`, the three 256x256 uploads decoded: Georg 09563e65e8eb, Lyon 3c70476a67fd,
-  Prince 2d4327f853b6): every draw samples the texture of its own character (the uploads are
-  in order). In the cheek area 766 triangles come from slot 0x3BC0 holding **Lyon's**
-  texture (dark hair), Z 6130-9013, against the Prince's 7402-8782: the patch is Lyon's model,
-  standing close behind/next to the Prince. Identical in 4:3 (`q1-4x3-1091`), so not a
-  widescreen effect. Whether the original shows it (or the depth test is wrong here) needs a
-  PCSX2 picture of this moment.
+- **Prince's cheek (q1, user: the black area under the hair): fixed**, see the next section.
+  The first explanation recorded here (Lyon's model behind the Prince) was wrong: the
+  texture labels were swapped (`3c70476a67fd` is the Prince's texture, `2d4327f853b6`
+  Lyon's).
+
+## Prince's cheek: PATH3 texture after the next VU1 program (2026-11-24)
+
+The user's PCSX2 screenshot of the same choice ("Let's go in. / We've seen enough. Let's go
+home.") has no dark patch on the Prince's jaw; there, white hair strands cover the neck.
+The moment is not in the PCSX2 recording (`private/reference/pcsx2-rec-1124/rovere-*.png`:
+that player never opened this conversation), so the user took the screenshot.
+
+**What the patch was.** A winner map of the recorded frame, with Z per pixel
+(`q1-gs2-1093`; parser extended with packed XYZF Z), shows 29 triangles of the
+**Prince's own jaw/neck mesh**. They are drawn into the main picture in a second
+character pass and sample slot 0x2BC0. The order there (new recorder markers:
+`M MSCAL`, and `M 7` = bytes released by an unmask window):
+
+```
+FLUSHA, window -> Georg's texture to 0x3B60
+FLUSHA x3, window -> the Prince's texture to 0x2BC0
+MSCAL/MSCNT ... Georg's draws (0x3B60)
+FLUSH.., FLUSHA, window -> LYON's texture to 0x2BC0
+MSCAL 0 -> the Prince's 29 jaw triangles (0x2BC0)   <- sample Lyon's dark hair
+```
+
+So the game opens the window for the next batch's texture just before MSCAL of the
+current batch, and here it reuses one slot for two consecutive batches.
+
+**PCSX2 orders it the other way.** Its harbour GS dump (`private/reference/harbour-pcsx2.gs`)
+against our harbour recording (`harbour-sqrt-ft-325`), as upload/draw sequences:
+
+```
+PCSX2: X 2FE0, D 2FE0, X 3040, D 3040 ... X 30C0, D 30C0, X 30E0, D 30E0, X 3100, D 3100
+ours:  X 2FE0, X 3040, D 2FE0, D 3040 ... X 30C0, D 30A0, X 30E0, D 30C0, X 3100, D 30E0
+```
+
+The texture released at a window reaches the GS *after* the draws of the following
+VU1 program. That matches the hardware arbitration: PATH1 (XGKICK) has priority over
+PATH3, a PATH3 IMAGE transfer yields to it in intermittent mode, and the VU1 program
+starts right after the window. PCSX2's `vifCode_MskPath3` only kicks the GIF DMA; its
+mask stops packets that have not started (`Gif_Unit.h` `Path3Masked`). Our runtime
+pushed the whole packet to the GS at the window.
+
+**Fix** (`tools/vif-unpack-log.cmake`, `tools/dma-chain-log.cmake`): the packet a window
+releases is held back. It goes out at the next FLUSHA (which waits for PATH3), at the next
+window, before any later PATH3 data, and at the end of each VIF1 DMA batch. So the whole
+batch drawn after the window (MSCAL and its MSCNT continuations) comes first.
+`SUIKODEN_PATH3_DEFER=0` restores the old order.
+
+A first version flushed right after the next MSCAL. That split batches with MSCNT
+continuations around the texture (`harb-defer-1108`), so it was replaced.
+
+**Results.**
+- **Lordlake (q1):** the jaw shows the Prince's hair as in PCSX2 (`q1-defer-1094`,
+  `reg2-user-1124-q1-d1-1119/before-after.png`).
+- **Harbour (`harb-defer2-1110`, same view as the PCSX2 dump):** the upload/draw order now
+  matches PCSX2 except in two places, where ours sends an unrelated texture (another slot)
+  later than PCSX2 does. Ours never sends one earlier.
+  - At the frame start: 2D20 after the first 2C00 draws.
+  - 3200 after the end of the 3100 batch instead of inside it.
+
+**Checks** (fix on against `SUIKODEN_PATH3_DEFER=0`, flip clock):
+- Identical: the Lordlake street, the palace and the boat scene start (`reg2-*-1111..1118`).
+- Animation phase only: name entry and the forest (`reg2-*-1115/1116`, `-1121/1122`); with
+  the first version also the scripted battle, the Sol-Falena panorama, the Talgeyl dialogue
+  and the battle transition (`reg-*-1099..1106`).

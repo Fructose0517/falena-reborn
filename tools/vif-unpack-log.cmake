@@ -119,7 +119,7 @@ namespace
     # overwrite reused VRAM slots before the draws that sample them (portrait
     # textures on the harbour floor, private/attempts/harbour-path3-order-268).
     # FLUSHA while unmasked waits for PATH3, so it releases the rest.
-    suikoden_replace_once(vif "#include <map>\n" "#include <map>\n#include <algorithm>\n#include <vector>\n#include \"runtime/gs/ps2_gif_arbiter.h\"\n")
+    suikoden_replace_once(vif "#include <map>\n" "#include <map>\n#include <algorithm>\n#include <cstdlib>\n#include <functional>\n#include <vector>\n#include \"runtime/gs/ps2_gif_arbiter.h\"\n")
     suikoden_replace_once(vif
         "            if (wasMasked && !m_path3Masked)\n                flushMaskedPath3Packets();\n"
         [=[            if (wasMasked && !m_path3Masked)
@@ -149,24 +149,74 @@ namespace
                     else
                         front.erase(front.begin(), front.begin() + static_cast<std::ptrdiff_t>(offset));
                 }
+                suikodenGsRecordMarker(7u, static_cast<uint32_t>(released.size()));
+                if (!g_suikodenPath3Submit)
+                    g_suikodenPath3Submit = [this](const uint8_t *bytes, uint32_t count)
+                    {
+                        if (m_gifArbiter)
+                        {
+                            m_gifArbiter->submit(GifPathId::Path3, bytes, count, false);
+                            m_gifArbiter->drain();
+                        }
+                        else if (m_gifPacketCallback)
+                            m_gifPacketCallback(bytes, count);
+                    };
+                suikodenFlushDeferredPath3();
                 if (released.size() >= 16u)
                 {
-                    if (m_gifArbiter)
-                    {
-                        m_gifArbiter->submit(GifPathId::Path3, released.data(), static_cast<uint32_t>(released.size()), false);
-                        m_gifArbiter->drain();
-                    }
-                    else if (m_gifPacketCallback)
-                        m_gifPacketCallback(released.data(), static_cast<uint32_t>(released.size()));
+                    if (suikodenPath3DeferEnabled())
+                        g_suikodenDeferredPath3 = std::move(released);
+                    else
+                        g_suikodenPath3Submit(released.data(), static_cast<uint32_t>(released.size()));
                 }
             }
 ]=])
     suikoden_replace_once(vif
         "            vif1_regs.mark = imm;\n            vif1_regs.stat |= (1u << 6); // MRK\n            continue;\n        }\n        else if (opcode == VIF_FLUSHE || opcode == VIF_FLUSH || opcode == VIF_FLUSHA)\n        {\n"
         "            vif1_regs.mark = imm;\n            vif1_regs.stat |= (1u << 6); // MRK\n            continue;\n        }\n        else if (opcode == VIF_FLUSHE || opcode == VIF_FLUSH || opcode == VIF_FLUSHA)\n        {\n            if (opcode == VIF_FLUSHA && !m_path3Masked)\n                flushMaskedPath3Packets();\n")
+    suikoden_replace_once(vif
+        "            if (opcode == VIF_FLUSHA && !m_path3Masked)\n"
+        "            if (opcode == VIF_FLUSHA)\n                suikodenFlushDeferredPath3();\n            if (opcode == VIF_FLUSHA && !m_path3Masked)\n")
+    # GS-record markers for VU1 program starts (code 3: MSCAL start PC, MSCNT ~0).
+    suikoden_replace_once(vif
+        "            if (m_vu1MscalCallback)\n                m_vu1MscalCallback(startPC, runTop, runItop);\n"
+        "            suikodenGsRecordMarker(3u, startPC);\n            if (m_vu1MscalCallback)\n                m_vu1MscalCallback(startPC, runTop, runItop);\n")
+    suikoden_replace_once(vif
+        "            if (m_vu1MscntCallback)\n                m_vu1MscntCallback(runTop, runItop);\n"
+        "            suikodenGsRecordMarker(3u, 0xFFFFFFFFu);\n            if (m_vu1MscntCallback)\n                m_vu1MscntCallback(runTop, runItop);\n")
     # GS-record ordering markers (tools/gs-packet-record.cmake).
     suikoden_replace_once(vif "namespace\n{\n    struct SuikodenUnpackStat"
-        "void suikodenGsRecordMarker(uint8_t code, uint32_t value);\n\nnamespace\n{\n    struct SuikodenUnpackStat")
+        [=[void suikodenGsRecordMarker(uint8_t code, uint32_t value);
+
+// Fix (not diagnostics): PATH3 arbitration after an unmask window (README "Prince's
+// cheek: PATH3 texture after the next VU1 program"). Suikoden V opens the window for
+// the NEXT batch's texture just before MSCAL of the current batch. On hardware the
+// texture's IMAGE transfer yields to that program's XGKICKs (PATH1 priority,
+// intermittent mode), and PCSX2's GS dumps show the draws first; releasing it at
+// once let a texture overwrite a slot the following draws still sample (Lyon's
+// texture on the Prince's jaw at Lordlake). The released packet is held until the
+// next FLUSHA (which waits for PATH3), the next window, another PATH3 submit or the
+// end of the VIF1 DMA batch, so the whole batch (MSCAL and its MSCNT continuations)
+// draws first, as in PCSX2's dump. SUIKODEN_PATH3_DEFER=0 restores the old order.
+std::vector<uint8_t> g_suikodenDeferredPath3;
+std::function<void(const uint8_t *, uint32_t)> g_suikodenPath3Submit;
+bool suikodenPath3DeferEnabled()
+{
+    static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_PATH3_DEFER"); return !(v && v[0] == '0'); }();
+    return enabled;
+}
+void suikodenFlushDeferredPath3()
+{
+    if (g_suikodenDeferredPath3.empty() || !g_suikodenPath3Submit)
+        return;
+    std::vector<uint8_t> data;
+    data.swap(g_suikodenDeferredPath3);
+    g_suikodenPath3Submit(data.data(), static_cast<uint32_t>(data.size()));
+}
+
+namespace
+{
+    struct SuikodenUnpackStat]=])
     suikoden_replace_once(vif
         "            m_path3Masked = (imm & 0x8000u) != 0u;\n"
         "            m_path3Masked = (imm & 0x8000u) != 0u;\n            suikodenGsRecordMarker(1u, m_path3Masked ? 1u : 0u);\n")

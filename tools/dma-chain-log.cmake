@@ -58,6 +58,17 @@ function(suikoden_patch_dma_chain_log runtime_root)
     suikoden_replace_once(memory
         "    for (const auto &packet : m_path3MaskedFifo)\n"
         "    suikodenGsRecordMarker(6u, static_cast<uint32_t>(m_path3MaskedFifo.size()));\n    for (const auto &packet : m_path3MaskedFifo)\n")
+    # PATH3 packet held back after an unmask window (tools/vif-unpack-log.cmake,
+    # README "Prince's cheek: PATH3 texture after the next VU1 program"): it goes out
+    # before any later PATH3 data and at the end of each VIF1 DMA batch.
+    suikoden_replace_once(memory "#include <atomic>\n#include <cstdio>\n"
+        "#include <atomic>\n#include <cstdio>\nvoid suikodenFlushDeferredPath3();\n")
+    suikoden_replace_once(memory
+        "        flushMaskedPath3Packets(false);\n"
+        "        suikodenFlushDeferredPath3();\n        flushMaskedPath3Packets(false);\n")
+    suikoden_replace_once(memory
+        "    m_pendingVif1Transfers.clear();\n\n    if (m_gifArbiter)\n        m_gifArbiter->drain();\n"
+        "    m_pendingVif1Transfers.clear();\n    suikodenFlushDeferredPath3();\n\n    if (m_gifArbiter)\n        m_gifArbiter->drain();\n")
     # Opt-in VIF1 kick timing (SUIKODEN_VU1_STATS=1): every two host seconds,
     # the number of VIF1 DMA kicks and the wall time spent inside them (VIF1
     # processing, VU1 programs, XGKICK) versus outside, to size what running

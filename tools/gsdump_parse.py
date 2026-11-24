@@ -1,6 +1,8 @@
 """Parse a PCSX2 GS dump (.gs, decompressed) and report draws with their GS state.
 
-Usage: gsdump_parse.py DUMP.gs [--tbp HEX] [--max N]
+Usage: gsdump_parse.py DUMP.gs [--tbp HEX] [--max N] [--kicks [--state] [--z]] [--xfers] [--markers]
+(--z appends each vertex's Z to --kicks; markers: MSCAL value ~0 = MSCNT, code 7 = bytes an
+unmask window released)
 Tracks register writes from PATH transfers (PACKED/REGLIST/IMAGE GIF tags) and
 prints, for each primitive kick whose TEX0.TBP0 matches --tbp (or all), the
 context registers (TEX0, TEX1, CLAMP, ALPHA, TEST, XYOFFSET) and the first
@@ -67,6 +69,7 @@ def main():
                 ys = [((v >> 16) & 0xFFFF) / 16 for n, v in verts if n.startswith('XYZ')][-NEED.get(prim & 7, 3):]
                 if '--kicks' in sys.argv:
                     last = [n + ' %.0f,%.0f' % ((v & 0xFFFF) / 16, ((v >> 16) & 0xFFFF) / 16)
+                            + (',%d' % (((v >> 32) & 0xFFFFFF) if n.startswith('XYZF') else ((v >> 32) & 0xFFFFFFFF)) if '--z' in sys.argv else '')
                             for n, v in verts if n.startswith('XYZ')][-NEED.get(prim & 7, 3):]
                     extra = ''
                     if '--state' in sys.argv:
@@ -132,7 +135,7 @@ def main():
                             elif reg == 0x3:
                                 write(0x03, (a & 0x3FFF) | ((a >> 32) & 0x3FFF) << 16)
                             elif reg in (0x4, 0x5):
-                                xyz = (a & 0xFFFF) | ((a >> 32) & 0xFFFF) << 16
+                                xyz = (a & 0xFFFF) | ((a >> 32) & 0xFFFF) << 16 | (((b >> 4) & 0xFFFFFF) << 32 if reg == 4 else (b & 0xFFFFFFFF) << 32)
                                 adc = (b >> 47) & 1
                                 write(0x0C if (reg == 4 and adc) else 0x0D if adc else (0x04 if reg == 4 else 0x05), xyz)
                             elif reg in (0x6, 0x7, 0x8, 0x9):
