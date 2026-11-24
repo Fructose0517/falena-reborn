@@ -184,6 +184,23 @@ function(suikoden_attach_generated_code)
                 // Fast-forward / cutscene skip label (runtime/suikoden5_turbo.cpp).
                 bool suikodenSkipActive();
                 bool suikodenFastForwarding();
+                float suikodenSkipHoldProgress();
+                const float hold = suikodenSkipHoldProgress();
+                if (hold >= 0.0f)
+                {
+                    // Holding Start toward a skip: "Skip" and a ring filling over the hold time.
+                    const int size = std::max(18, static_cast<int>(screenHeight / 22.0f));
+                    const int textWidth = MeasureText("Skip", size);
+                    const float radius = size * 0.6f;
+                    const int boxWidth = textWidth + static_cast<int>(radius * 2.0f) + 34;
+                    const int right = static_cast<int>(screenWidth);
+                    const int x = right - boxWidth - 12, y = 12;
+                    DrawRectangleRounded(Rectangle{float(x), float(y), float(boxWidth), float(size + 16)}, 0.3f, 6, Color{0, 0, 0, 170});
+                    const Vector2 centre{float(x + 12) + radius, float(y) + (size + 16) * 0.5f};
+                    DrawRing(centre, radius * 0.62f, radius, 0.0f, 360.0f, 48, Color{255, 255, 255, 60});
+                    DrawRing(centre, radius * 0.62f, radius, -90.0f, -90.0f + 360.0f * hold, 48, Color{255, 255, 255, 230});
+                    DrawText("Skip", x + 22 + static_cast<int>(radius * 2.0f), y + 8, size, Color{255, 255, 255, 255});
+                }
                 const char *label = suikodenSkipActive() ? "Skipping >>>" : (suikodenFastForwarding() ? "Fast-forward >>" : nullptr);
                 if (label)
                 {

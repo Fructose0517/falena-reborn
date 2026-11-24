@@ -5,7 +5,8 @@
 // SUIKODEN_TURBO_SPEED (default 3) while fast-forwarding, SUIKODEN_SPEED otherwise. The real
 // gain is ~1.25x: with the scene still drawn the game thread is the limit (skip-fps*-1021..1023).
 //
-// Cutscene skip: hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (600 ms).
+// Cutscene skip: hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (3 s; the
+// window shows "Skip" with a filling ring meanwhile, suikodenSkipHoldProgress).
 // The game then runs at SUIKODEN_SKIP_SPEED (default 4) without its VU1 programs (no 3D or 2D is
 // drawn; the window shows "Skipping"), ~2.5-3x real speed (skip-s4-1025; 16 broke the pacing),
 // and gets Cross pressed (100 ms down, 100 ms up), which advances dialogue, until Start is released.
@@ -16,6 +17,7 @@
 // too fast). Scripted probe input does not go through this filter.
 
 #include <atomic>
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
@@ -29,6 +31,7 @@ namespace
     std::atomic<int> g_speedNow{1};
     std::atomic<bool> g_fastNow{false};
     std::atomic<bool> g_skipNow{false};
+    std::atomic<int64_t> g_holdSinceNs{0}; // Start held toward a skip since (steady ns), 0 if not
     std::atomic<bool> g_toggle{false}; // F4 (window thread)
 
     int envInt(const char *name, int fallback, int lo, int hi)
@@ -99,6 +102,18 @@ int64_t suikodenCurrentSpeed()
     return now > baseSpeed() ? now : baseSpeed();
 }
 
+// 0..1 while Start is held toward a skip (window indicator), -1 otherwise.
+float suikodenSkipHoldProgress()
+{
+    const int64_t sinceNs = g_holdSinceNs.load(std::memory_order_relaxed);
+    if (sinceNs == 0)
+        return -1.0f;
+    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 3000, 0, 10000);
+    const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const int64_t ms = (nowNs - sinceNs) / 1000000;
+    return holdMs > 0 ? std::min(1.0f, float(ms) / float(holdMs)) : 1.0f;
+}
+
 // True while the cutscene skip runs (VU1 programs skipped, tools/runtime-integration.cmake).
 bool suikodenSkipActive()
 {
@@ -127,7 +142,7 @@ void suikodenTurboPoll()
 uint16_t suikodenSkipFilter(uint16_t buttons)
 {
     constexpr uint16_t kStart = 0x0008u, kCross = 0x4000u;
-    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 600, 0, 10000);
+    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 3000, 0, 10000);
     // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls
     // (the filter runs ~6 times per game pad read).
     static const std::pair<uint64_t, uint64_t> test = [] {
@@ -187,6 +202,10 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
         if ((ms / 100) % 2 == 0)
             buttons = static_cast<uint16_t>(buttons | kCross);
     }
+    g_holdSinceNs.store(g_skip.startDown && !g_skip.skipping
+                            ? std::chrono::duration_cast<std::chrono::nanoseconds>(g_skip.since.time_since_epoch()).count()
+                            : 0,
+                        std::memory_order_relaxed);
     updateSpeed();
     return buttons;
 }

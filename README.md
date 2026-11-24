@@ -5001,5 +5001,7 @@ deadlines compressed N times) is now live (`suikodenCurrentSpeed()`).
   (100 ms down, 100 ms up). In the palace scene the dialogue advances on its own; with the
   skip the same line is reached at the same game frame in 21.4 s instead of 30.1 s
   (`skip2-on-1036`, `skip2-off-1037`).
+- **Hold time 3 s with an indicator (user request):** while Start is held the window shows
+  "Skip" with a ring filling over `SUIKODEN_SKIP_HOLD_MS` (3000) in the top-right corner.
 - Sound is muted while either runs (queue trimmed to its target). Scripted probe input is
   not filtered; `SUIKODEN_SKIP_TEST=FIRST,COUNT` simulates holding Start for COUNT pad reads.
