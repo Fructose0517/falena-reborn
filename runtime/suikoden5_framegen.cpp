@@ -541,6 +541,8 @@ namespace
 
     // Distinct pictures shown per second (F3 overlay): game frames plus in-between pictures.
     std::atomic<float> g_shownRate{0.0f};
+    double g_gapSum = 0.0, g_gapSq = 0.0, g_gapMax = 0.0;
+    int g_gaps = 0;
     uint64_t g_shownLast = ~0ull, g_shownCount = 0, g_shownSerial = 0;
     double g_shownSince = 0.0;
     void countShown(uint64_t id)
@@ -552,6 +554,17 @@ namespace
         {
             g_shownLast = id;
             ++g_shownCount;
+            // Spacing between picture changes (log): even spacing is what looks smooth.
+            static double lastChange = 0.0;
+            if (lastChange > 0.0)
+            {
+                const double gap = (now - lastChange) * 1000.0;
+                g_gapSum += gap;
+                g_gapSq += gap * gap;
+                g_gapMax = std::max(g_gapMax, gap);
+                ++g_gaps;
+            }
+            lastChange = now;
         }
         if (now - g_shownSince >= 0.5)
         {
@@ -593,6 +606,14 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         if (g_fg.geometry)
             std::fprintf(stderr, "; in-between pictures for %d of %d frames, available at %.2f of the frame on average, %d after the half",
                          g_fg.arrivals, g_fg.frames, g_fg.arrivals ? g_fg.arrivalSum / g_fg.arrivals : 0.0, g_fg.arrivalLate);
+        if (g_gaps > 1)
+        {
+            const double mean = g_gapSum / g_gaps;
+            std::fprintf(stderr, "; picture changes every %.1f ms (sd %.1f, max %.1f)", mean,
+                         std::sqrt(std::max(0.0, g_gapSq / g_gaps - mean * mean)), g_gapMax);
+        }
+        g_gapSum = g_gapSq = g_gapMax = 0.0;
+        g_gaps = 0;
         std::fprintf(stderr, "\n");
         g_fg.arrivals = g_fg.arrivalLate = g_fg.frames = 0;
         g_fg.arrivalSum = 0.0;
