@@ -38,6 +38,8 @@ void suikodenInterpFree(SuikodenInterpFrame *frame);
 // (0 = previous, 1 = frame), as [u32 size][data] records. False when there was no previous
 // frame. The frame becomes the previous one unless keepPrev (it is not freed here).
 bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &out, float t, SuikodenInterpStats *stats, bool keepPrev);
+bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t> *outs, const float *ts, int n,
+                                 SuikodenInterpStats *stats, bool keepPrev);
 void suikodenInterpLastFrame(std::vector<uint8_t> &out); // the previous frame as drawn
 void suikodenInterpResetPrev();
 // Applies the image transfers of one packet to the mirror.

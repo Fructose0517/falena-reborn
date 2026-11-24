@@ -109,6 +109,7 @@ namespace
     uint64_t g_frameInterpFrame = 0, g_takenInterpFrame = 0;
     // Frame interpolation wanted (window toggle) or forced by SUIKODEN_INTERP_TEST.
     std::atomic<bool> g_interpWanted{false};
+    std::atomic<int> g_interpWantedMids{1}; // in-between pictures per frame the window can show
     bool g_presenting = false;
     // SUIKODEN_PGS=gpu: paraLLEl-GS alone draws; the CPU rasteriser drops draws
     // (runtime/suikoden5_gs_async.cpp) and its VRAM is refreshed from paraLLEl-GS where
@@ -581,7 +582,8 @@ namespace
     {
         Vulkan::BufferHandle buffer;
         uint32_t width = 0, height = 0;
-        uint64_t frame = 0; // the in-between picture before this frame (after frame - 1)
+        uint64_t frame = 0; // the in-between pictures before this frame (after frame - 1)
+        int index = 0, count = 1; // picture index of count, at (index + 1) / (count + 1) of the way
         bool ready = false; // readback submitted (fence); slots are guarded by g_frameMutex
         Vulkan::Fence fence;
     };
@@ -605,12 +607,13 @@ namespace
         bool ready = false, highResolution = false;
         SuikodenVramMirror mirror;
         std::vector<uint8_t> mirrorSave;
-        MidSlot mids[4];
+        MidSlot mids[12];
         uint32_t midNext = 0;
-        std::vector<uint8_t> midStream, realStream;
+        std::vector<uint8_t> midStreams[3], realStream;
         std::vector<uint8_t> testA, testTruth;
+        double costPair = 0.002, costMid = 0.004; // seconds, smoothed (choice of the picture count)
         uint64_t statFrames = 0, statPackets = 0, statMatched = 0, statBlended = 0, statRejected = 0;
-        uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0;
+        uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0;
         double statSince = 0.0, statBusy = 0.0;
         double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
     };
@@ -711,11 +714,11 @@ namespace
 
     // Copies the in-between picture into the next slot. The window takes it once the copy is
     // done (suikodenPgsTakeMid checks the fence): this thread does not wait for the GPU.
-    void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId)
+    void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId, int index, int count)
     {
         Vulkan::Device &device = *g_interp.device2;
         MidSlot &slot = g_interp.mids[g_interp.midNext];
-        g_interp.midNext = (g_interp.midNext + 1u) % 4u;
+        g_interp.midNext = (g_interp.midNext + 1u) % 12u;
         const uint32_t w = mid->get_width(), h = mid->get_height();
         {
             std::lock_guard<std::mutex> frameLock(g_frameMutex);
@@ -740,6 +743,8 @@ namespace
         std::lock_guard<std::mutex> frameLock(g_frameMutex);
         slot.fence = fence;
         slot.frame = frameId;
+        slot.index = index;
+        slot.count = count;
         slot.ready = true;
         ++g_interp.statMids;
     }
@@ -760,25 +765,71 @@ namespace
             t = 1.0f;
             ++g_interp.statSkipped;
         }
+        // In-between pictures per frame: what the window wants for its refresh rate (1-3), as many
+        // as fit in about three quarters of a 60 fps frame at this scene's measured cost.
+        // Pictures must split the frame evenly on the refresh grid: with r refreshes per frame,
+        // count + 1 divides r (240 Hz at 60 fps: 1 or 3, never 2).
+        int count = 1;
+        if (t < 1.0f && !testing)
+        {
+            // SUIKODEN_INTERP_MAX (default 1): more than one per frame is experimental. At 240 Hz
+            // three were made (3.00 per frame in the save-point menu, 4.4 ms each) but the last ones
+            // came after their slot: 172 distinct pictures/s, uneven (multi-menu-1302).
+            static const int maxCount = [] {
+                const char *v = std::getenv("SUIKODEN_INTERP_MAX");
+                return v && v[0] ? std::clamp(std::atoi(v), 1, 3) : 1;
+            }();
+            const int refreshes = std::clamp(std::min(g_interpWantedMids.load(std::memory_order_relaxed), maxCount) + 1, 2, 4);
+            const double budget = 0.85 / 60.0;
+            const int affordable = std::max(1, int((budget - g_interp.costPair) / std::max(1e-4, g_interp.costMid)));
+            for (int c = std::min(refreshes - 1, affordable); c >= 1; --c)
+                if (refreshes % (c + 1) == 0)
+                {
+                    count = c;
+                    break;
+                }
+        }
+        float ts[3];
+        for (int k = 0; k < count; ++k)
+            ts[k] = t < 1.0f ? float(k + 1) / float(count + 1) : 1.0f;
         const double t0 = nowSeconds();
         SuikodenInterpStats st;
-        const bool had = suikodenInterpEndFrame(job.frame, g_interp.midStream, t, &st, keepPrev);
+        const bool had = suikodenInterpEndFrameMulti(job.frame, g_interp.midStreams, ts, count, &st, keepPrev);
         const bool mid = had && t < 1.0f;
         const double t1 = nowSeconds();
-        if (mid && job.redraw)
+        // Each stream is fed from the frame's start state of the CPU VRAM copy (HD texture hook).
+        if (count > 1 || (mid && job.redraw))
             g_interp.mirrorSave = g_interp.mirror.vram;
         t_hdVram = g_interp.mirror.vram.data();
-        feed2(g_interp.midStream);
         Vulkan::ImageHandle image;
         const double t2 = nowSeconds();
         double t3 = t2;
+        for (int k = 0; k < count; ++k)
+        {
+            if (k > 0)
+            {
+                std::memcpy(g_interp.mirror.vram.data(), g_interp.mirrorSave.data(), g_interp.mirror.vram.size());
+                g_interp.mirror.active = false;
+            }
+            feed2(g_interp.midStreams[k]);
+            if (!mid)
+                continue;
+            Vulkan::ImageHandle picture = scan2(job).image;
+            if (k == 0)
+                image = picture; // the test compares the first one
+            if (picture && !testing)
+                interpPublish(picture, job.frameId, k, count);
+        }
+        t3 = nowSeconds();
         if (mid)
         {
-            image = scan2(job).image;
-            t3 = nowSeconds();
+            g_interp.costPair = 0.9 * g_interp.costPair + 0.1 * (t1 - t0);
+            g_interp.costMid = 0.9 * g_interp.costMid + 0.1 * ((t3 - t1) / count);
+            g_interp.statMidPictures += uint64_t(count);
             // The game blends the previous frame's picture into each new one (interp-bridge-1192):
-            // the real frame is drawn again over the in-between one, so that this instance holds
-            // what the main one holds. Its image transfers replay from the frame's start.
+            // with SUIKODEN_INTERP_REDRAW=1 the real frame is drawn again over the in-between one,
+            // so that this instance holds what the main one holds. Its image transfers replay from
+            // the frame's start.
             if (job.redraw)
             {
                 g_interp.mirror.vram.swap(g_interp.mirrorSave);
@@ -835,8 +886,8 @@ namespace
             }
         }
         const double t4 = nowSeconds();
-        if (image)
-            interpPublish(image, job.frameId);
+        if (image && testing)
+            interpPublish(image, job.frameId, 0, 1);
         const double t5 = nowSeconds();
         g_interp.timeMatch += t1 - t0;
         g_interp.timeFeed += t2 - t1;
@@ -886,12 +937,12 @@ namespace
             {
                 const double span = now - g_interp.statSince;
                 const uint64_t n = g_interp.statFrames;
-                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (skipped behind %llu), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
+                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; skipped behind %llu), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
                              (unsigned long long)n, span, n ? double(g_interp.statPackets) / n : 0.0,
                              g_interp.statPackets ? 100.0 * double(g_interp.statMatched) / g_interp.statPackets : 0.0,
                              n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0,
                              g_interp.statUvVertices ? 100.0 * double(g_interp.statUvMatched) / double(g_interp.statUvVertices) : 0.0,
-                             (unsigned long long)g_interp.statMids, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
+                             (unsigned long long)g_interp.statMids, n ? double(g_interp.statMidPictures) / n : 0.0, g_interpWantedMids.load(), g_interp.costPair * 1000.0, g_interp.costMid * 1000.0, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
                              backlog);
                 const double ms = n ? 1000.0 / double(n) : 0.0;
                 std::fprintf(stderr, "[INTERP] per frame: pairing %.1f ms, feeding %.1f, scanout %.1f, redraw/test %.1f, readback %.1f\n",
@@ -900,7 +951,7 @@ namespace
                 g_interp.timeMatch = g_interp.timeFeed = g_interp.timeScan = g_interp.timeRest = g_interp.timePublish = 0.0;
                 g_interp.statSince = now;
                 g_interp.statFrames = g_interp.statPackets = g_interp.statMatched = g_interp.statBlended = g_interp.statRejected = 0;
-                g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = 0;
+                g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = g_interp.statMidPictures = 0;
                 g_interp.statBusy = 0.0;
             }
         }
@@ -1326,13 +1377,16 @@ void suikodenGsDispfbWrite(uint64_t value)
 // The in-between picture to show after the picture suikodenPgsTakeFrame returned last (frame
 // interpolation). False while it is not drawn and read back yet: the window asks again on
 // each refresh of that picture.
-bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height)
+bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, int index, int &count)
 {
     std::lock_guard<std::mutex> frameLock(g_frameMutex);
     if (g_takenInterpFrame == 0u || !g_interp.device2)
         return false;
     for (MidSlot &m : g_interp.mids)
         if (m.ready && m.frame == g_takenInterpFrame + 1u)
+            count = m.count; // how many this frame has, even when the one asked for is not there
+    for (MidSlot &m : g_interp.mids)
+        if (m.ready && m.frame == g_takenInterpFrame + 1u && m.index == index)
         {
             if (m.fence && !m.fence->wait_timeout(0))
                 return false;
@@ -1349,6 +1403,13 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &h
 void suikodenPgsSetInterpolation(bool on)
 {
     g_interpWanted.store(on, std::memory_order_release);
+}
+
+// In-between pictures per game frame the window can show (its refresh rate over the frame rate,
+// minus one): 1 at 120/144 Hz, 3 at 240 Hz.
+void suikodenPgsSetInterpolationCount(int count)
+{
+    g_interpWantedMids.store(std::clamp(count, 1, 3), std::memory_order_relaxed);
 }
 
 // Game frame (flip count) of the picture last returned by suikodenPgsTakeFrame (frame

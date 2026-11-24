@@ -5508,3 +5508,17 @@ worst block is how much worse than the better of the two real neighbours:
 - The field menu (Select, Equipment submenu) while it opens, from the save point
   (`sw3-menu-1295` to `-1297`): the in-between picture is better than both neighbours
   everywhere (40.1-40.3 dB against 38.5-39.2 for repeats).
+
+**More than one in-between picture per frame (experimental, `SUIKODEN_INTERP_MAX=3`).** At
+240 Hz a 60 fps frame spans four refreshes, so three in-between pictures (at 1/4, 1/2 and
+3/4) could make every refresh a new picture.
+- **How it works.** The window reports its refreshes per frame. The thread pairs the packets
+  once and builds a stream per in-between time (`suikodenInterpEndFrameMulti`).
+- **Count.** The thread takes the largest count that divides the refreshes evenly (1 or 3 at
+  240 Hz, never 2) and fits in 85% of a frame at the scene's measured cost.
+- **Result.**
+  - In the save-point menu all three were made: 4.4 ms each, thread 80-83% busy.
+  - The window showed only ~172 distinct pictures/s (changes every 5.8 ms,
+    `multi-menu-1302`). They are made one after another, so the last comes after its slot.
+  - On the street each costs ~6 ms, so only one fits (`multi-street-1301`).
+- **Default stays 1.** Showing them on time would need a few milliseconds of display delay.

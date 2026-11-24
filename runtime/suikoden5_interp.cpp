@@ -810,12 +810,20 @@ void suikodenInterpResetPrev()
 // B becomes the previous frame, unless keepPrev (the test keeps A for the frame after).
 bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &out, float t, SuikodenInterpStats *stats, bool keepPrev)
 {
+    return suikodenInterpEndFrameMulti(frame, &out, &t, 1, stats, keepPrev);
+}
+
+// As suikodenInterpEndFrame, for n in-between times at once (outs[k] at ts[k]): the pairing is
+// done once.
+bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t> *outs, const float *ts, int n,
+                                 SuikodenInterpStats *stats, bool keepPrev)
+{
     SuikodenInterpStats s;
-    out.clear();
+    for (int k = 0; k < n; ++k)
+        outs[k].clear();
     if (!frame)
         return false;
     const Segment &A = g_prev, &B = frame->seg;
-    out.reserve(B.bytes.size() + B.packets.size() * 4u);
     std::vector<int32_t> match(B.packets.size(), -1);
     // A segment (packets between two flips) can hold two frames when the game draws twice
     // between VBlanks, and need not start at a frame's first packet. The picture that counts
@@ -847,20 +855,20 @@ bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &ou
                 collectUv(A.bytes.data() + A.packets[i].offset, A.packets[i].size, uvA);
         std::sort(uvA.begin(), uvA.end());
     }
+    // What to do with each of B's packets: 0 copy, 1 blend with its partner, 2 pair its vertices by
+    // texture coordinate.
+    static std::vector<uint8_t> action;
+    action.assign(B.packets.size(), 0);
+    static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
     for (size_t j = 0; j < B.packets.size(); ++j)
     {
         const Packet &pb = B.packets[j];
         const uint8_t *db = B.bytes.data() + pb.offset;
-        const size_t at = out.size();
-        out.resize(at + 4u + pb.size);
-        std::memcpy(out.data() + at, &pb.size, 4);
-        std::memcpy(out.data() + at + 4u, db, pb.size);
         ++s.packets;
         if (match[j] < 0)
         {
-            static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
             if (uvPairing && pb.vertices && !uvA.empty())
-                uvBlend(out.data() + at + 4u, pb.size, t, uvA, s);
+                action[j] = 2;
             continue;
         }
         ++s.matched;
@@ -870,27 +878,34 @@ bool suikodenInterpEndFrame(SuikodenInterpFrame *frame, std::vector<uint8_t> &ou
             continue;
         if (!blendable(da, db, pb.size))
         {
-#ifdef SUIKODEN_INTERP_TOOL
-            if (std::getenv("INTERP_DUMP_REJECTED"))
-            {
-                std::printf("rejected packet %zu (%u bytes):\n", j, pb.size);
-                for (uint32_t q = 0; q < pb.size && q < 16u * 24u; q += 16u)
-                {
-                    uint64_t a0, a1, b0, b1;
-                    std::memcpy(&a0, da + q, 8);
-                    std::memcpy(&a1, da + q + 8, 8);
-                    std::memcpy(&b0, db + q, 8);
-                    std::memcpy(&b1, db + q + 8, 8);
-                    std::printf("  %4u A %016llx %016llx  B %016llx %016llx%s\n", q / 16u, (unsigned long long)a1, (unsigned long long)a0,
-                                (unsigned long long)b1, (unsigned long long)b0, (a0 != b0 || a1 != b1) ? "  *" : "");
-                }
-            }
-#endif
             ++s.rejected;
             continue;
         }
-        blend(da, db, out.data() + at + 4u, pb.size, t);
+        action[j] = 1;
         ++s.blended;
+    }
+    for (int k = 0; k < n; ++k)
+    {
+        std::vector<uint8_t> &out = outs[k];
+        const float t = ts[k];
+        out.reserve(B.bytes.size() + B.packets.size() * 4u);
+        SuikodenInterpStats uvStats; // counted for the first time only
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            const Packet &pb = B.packets[j];
+            const uint8_t *db = B.bytes.data() + pb.offset;
+            const size_t at = out.size();
+            out.resize(at + 4u + pb.size);
+            std::memcpy(out.data() + at, &pb.size, 4);
+            std::memcpy(out.data() + at + 4u, db, pb.size);
+            if (action[j] == 1)
+            {
+                const Packet &pa = A.packets[size_t(match[j])];
+                blend(A.bytes.data() + pa.offset, db, out.data() + at + 4u, pb.size, t);
+            }
+            else if (action[j] == 2)
+                uvBlend(out.data() + at + 4u, pb.size, t, uvA, k == 0 ? s : uvStats);
+        }
     }
     // SUIKODEN_INTERP_LOG=1: one line per frame (segment boundaries against the frame before).
     static const bool log = [] { const char *v = std::getenv("SUIKODEN_INTERP_LOG"); return v && v[0] == '1'; }();

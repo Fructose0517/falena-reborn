@@ -32,8 +32,9 @@ extern std::mutex g_suikodenToastMutex; // runtime/suikoden5_savestate.cpp
 extern std::string g_suikodenToast;
 extern std::atomic<int64_t> g_suikodenToastUntilMs;
 bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect); // runtime/suikoden5_upscale.cpp
-bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height); // runtime/suikoden5_pgs.cpp
+bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, int index, int &count); // runtime/suikoden5_pgs.cpp
 void suikodenPgsSetInterpolation(bool on);
+void suikodenPgsSetInterpolationCount(int count);
 
 namespace
 {
@@ -250,6 +251,7 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         bool newFlip = false;
         Texture2D midTex{};
         bool midValid = false;
+        int midIndex = -1, midCount = 1; // the in-between picture in midTex, of midCount per frame
         std::vector<uint8_t> midPixels;
         double arrivalSum = 0.0;
         int arrivals = 0, arrivalLate = 0, frames = 0;
@@ -472,6 +474,7 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
         g_fg.arrive = t;
         g_fg.newFlip = true;
         g_fg.midValid = false;
+        g_fg.midIndex = -1;
         ++g_fg.frames;
         return;
     }
@@ -519,10 +522,10 @@ void suikodenFramegenAfterUpdate(Texture2D cur, uint64_t)
 namespace
 {
     // Geometry mode: fetches the in-between picture after the current frame once it is read back.
-    bool takeMid()
+    bool takeMid(int index, int &count)
     {
         uint32_t w = 0, h = 0;
-        if (!suikodenPgsTakeMid(g_fg.midPixels, w, h) || w == 0u || h == 0u)
+        if (!suikodenPgsTakeMid(g_fg.midPixels, w, h, index, count) || w == 0u || h == 0u)
             return false;
         for (size_t i = 3; i < g_fg.midPixels.size(); i += 4)
             g_fg.midPixels[i] = 0xFF; // the scanout's alpha is not opacity
@@ -627,28 +630,46 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         // on every refresh until it has been drawn and read back.
         if (!g_fg.ok || !g_fg.enabled)
         {
-            countShown(g_fg.lastFlip << 1);
+            countShown(g_fg.lastFlip << 2);
             return false;
+        }
+        // In-between picture k of n is shown from (k + 1) / (n + 1) of the frame's time; n follows
+        // the window's refresh rate (1 at 120/144 Hz, 3 at 240 Hz) and what the thread can afford.
+        {
+            const int monitor = GetCurrentMonitor();
+            const int hz = monitor >= 0 ? GetMonitorRefreshRate(monitor) : 0;
+            const double gameHz = 1.0 / std::max(1.0 / 240.0, g_fg.interval);
+            suikodenPgsSetInterpolationCount(hz > 0 ? int(std::lround(hz / gameHz)) - 1 : 1);
         }
         const double since = nowSeconds() - g_fg.arrive;
-        if (!g_fg.midValid && since < 1.5 * g_fg.interval)
+        const double frac = since / g_fg.interval;
+        if (since < 1.5 * g_fg.interval)
         {
-            g_fg.midValid = takeMid();
-            if (g_fg.midValid)
+            int count = g_fg.midCount;
+            const int want = std::min(count - 1, int(std::floor(frac * (count + 1))) - 1);
+            if (want >= 0 && want != g_fg.midIndex)
             {
-                // When in the frame's time the in-between picture became available (log).
-                const double f = since / g_fg.interval;
-                g_fg.arrivalSum += f;
-                g_fg.arrivalLate += f > 0.5 ? 1 : 0;
-                ++g_fg.arrivals;
+                if (takeMid(want, count))
+                {
+                    if (g_fg.midIndex < 0)
+                    {
+                        // When in the frame's time the first in-between picture became available (log).
+                        g_fg.arrivalSum += frac;
+                        g_fg.arrivalLate += frac > 1.0 / (count + 1) + 0.25 ? 1 : 0;
+                        ++g_fg.arrivals;
+                    }
+                    g_fg.midIndex = want;
+                    g_fg.midValid = true;
+                }
+                g_fg.midCount = std::clamp(count, 1, 3);
             }
         }
-        if (!g_fg.midValid || since < 0.5 * g_fg.interval || since > 2.0 * g_fg.interval)
+        if (!g_fg.midValid || g_fg.midIndex < 0 || frac < double(g_fg.midIndex + 1) / (g_fg.midCount + 1) || since > 2.0 * g_fg.interval)
         {
-            countShown(g_fg.lastFlip << 1);
+            countShown(g_fg.lastFlip << 2);
             return false;
         }
-        countShown((g_fg.lastFlip << 1) | 1u);
+        countShown((g_fg.lastFlip << 2) | uint64_t(g_fg.midIndex + 1));
         ++statGenerated;
         // The in-between picture may be smaller (SUIKODEN_INTERP_SS): same region, scaled.
         const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
@@ -660,19 +681,19 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     }
     if (!g_fg.ok || !g_fg.enabled || !g_fg.havePrev || !g_fg.flowValid || g_fg.cut)
     {
-        countShown(g_fg.lastFlip << 1);
+        countShown(g_fg.lastFlip << 2);
         return false;
     }
     const double since = nowSeconds() - g_fg.arrive;
     if (since > 2.0 * g_fg.interval)
     {
-        countShown(g_fg.lastFlip << 1);
+        countShown(g_fg.lastFlip << 2);
         return false; // no new picture for a while (pause, menu): show it as is
     }
     const float s = static_cast<float>(std::clamp(since / g_fg.interval, 0.0, 1.0));
     if (s >= 0.999f)
     {
-        countShown(g_fg.lastFlip << 1);
+        countShown(g_fg.lastFlip << 2);
         return false;
     }
     render(cur, s, g_fg.warp);
