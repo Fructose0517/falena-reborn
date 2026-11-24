@@ -8,7 +8,7 @@
 // Cutscene skip: hold Start (Enter or the gamepad's Start) for SUIKODEN_SKIP_HOLD_MS (600 ms).
 // The game then runs at SUIKODEN_SKIP_SPEED (default 4) without its VU1 programs (no 3D or 2D is
 // drawn; the window shows "Skipping"), ~2.5-3x real speed (skip-s4-1025; 16 broke the pacing),
-// and gets Cross pressed on every other pad read, which advances dialogue, until Start is released.
+// and gets Cross pressed (100 ms down, 100 ms up), which advances dialogue, until Start is released.
 // Dialogue tied to a movie (the boat scene) advances with the movie's own timing. The game has no skip of its own
 // for its real-time story scenes. Start is held back while it is down: a shorter press reaches
 // the game on release, as a press of three pad reads. Dialogue choices get their default
@@ -49,7 +49,8 @@ namespace
         bool startDown = false;
         bool skipping = false;
         std::chrono::steady_clock::time_point since{};
-        int releasePresses = 0; // short press: Start delivered for this many reads
+        int releasePresses = 0; // short press: Start delivered for at least this many reads
+        std::chrono::steady_clock::time_point releaseUntil{}; // ... and until this time
         uint64_t reads = 0;
     };
     SkipState g_skip;
@@ -127,7 +128,8 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
 {
     constexpr uint16_t kStart = 0x0008u, kCross = 0x4000u;
     static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 600, 0, 10000);
-    // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from pad read FIRST for COUNT reads.
+    // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls
+    // (the filter runs ~6 times per game pad read).
     static const std::pair<uint64_t, uint64_t> test = [] {
         const char *v = std::getenv("SUIKODEN_SKIP_TEST");
         if (!v || !v[0])
@@ -156,20 +158,35 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
             std::fprintf(stderr, "[SKIP] off\n");
         }
         else
-            g_skip.releasePresses = 3; // a short press: deliver Start now
+        {
+            // A short press: deliver Start now, long enough for the game to see it. The filter
+            // runs more often than the game samples the pad; 3 reads were missed (start-tap-1031).
+            g_skip.releasePresses = 8;
+            g_skip.releaseUntil = now + std::chrono::milliseconds(150);
+            static const bool log = [] { const char *v = std::getenv("SUIKODEN_SKIP_LOG"); return v && v[0] == '1'; }();
+            if (log)
+                std::fprintf(stderr, "[SKIP] short Start press delivered at filter read %llu\n", (unsigned long long)g_skip.reads);
+        }
     }
     if (g_skip.startDown && !g_skip.skipping && now - g_skip.since >= std::chrono::milliseconds(holdMs))
     {
         g_skip.skipping = true;
         std::fprintf(stderr, "[SKIP] on: fast-forward and Cross on every other pad read\n");
     }
-    if (g_skip.releasePresses > 0)
+    if (g_skip.releasePresses > 0 || now < g_skip.releaseUntil)
     {
-        --g_skip.releasePresses;
+        if (g_skip.releasePresses > 0)
+            --g_skip.releasePresses;
         buttons = static_cast<uint16_t>(buttons | kStart);
     }
-    if (g_skip.skipping && (g_skip.reads & 1u) == 0u)
-        buttons = static_cast<uint16_t>(buttons | kCross);
+    // Cross 100 ms down, 100 ms up (host time): the game samples the pad about once per frame
+    // while this filter runs ~6 times per sample, so read-counted pulses were too short.
+    if (g_skip.skipping)
+    {
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - g_skip.since).count();
+        if ((ms / 100) % 2 == 0)
+            buttons = static_cast<uint16_t>(buttons | kCross);
+    }
     updateSpeed();
     return buttons;
 }

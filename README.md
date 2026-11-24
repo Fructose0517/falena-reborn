@@ -4994,5 +4994,12 @@ deadlines compressed N times) is now live (`suikodenCurrentSpeed()`).
   Start is held back while down; a shorter press reaches the game on release (three pad
   reads). Dialogue choices get their default answer while skipping. The game has no skip
   of its own for its real-time scenes.
+- **Fix (user report: Start unresponsive):** the filter runs ~6 times per game pad read, so a
+  short press delivered for 3 filter calls was usually never sampled. It is now held for at
+  least 150 ms (and 8 calls); the intro is skipped by a filtered short press
+  (`start-tap-1034`, 5 game reads in `pad.txt`). The skip's Cross pulses are time-based too
+  (100 ms down, 100 ms up). In the palace scene the dialogue advances on its own; with the
+  skip the same line is reached at the same game frame in 21.4 s instead of 30.1 s
+  (`skip2-on-1036`, `skip2-off-1037`).
 - Sound is muted while either runs (queue trimmed to its target). Scripted probe input is
   not filtered; `SUIKODEN_SKIP_TEST=FIRST,COUNT` simulates holding Start for COUNT pad reads.
