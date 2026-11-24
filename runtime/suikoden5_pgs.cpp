@@ -43,6 +43,7 @@
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
 
 #include "suikoden5_interp.h"
+bool suikodenMovieHdActive(); // runtime/suikoden5_movie_hd.cpp
 #include <condition_variable>
 #include <deque>
 #include <thread>
@@ -937,7 +938,7 @@ namespace
             {
                 const double span = now - g_interp.statSince;
                 const uint64_t n = g_interp.statFrames;
-                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; skipped behind %llu), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
+                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; frames without: %llu, behind or HD movie), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
                              (unsigned long long)n, span, n ? double(g_interp.statPackets) / n : 0.0,
                              g_interp.statPackets ? 100.0 * double(g_interp.statMatched) / g_interp.statPackets : 0.0,
                              n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0,
@@ -1036,6 +1037,7 @@ namespace
             interpStop(p);
             return;
         }
+        const bool movieFrame = suikodenInterpHasMovie(); // read before the frame is taken
         InterpJob job;
         job.kind = InterpJob::Kind::Frame;
         job.frame = suikodenInterpTake();
@@ -1050,6 +1052,10 @@ namespace
         static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return v && v[0] == '1'; }();
         job.redraw = (redrawAllowed && p.feedbackFrames > 0) || testAt != 0u;
         job.drawMid = backlog <= 2u;
+        // HD movie frames (opt-in) are swapped in by the main instance only: no in-between picture
+        // for a frame that draws a movie picture then, or every other picture would be the original.
+        if (movieFrame && suikodenMovieHdActive())
+            job.drawMid = false;
         job.priv = p.iface.get_priv_register_state();
         if (job.priv.qwords_lo[9 * 2] == job.priv.qwords_lo[7 * 2])
             job.priv.qwords_lo[9 * 2] = dispfb;

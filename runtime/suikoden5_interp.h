@@ -28,6 +28,7 @@ struct SuikodenVramMirror
 // GS worker side.
 void suikodenInterpCapture(const void *data, size_t size);
 size_t suikodenInterpPending();
+bool suikodenInterpHasMovie(); // the frame being captured draws a movie picture
 bool suikodenInterpReadsBlocks(uint32_t first, uint32_t count);
 SuikodenInterpFrame *suikodenInterpTake(); // the captured frame (null when empty)
 void suikodenInterpDiscard();              // drops the frame being captured

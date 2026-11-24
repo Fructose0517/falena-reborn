@@ -5522,3 +5522,11 @@ worst block is how much worse than the better of the two real neighbours:
     `multi-menu-1302`). They are made one after another, so the last comes after its slot.
   - On the street each costs ~6 ms, so only one fits (`multi-street-1301`).
 - **Default stays 1.** Showing them on time would need a few milliseconds of display delay.
+
+**HD movies and interpolation.** HD movie frames (opt-in `SUIKODEN_HD_MOVIES=1`) are
+swapped in by the main instance only. A frame that draws a movie picture (a 1024x512
+PSMCT32 texture) therefore gets no in-between picture while HD movies are on; otherwise
+every other picture would be the original movie frame. The boat scene with HD movies:
+0 in-between pictures, 58-60 frames per 2 s without (`hdmovie-interp-1307`). Without HD
+movies the boat scene keeps its in-between pictures (the 3D characters over the movie move
+smoothly).

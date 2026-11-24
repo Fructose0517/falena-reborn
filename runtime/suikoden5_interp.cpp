@@ -40,11 +40,13 @@ namespace
         std::vector<uint8_t> bytes;
         std::vector<Packet> packets;
         std::vector<uint32_t> texBlocks; // TBP0 of every TEX0 written (feedback detection)
+        bool movie = false;              // draws a movie picture (1024x512 PSMCT32 texture)
         void clear()
         {
             bytes.clear();
             packets.clear();
             texBlocks.clear();
+            movie = false;
         }
     };
 
@@ -119,7 +121,7 @@ namespace
     }
 
     // TEX0_1/TEX0_2 writes of a packet (A+D addresses 6/7 or PACKED registers 6/7).
-    void collectTex(const uint8_t *d, uint32_t n, std::vector<uint32_t> &out)
+    void collectTex(const uint8_t *d, uint32_t n, std::vector<uint32_t> &out, bool &movie)
     {
         forEachTag(d, n, [&](uint64_t, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t) {
             if (flg != 0u)
@@ -133,6 +135,8 @@ namespace
                 if (!tex0)
                     continue;
                 const uint32_t tbp = uint32_t(lo & 0x3FFFu);
+                if (((lo >> 20) & 0x3Fu) == 0u && ((lo >> 26) & 0xFu) == 10u && ((lo >> 30) & 0xFu) == 9u)
+                    movie = true;
                 if (out.empty() || out.back() != tbp)
                     out.push_back(tbp);
             }
@@ -710,7 +714,7 @@ void suikodenInterpCapture(const void *data, size_t size)
     if (g_cur.bytes.size() > (64u << 20))
         g_cur.clear();
     Packet p = describe(d, n);
-    collectTex(d, n, g_cur.texBlocks);
+    collectTex(d, n, g_cur.texBlocks, g_cur.movie);
     p.offset = static_cast<uint32_t>(g_cur.bytes.size());
     g_cur.bytes.insert(g_cur.bytes.end(), d, d + n);
     g_cur.packets.push_back(p);
@@ -724,6 +728,12 @@ bool suikodenInterpReadsBlocks(uint32_t first, uint32_t count)
         if (tbp >= first && tbp < first + count)
             return true;
     return false;
+}
+
+// Whether the frame being captured draws a movie picture.
+bool suikodenInterpHasMovie()
+{
+    return g_cur.movie;
 }
 
 // Packets captured since the last frame ended.
