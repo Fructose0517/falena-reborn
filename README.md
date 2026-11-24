@@ -5069,6 +5069,13 @@ Forest, q3/q4 battle transition, q5 the Queen and Ferid); bridge walk: `bridge-w
   him just outside the 4:3 frame and moves him for the next shot.
 - **Bridge walk:** the distant mountains are a flat backdrop in the world, narrower than the
   16:9 view (`regress-async-1015/d80-gpu.png`); not fixed yet.
-- **Prince's hair (q1):** the same with HD textures, without them, at 2x and with the CPU
-  rasteriser (`q1-fix-1080`, `q1-nohd-1081`, `q1-x2-1082`, `q1-cpu-1083`), so not a
-  renderer difference; needs a reference picture.
+- **Prince's cheek (q1, user: the black area under the hair):** the same with HD textures,
+  without them, at 2x and with the CPU rasteriser (`q1-fix-1080` .. `q1-cpu-1083`), so it is
+  in the GS stream itself. The triangles there (`q1-gs-1086`) have neutral vertex colours
+  (0x80808080) and are textured from the 32-bit 256x256 slots 0x3BC0 and 0x2BC0; slot 0x2BC0
+  holds 4-bit, 8-bit and 32-bit textures within one frame (streamed per draw batch). A raw
+  VRAM dump (`q1-vram-1090/texs.png`) shows both slots holding Georg's face and black hair
+  with Prince pieces only along the bottom: the Prince's face very likely samples Georg's
+  texture, i.e. a texture upload ordered wrongly against the draws (PATH3 vs VU1, as in
+  README "Harbour visuals fixed: two VIF/PATH3 defects"). Next: find in the recorded stream
+  the Prince's face draw and the uploads to its slot before it; compare with PCSX2.
