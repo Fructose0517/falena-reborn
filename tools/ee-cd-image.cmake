@@ -109,6 +109,26 @@ function(suikoden_patch_ee_cd_image runtime_root)
             setReturnS32(ctx, 1);
             return;
         }]=])
+    # Stall report (boat movie end freeze, README "Boat movie end: ..."): the game's movie
+    # Nodata callback polls sceCdStRead (non-blocking) until it returns data. Print the stream
+    # state once when 200000 polls in a row return nothing (2000 happen in normal play).
+    suikoden_replace_once(cd
+        [=[        const uint32_t sectors = std::min(remaining, available);
+        if (sectors == 0u)
+        {]=]
+        [=[        const uint32_t sectors = std::min(remaining, available);
+        static uint32_t s_emptyPolls = 0u;
+        if (sectors != 0u)
+            s_emptyPolls = 0u;
+        else if (++s_emptyPolls == 200000u)
+            std::cerr << "[CDSTALL] 200000 empty sceCdStRead polls: active=" << g_cdStreamTiming.active
+                      << " paused=" << g_cdStreamTiming.paused << " lbn=0x" << std::hex << g_cdStreamingLbn
+                      << " end=0x" << g_cdStreamingEndLbn << std::dec << " produced=" << g_cdStreamTiming.producedSectors
+                      << " consumed=" << g_cdStreamTiming.consumedSectors << " remaining=" << remaining
+                      << " vsync=" << currentCdStreamTick(runtime) << " lastTick=" << g_cdStreamTiming.lastVSyncTick
+                      << " flip=" << g_suikodenFlipCount.load() << std::endl;
+        if (sectors == 0u)
+        {]=])
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_cd.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

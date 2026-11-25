@@ -11,6 +11,8 @@
 struct SuikodenInterpStats
 {
     uint32_t packets = 0, matched = 0, blended = 0, rejected = 0;
+    uint32_t partial = 0; // rejected packets blended vertex by vertex
+    uint32_t snapped = 0; // unblended packets moved onto their blended neighbours' shared vertices
     uint32_t uvVertices = 0, uvMatched = 0; // vertices of unmatched packets, and those paired by texture coordinate
 };
 

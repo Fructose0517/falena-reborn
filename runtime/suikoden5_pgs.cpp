@@ -44,6 +44,7 @@ extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.c
 
 #include "suikoden5_interp.h"
 bool suikodenMovieHdActive(); // runtime/suikoden5_movie_hd.cpp
+bool suikodenMpegPlaying();     // runtime/suikoden5_movie_hd.cpp
 #include <condition_variable>
 #include <deque>
 #include <thread>
@@ -613,7 +614,7 @@ namespace
         std::vector<uint8_t> midStreams[3], realStream;
         std::vector<uint8_t> testA, testTruth;
         double costPair = 0.002, costMid = 0.004; // seconds, smoothed (choice of the picture count)
-        uint64_t statFrames = 0, statPackets = 0, statMatched = 0, statBlended = 0, statRejected = 0;
+        uint64_t statFrames = 0, statPackets = 0, statMatched = 0, statBlended = 0, statRejected = 0, statSnapped = 0, statPartial = 0;
         uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0;
         double statSince = 0.0, statBusy = 0.0;
         double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
@@ -853,6 +854,8 @@ namespace
         g_interp.statMatched += st.matched;
         g_interp.statBlended += st.blended;
         g_interp.statRejected += st.rejected;
+        g_interp.statSnapped += st.snapped;
+        g_interp.statPartial += st.partial;
         g_interp.statUvVertices += st.uvVertices;
         g_interp.statUvMatched += st.uvMatched;
         if (testing)
@@ -937,10 +940,10 @@ namespace
             {
                 const double span = now - g_interp.statSince;
                 const uint64_t n = g_interp.statFrames;
-                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; frames without: %llu, behind or HD movie), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
+                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, partly blended %.1f/frame, snapped %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; frames without: %llu, behind or movie), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
                              (unsigned long long)n, span, n ? double(g_interp.statPackets) / n : 0.0,
                              g_interp.statPackets ? 100.0 * double(g_interp.statMatched) / g_interp.statPackets : 0.0,
-                             n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0,
+                             n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0, n ? double(g_interp.statPartial) / n : 0.0, n ? double(g_interp.statSnapped) / n : 0.0,
                              g_interp.statUvVertices ? 100.0 * double(g_interp.statUvMatched) / double(g_interp.statUvVertices) : 0.0,
                              (unsigned long long)g_interp.statMids, n ? double(g_interp.statMidPictures) / n : 0.0, g_interpWantedMids.load(), g_interp.costPair * 1000.0, g_interp.costMid * 1000.0, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
                              backlog);
@@ -950,7 +953,7 @@ namespace
                              g_interp.timeRest * ms, g_interp.timePublish * ms);
                 g_interp.timeMatch = g_interp.timeFeed = g_interp.timeScan = g_interp.timeRest = g_interp.timePublish = 0.0;
                 g_interp.statSince = now;
-                g_interp.statFrames = g_interp.statPackets = g_interp.statMatched = g_interp.statBlended = g_interp.statRejected = 0;
+                g_interp.statFrames = g_interp.statPackets = g_interp.statMatched = g_interp.statBlended = g_interp.statRejected = g_interp.statSnapped = g_interp.statPartial = 0;
                 g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = g_interp.statMidPictures = 0;
                 g_interp.statBusy = 0.0;
             }
@@ -1036,7 +1039,7 @@ namespace
             interpStop(p);
             return;
         }
-        const bool movieFrame = suikodenInterpHasMovie(); // read before the frame is taken
+        const bool movieFrame = suikodenInterpHasMovie() && suikodenMpegPlaying(); // read before the frame is taken
         InterpJob job;
         job.kind = InterpJob::Kind::Frame;
         job.frame = suikodenInterpTake();
@@ -1049,16 +1052,36 @@ namespace
         // ~51 fps with uneven frame times (aud-street-r1-1239 against aud-street-r0-1238).
         // Without it, in-between pictures blend the previous in-between picture instead.
         static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return v && v[0] == '1'; }();
-        job.redraw = (redrawAllowed && p.feedbackFrames > 0) || testAt != 0u;
-        job.drawMid = backlog <= 2u;
-        // HD movie frames (opt-in) are swapped in by the main instance only: no in-between picture
-        // for a frame that draws a movie picture then, or every other picture would be the original.
-        if (movieFrame && suikodenMovieHdActive())
+        static const bool testRedraw = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEST_REDRAW"); return !(v && v[0] == '0'); }();
+        job.redraw = (redrawAllowed && p.feedbackFrames > 0) || (testAt != 0u && testRedraw);
+        // Only when the thread is not behind: one frame behind, an in-between picture is ready
+        // only after its frame has been replaced, and at 100% load the thread then stayed one
+        // frame behind for good, with none shown (the bridge: showdump-b3-snap-1365). Skipping
+        // one lets it catch up.
+        job.drawMid = backlog == 0u;
+        // No in-between picture for a frame that draws a movie picture. The movie is a flat picture
+        // that only changes with the game's frames, so blended characters slid against a panning
+        // movie background several times per frame (the boat scene's camera pans: the user's
+        // "jittering", freeze-replay-1325 video). HD movie frames (opt-in) are also swapped in by
+        // the main instance only, so every other picture would be the original.
+        // SUIKODEN_INTERP_MOVIE=1 keeps in-between pictures over original movies.
+        static const bool movieMids = [] { const char *v = std::getenv("SUIKODEN_INTERP_MOVIE"); return v && v[0] == '1'; }();
+        if (movieFrame && (!movieMids || suikodenMovieHdActive()))
             job.drawMid = false;
         job.priv = p.iface.get_priv_register_state();
-        if (job.priv.qwords_lo[9 * 2] == job.priv.qwords_lo[7 * 2])
-            job.priv.qwords_lo[9 * 2] = dispfb;
-        job.priv.qwords_lo[7 * 2] = dispfb;
+        // The new buffer (FBP, FBW, PSM: bits 0-19) goes to both display circuits when they read
+        // the same buffer, each keeping its own DBX/DBY. The game's field display blends circuit 2,
+        // one line lower in the same buffer, 50% over circuit 1 (PMODE 0x8067, DISPFB2 DBY 1;
+        // privlog-1342). Only circuit 1 used to move, so every in-between picture was half the
+        // previous frame: doubled cobblestones and a dark wedge on the bridge (showdump-1334).
+        {
+            constexpr uint64_t kBuffer = 0xFFFFFull;
+            uint64_t &fb1 = job.priv.qwords_lo[7 * 2];
+            uint64_t &fb2 = job.priv.qwords_lo[9 * 2];
+            if ((fb2 & kBuffer) == (fb1 & kBuffer))
+                fb2 = (fb2 & ~kBuffer) | (dispfb & kBuffer);
+            fb1 = (fb1 & ~kBuffer) | (dispfb & kBuffer);
+        }
         static const uint64_t checkEvery = [] {
             const char *v = std::getenv("SUIKODEN_INTERP_MIRROR_CHECK");
             return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;

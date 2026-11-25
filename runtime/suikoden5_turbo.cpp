@@ -26,13 +26,17 @@
 
 #include "raylib.h"
 
+extern std::atomic<uint64_t> g_suikodenFlipCount;
+
 namespace
 {
     std::atomic<int> g_speedNow{1};
     std::atomic<bool> g_fastNow{false};
     std::atomic<bool> g_skipNow{false};
     std::atomic<int64_t> g_holdSinceNs{0}; // Start held toward a skip since (steady ns), 0 if not
-    std::atomic<bool> g_toggle{false}; // F4 (window thread)
+    // F4 (window thread). SUIKODEN_FAST_FORWARD=1 starts with it on (probes: the same path as F4,
+    // host sound muted, unlike --speed).
+    std::atomic<bool> g_toggle{[] { const char *v = std::getenv("SUIKODEN_FAST_FORWARD"); return v && v[0] == '1'; }()};
 
     int envInt(const char *name, int fallback, int lo, int hi)
     {
@@ -133,6 +137,18 @@ void suikodenTurboPoll()
     {
         g_toggle = !g_toggle;
         std::fprintf(stderr, "[TURBO] fast-forward %s (F4)\n", g_toggle ? "on" : "off");
+    }
+    // SUIKODEN_FAST_FORWARD_OFF=FLIP (probes): F4 released at game frame FLIP, as a player would.
+    static const uint64_t offAt = [] {
+        const char *v = std::getenv("SUIKODEN_FAST_FORWARD_OFF");
+        return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
+    }();
+    static bool offDone = false;
+    if (offAt != 0u && !offDone && g_suikodenFlipCount.load(std::memory_order_relaxed) >= offAt)
+    {
+        offDone = true;
+        g_toggle = false;
+        std::fprintf(stderr, "[TURBO] fast-forward off (SUIKODEN_FAST_FORWARD_OFF)\n");
     }
     updateSpeed();
 }

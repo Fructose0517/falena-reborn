@@ -119,14 +119,14 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | --- | --- | --- |
 | Internal resolution x2/x3/x4 | paraLLEl-GS x16: 2560x1792 (4x) output by default, FSR 1 to the window (README "4x output", "Upscaling: FSR 1"); flat 2D stays at native detail | done |
 | Widescreen (16:9, 21:9) | 16:9 done (opt-in `--widescreen`): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed (README "Display aspect and widescreen"); 21:9 todo | in progress |
-| Speed-up x2/x3 (fast-forward toggle) | `SUIKODEN_SPEED=N` exists for probes; needs a hotkey, audio handling, and faster VU1/GS emulation to reach N× in 3D scenes | in progress |
+| Battle speed-up x2/x3 (user decision 2026-11-25) | For players: speed-up in battles only, x1/x2/x3 changed during combat with an unassigned controller button (L2 suggested). Fast-forward (F4/Space, `SUIKODEN_FAST_FORWARD`) becomes a debugging tool only. Needs battle detection, the button hook in the pad filter (`runtime/suikoden5_turbo.cpp`), and sound handling at speed | todo (next after frame interpolation, with the in-game menu) |
 | Dynamic shadows | Engine-level change (shadow maps on the GPU backend); research how the game draws its blob shadows first | todo |
 | Uncapped / higher frame rate | Opt-in 60 fps (`SUIKODEN_FPS60=1`): frame interval 1, halved walk speed, menu auto-repeat table doubled; battle, cutscene and dialogue timing checked equal to 30 fps (README "60 fps mode: game speed checked"). 120/144 Hz: in-between pictures drawn from the game's own geometry on a second paraLLEl-GS instance (`SUIKODEN_FRAMEGEN=geometry`, `probe.sh --interp`; README "Frame interpolation from GS packets"), ~110-120 pictures/s at 60 game fps, no added latency; 240 Hz (three per frame) experimental (`SUIKODEN_INTERP_MAX=3`) | done, opt-in; user to judge |
 | HD textures by default (user priority, 2026-11-23) | Load the user's PCSX2 pack (`resources/SLUS-21291_SuikoV_3.0.7z`: 7,646 files, `replacements/` with UI/Text_box, widescreen portraits, icons and 6,775 general textures, DDS). PCSX2 names them `<TEX0Hash>[-<CLUTHash>][-r<W>x<H>]-<bits>.ext`: TEX0Hash = XXH3-64 of the texture's raw 256-byte GS blocks in block order (expanded texels for small/region textures), CLUTHash = XXH3-64 of the 16/256 palette entries, bits = PSM, TW, TH (+TEXA for 16-bit formats); `00005d93` = PSMT8 64x128, the dialogue box's format. Steps: (1) done: the dialogue box texture (PSMT8 64x128 at 0x3D40, palette 0x3D7C, uploaded as PSMCT32 32x64 plus a 16x16 palette) hashes to `a191c69462b2756d-3d9ff0bf6906d4cc-00005d93`, a file of the pack (`replacements/UI`) - README "HD textures: hash check"; (2) extract and index the pack; (3) hash textures where paraLLEl-GS creates its cached textures (host VRAM copy); (4) sample replacement images in the shaders with a per-texture scale (shader changes, rebuilt with Granite's `slangmosh`, present in the checkout) | done (README "HD textures": PSMCT32/PSMT8/PSMT4 with CT32 palettes; pack font skipped; 16-bit formats and sub-block textures open) |
 | Texture filtering / upscaled texture packs | Depends on the GPU backend; texture dumping/replacement by hash. Reference: PCSX2 HD texture pack in `resources/SLUS-21291_SuikoV_3.0.7z` (PCSX2 hashes may not match this renderer's) | todo |
 | Anti-aliasing (MSAA/FXAA/SMAA) | GPU backend | todo |
 | Keyboard/mouse remapping and modern gamepad support (XInput/SDL) | Input currently goes through raylib/GLFW keys | todo |
-| Configurable settings file and in-game overlay menu | Settings file done (`%LOCALAPPDATA%\Suikoden5-PC\settings.ini`, README "Settings file"); in-game menu todo | settings file done |
+| Configurable settings file and in-game overlay menu | Settings file done (`%LOCALAPPDATA%\Suikoden5-PC\settings.ini`, README "Settings file"). In-game menu (user priority 2026-11-25, after frame interpolation is fixed): window mode (windowed, borderless fullscreen), resolution, anti-aliasing / supersampling, widescreen, 60 fps and interpolation, HD textures, sound options; writes the settings file | settings file done; menu next |
 | Save states | F5/F9 in the window, `save:`/`--load` in probes (README "Save states") | done (debug tool; no in-game menu) |
 | "Echo" pillarboxing (user idea, 2026-11-23, low priority) | Fill black side bands of 4:3 content in widescreen (movies...) with a blurred, darkened, stretched copy of the picture. Drafted and rolled back on request: detect fully black columns of each paraLLEl-GS frame, shrink the content to 256x144 then 32x18 render textures (bilinear blur), draw it over the window box tinted ~43%, then the content on top | todo (low priority) |
 | HD / widescreen movies (low priority, user decision 2026-11-24) | Original movies by default. Built and kept opt-in: AI 2x/4x upscaled movies swapped in at run time (`SUIKODEN_HD_MOVIES=1`, README "HD movies", "HD movies at 4x"; only the boat movie exists). Outpainting to 16:9 tested with Wan 2.1 VACE 1.3B (README "Movie outpainting test"): plausible sides but judged not good enough; ~6.5 h per boat movie | later |
@@ -136,3 +136,31 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | Multiple voice tracks (Japanese and English first) | The US disc has English voices; Japanese voices would come from a user-supplied Japanese disc (file mapping of CRI ADX/AFS voice data, lip-sync timing) | todo |
 | Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |
 | Packaging: installer or zip, user supplies their own ISO | No game data is distributed | todo |
+
+## 4. First release (user plan, 2026-11-25)
+
+Order: frame interpolation fixes, then the in-game options menu and the battle speed-up
+(feature table above), then this section.
+
+**Constraint:** the generated C++ is a translation of the game's executable, so it is derived
+from copyrighted code. It cannot be committed, built on GitHub's machines or shipped. CI builds
+everything that is not derived from the game; the game itself is recompiled and built on the
+player's machine from their own ISO.
+
+| Item | Notes | Status |
+| --- | --- | --- |
+| Launcher (Windows) | Asks for the user's original ISO, then runs the pipeline locally: check, extract the ELF and overlays, recompile, build, play; progress bar for the first build (minutes) | todo |
+| Local toolchain | Visual Studio cannot be assumed: bundle a portable clang/LLVM (a few hundred MB), or ship the runtime prebuilt so only the generated code is compiled locally | todo |
+| Recovered address lists | The launcher cannot run Ghidra: ship the instruction ranges and overlay seed lists (addresses only; confirm that shipping them is acceptable) | todo |
+| ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | todo |
+| HD texture pack toggle | Download the latest pack version at install time from its official source (not re-hosted unless the author agrees; ask for permission and a stable URL), show the size, check for pack updates, allow removing it | todo |
+| First-run setup | Graphics preset, Vulkan/GPU capability check with a clear error, import of existing PCSX2 memory card saves | todo |
+| Diagnostics | Logs and crash dumps collected into one zip for bug reports (no game data inside); GitHub issue template | todo |
+| Updates | Update check for the launcher and runtime; a runtime update triggers a local rebuild | todo |
+| Licences | Notices file for PS2Recomp, paraLLEl-GS (LGPL, kept as a separately linked library), raylib, ffmpeg (LGPL build), miniaudio; code signing against SmartScreen warnings later | todo |
+| CI (GitHub Actions) | Builds the launcher .exe on Windows (user decision 2026-11-25: Actions are for the launcher only) and publishes it as a draft release from tags; the game itself is always recompiled and built on the player's machine; no game data anywhere | todo |
+| Cleanup: PS2Recomp patches | Move the build-time text patches (`tools/*.cmake`) into a proper fork or submodule; the old uncommitted CDVDFSV edits in the upstream checkout block `tools/build-windows.ps1` | todo |
+| Cleanup: tests | Fix the `suikoden_priority_test` link failure | todo |
+| Cleanup: debug vs player features | Keep probe scripts and diagnostic `SUIKODEN_*` switches as developer tools; fast-forward becomes debug-only (user decision); user-facing switches become settings shown in the menu | todo |
+| Cleanup: privacy | No personal paths or attempt names in shipped code or messages | todo |
+| Open question | Whether the first release offers frame interpolation as an option or waits until its remaining faint lines are gone | to decide |

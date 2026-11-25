@@ -5568,3 +5568,270 @@ The options are environment variables. To keep them without exporting each one (
 - **Log.** `[SETTINGS] N setting(s) from PATH`.
 - **Check.** A test file with the three lines above turned on 60 fps mode and the geometric
   in-between pictures (`settings-test-1308`: 58-60 flips/s, second instance ready).
+
+## Boat movie end: no Nodata after the sequence end (2026-11-25, user report)
+
+The user's session `play-1324` (from boot, 60 fps + geometric interpolation, fast-forward F4
+on through most of the boat scene) froze at the end of the boat movie `MOV1_01`: VBlanks kept
+running but nothing was drawn, the CRI_ADXI reload that follows the movie (`load-emulated
+id=17`) never came, and F5 was refused for 600 VBlanks with "a pending guest invocation has a
+host completion". That completion is the MPEG HLE's Nodata call: when `sceMpegGetPicture` finds
+no decoded picture it runs the game's Nodata callback (0x2EF350,
+`tools/ee-mpeg-nodata.cmake`). The callback polls its stream reader (0x2EDD80, loop at
+0x2EF3F0) until data arrives; past the movie's end none does, so the game thread never left
+it. The HLE already treated "sequence end code demultiplexed" as the end in `sceMpegIsEnd`,
+but `GetPicture` still asked for data then. It only happens when the decoded-picture queue runs
+dry before the game asks `IsEnd`, a timing race: two replays of the user's pad recording
+(`freeze-replay-1325`/`-1326`, the first closed before the movie ended), the boat scene at
+`--speed 3` (`boat-speed3-1327`), the full recording at speed 3 (`freeze-ff-1328`) and with
+real fast-forward (`boat-ff-1329`, new `SUIKODEN_FAST_FORWARD=1` = F4 at start) all ended
+normally. Like libmpeg, `GetPicture` now never asks for data after the sequence end; it returns
+without a new picture and the game's `IsEnd` check ends the movie. Not reproduced, so the fix
+is reasoned from the log, not proven on the failing run; `boat-ff-seqend-1330`/`-1331` show the
+movie still ending (CRI_ADXI id 17 loaded, harbour dialogue 20 s later).
+
+## Frame interpolation: none over movies (2026-11-25, user report)
+
+The user's video of the boat scene with interpolation on showed "jittering". The scene draws
+3D characters over the streamed movie, whose camera pans. Only the characters' geometry was
+blended, so they glided at 120-240 pictures/s against a background that moves in 30 fps steps,
+and slid against it several times per game frame. Frames that draw a movie picture (a 1024x512
+PSMCT32 texture) while the MPEG HLE is serving pictures (`suikodenMpegPlaying`, one served in
+the last 0.5 s host time) now get no in-between picture; the texture test alone also matched a
+full-screen effect at the harbour, which lost its in-between pictures (`boat-ff-seqend-1330`;
+fixed in `-1331`: 0 in-between pictures during the movie, 1 per frame at the harbour right
+after). `SUIKODEN_INTERP_MOVIE=1` keeps them over original movies. In-between pictures over a
+movie would need the movie picture itself interpolated (motion estimation, as
+`SUIKODEN_FRAMEGEN=1` does).
+
+## Frame interpolation: display circuit 2, sprite cells, tiled water (2026-11-25, user report)
+
+The user reported jitter, artifacts on the bridge and a broken "Now Loading" animation with
+interpolation on (save states `private/states/user-loading-bridge.state`, harbour → loading →
+bridge, and `user-bridge-2.state`).
+
+**New tool: `SUIKODEN_SHOW_DUMP=START,SECONDS`** (with `SUIKODEN_VRAM_DUMP_DIR`, set by
+`tools/probe.sh`): every picture the window shows in that span of host time, real frames and
+in-between pictures, as 640-wide PPMs `show-NNNNN-fFLIP-K.ppm` (K 0 = real frame, 1-3 =
+in-between picture) and `show.txt` (host ms of each change; CRLF). Kept in memory and written
+after the span (`runtime/suikoden5_framegen.cpp`). Real frames are read back from the window
+texture, which slows the game during the span.
+
+**Cause 1: display circuit 2 kept the old buffer (all scenes).** The game shows both display
+circuits, blended 50/50: PMODE 0x8067 (ALP 0x80), DISPFB1 = the buffer, DISPFB2 = the same
+buffer one line lower (DBY 1): a vertical anti-flicker filter. For an in-between picture, the
+interpolation thread moved only DISPFB1 to the new buffer (DISPFB2 was moved only when it was
+equal to DISPFB1, never here). So circuit 2 kept showing the previous frame, and every
+in-between picture was half the previous frame. On the bridge this showed doubled
+cobblestones and large dark quadrilaterals (`showdump-1334`); in motion it looks like jitter.
+Now both circuits get the new buffer (FBP/FBW/PSM) when they read the same one, each keeping
+its own DBX/DBY (`runtime/suikoden5_pgs.cpp`, `interpFrameEnd`). After the fix the in-between
+cobblestones are as sharp as the real frames (`showdump-fix-1343`).
+
+**Cause 2: sprite cells blended (loading screen).** The runner of "Now Loading" changes
+animation cell by moving its texture coordinates to another cell of one sheet. Blending them
+sampled between cells: two or three ghosted runners in every in-between picture
+(`showdump-1334`). Texture coordinates (s = S/Q, t = T/Q) that differ by more than 1/32 of
+the texture between the two frames are now taken from the nearer frame instead of blended
+(`texJump`/`stJumps` in `runtime/suikoden5_interp.cpp`). Every picture shows one runner
+(`showdump-redraw-1335`, `final-loading-bridge-1351`). This should also fix the Talgeyl
+dialogue's spinning coin (two overlapping halves, quality sweep above), not checked.
+
+**Cause 3: texture-coordinate pairing on tiled water.** Some of the water's packets do not
+pair between frames, and were paired vertex by vertex by texture coordinate (the method for
+skinned characters). The water repeats and scrolls its texture, so the same coordinate is
+another point of the surface: those patches moved, and dark patches appeared between the water
+layers (`showdump-fix-1343`; none with `SUIKODEN_INTERP_UV=0`, `showdump-uv0-1344`).
+- A vertex now counts as paired only if no other place in the previous frame has its coordinate
+  within range (2 px apart counts as the same vertex). This removed most patches
+  (`showdump-amb-1345`).
+- Texture-coordinate pairing is now used only for packets whose texture is drawn mostly by
+  unpaired packets in that frame (a skinned character's packets never pair). No patches in 24
+  in-between pictures (`showdump-tex-1348`). `SUIKODEN_INTERP_UV_TEX=0` turns this rule off.
+- Forest walk, `SUIKODEN_INTERP_TEST=90`: 45.59 dB with the rule against 45.62 without
+  (`forest-uvtex1-1349`, `-0-1350`). The rule excludes the water's packets from the count, so
+  the share of paired vertices rises from 43% to 73%.
+
+**Not fixed:**
+- Thin cyan seams across the bridge in a few in-between pictures: gaps between bridge pieces.
+  The real frames drawn by the second instance show them too (`bridgetest-nore-1341`, picture
+  A).
+- Cost on the bridge: about 5,000 packets per frame. Pairing takes 7.7 ms and each in-between
+  picture 10-12 ms, so the bridge gets one in-between picture per frame at about 80% thread
+  load (three elsewhere at 240 Hz).
+- The real-frame redraw (`SUIKODEN_INTERP_REDRAW=1`) is not needed for the bridge: the doubling
+  was the display circuit, not the frame history (quality test without redraw,
+  `SUIKODEN_INTERP_TEST_REDRAW=0`, `bridgetest-nore-1341`). With redraw the bridge thread ran
+  at 100% and no in-between pictures were shown (`showdump-redraw-1336`).
+- The boat-scene jitter was not rechecked after these fixes. Cause 1 affected every
+  interpolated scene, so it may be what remained there.
+
+## Boat movie end: demux past the program end (2026-11-25, user report)
+
+The user's session `play-1352` (from boot, 60 fps + interpolation, fast-forward F4 on for
+most of the boat movie) froze at the end of `MOV1_01` again, at the same game PC as
+`play-1324` (0x2EF3F0, the Nodata callback's read loop), after the fix in the section
+"Boat movie end: no Nodata after the sequence end". Reproduced twice from
+`private/states/pre-boat.state` with `SUIKODEN_FAST_FORWARD=1`, `--interp` and Cross pressed
+every 0.8 s (`boatend-mash-1354`, `-1355`). A new stall report (`[CDSTALL]`, printed after
+2000 (now 200,000, since 2000 also occur in normal play) empty non-blocking `sceCdStRead` polls) showed the CD stream active and reading far
+past the movie (LBN 0x26F65 onwards, movie ends at 0x2306E), and the new `SUIKODEN_AV_LOG`
+lines showed the HLE did see the sequence end and program end codes (`-1355`, flip 11201)
+with 26 pictures decoded, while the game kept demultiplexing (256 MiB and counting).
+
+Cause: the Nodata call starts while the decoded-picture queue is empty, before the end codes
+are demultiplexed (the game calls it ~22,000 times during the movie, so this is a timing
+race). The game's callback (0x2EF350) loops until its own video ring holds 0x1000 bytes;
+that ring is filled only by the M2V stream callbacks. After the program end code the HLE's
+`processPssBuffer` dropped every further byte, reported it consumed and raised no callback,
+so the ring never filled and the callback read the disc forever. Its only other exit is a
+demux call that consumes nothing: the game then prints "End of stream presumed" (0x2EF418)
+and returns. Now, once the program end of the current CD stream has been demultiplexed,
+`sceMpegDemuxPss`/`Ring` consume 0 bytes (`tools/ee-mpeg-nodata.cmake`, in
+`mpegDemuxBackpressured`; `sceMpegReset` keeps the ended state, Delete/Create clears it).
+
+Checked: the same repro (`boatend-fix-1356`, `-1357`) ends the movie, reloads CRI_ADXI
+(id 17) and reaches the Sol-Falena panorama; `-1357` logs the new path ("demux after the
+program end: 0 bytes consumed"), with the game showing the remaining decoded pictures first.
+The boat scene at normal speed without fast-forward (`boatend-normal-1358`) also ends normally.
+`SUIKODEN_FAST_FORWARD_OFF=FLIP` (new, for probes) releases fast-forward at a game frame.
+
+## Movie sound: callbacks read a reused buffer (2026-11-25, user report)
+
+The user heard "screeching" during the boat cutscene in `play-1352`, where fast-forward was on
+for most of the movie and off for its last ~28 s. Measure: the share of audible 100 ms
+windows with more than half their energy above 8 kHz.
+- The movie's own PCM track (demuxed from the disc) and a normal-speed run
+  (`boatend-normal-1358`) are both about 2%. Those windows are the voices' sibilants:
+  9-11 kHz bursts of 100-200 ms, present in the disc track too.
+- With fast-forward released at frame 8000 (`boat-ffoff-1359`), the share is 25% during
+  fast-forward and 26% after it, until the movie ends. The spectrogram shows 1-2 s bursts of
+  broadband white noise every few seconds between normal voice and sea sound.
+- At 2x fast-forward (`SUIKODEN_TURBO_SPEED=2`, `boat-ff2off-1360`), where the host nearly
+  keeps up, it is still 25%/27%, so host lag is not the trigger.
+
+Cause: the MPEG HLE's stream callbacks are queued guest invocations that run later, but
+their data pointer pointed into the guest buffer the game had just passed to
+`sceMpegDemuxPss`. The game's Nodata callback (0x2EF350) reads the next 16 KB of disc into
+that same buffer as soon as the demux returns. A PCM callback (0x2EF260, which copies the
+packet into the sound ring at 0xA2FFE0) that ran after that read copied unrelated disc bytes
+into the ring, and they played as noise. Fast-forward changes the order in which the
+invocations run, so the stale reads became frequent.
+
+Fix (`tools/ee-mpeg-nodata.cmake`): each audio event now carries its own payload bytes. They
+are copied into a guest buffer that lives until its callback has run. The result is 2.8%
+during fast-forward and 1.8% after (`boat-ffoff-stable-1361`); the movie still ends and
+CRI_ADXI reloads. `SUIKODEN_AV_LOG=1` now also counts PCM packets the callback refuses
+because its ring is full (it returns 0 and the HLE does not retry); none in that run.
+This may also explain the noisy movie sound seen before when the host fell behind (CLAUDE.md
+"known weakness"); that case was not rechecked. Nobody has listened to the result yet.
+
+## Frame interpolation: bridge cracks and catching up (2026-11-25, user report)
+
+The user still saw artifacts on the bridge with interpolation on, and saved
+`private/states/user-bridge-3.state` there (the Sol-Falena panorama with its camera move;
+`play-1362`). Every picture shown, dumped with `SUIKODEN_SHOW_DUMP` (`showdump-b3-1363`),
+shows cracks in some in-between pictures: thin cyan lines across the bridge, light diagonals
+over the water, and near the camera the bridge broken into a hole and a raised piece
+(`showdump-b3-off-1370`). The real frames have none.
+
+Cause: about 0.6% of the ~4,700 packets per frame are unmatched, and about 10 are matched but
+rejected by `blendable` (they are the polygons the game clips at the near plane, so a vertex
+index is another point in the next frame). These are drawn where frame B has them while their
+blended neighbours move toward A, so during a camera move every edge they share opens.
+
+Tried: `SUIKODEN_INTERP_SNAP=1` (opt-in, `runtime/suikoden5_interp.cpp`) moves each vertex of
+those packets that coincides exactly (position and depth) with a blended vertex of B by that
+vertex's displacement. Also moving their other vertices by the packet's mean displacement tore
+the near bridge into spikes (`showdump-b3-snap-1368`), so only coincident vertices move. With
+that, most hairline cracks are gone but some near-plane pieces stretch into wedges
+(`showdump-b3-exact-1369` against `-off-1370`, 12 consecutive pictures each: 5 cracked
+without, 2 wedged with). The `SUIKODEN_INTERP_TEST` PSNR runs (`itest-b3-*-1377` to `-1382`)
+did not show the same frames on both sides (worse even in the sky), so they cannot decide.
+It stays off. A real fix needs a per-vertex decision inside rejected packets: blend the
+vertices that move with their neighbours and close only the clip-generated ones.
+
+Catching up (default): the first version of that pass cost ~1 ms per frame and put the
+interpolation thread at 100% on the bridge (pairing 6.6-6.9 ms + drawing 10.5 ms against a
+16.7 ms frame). It then stayed one frame behind for good: every in-between picture was ready
+only after its frame had been replaced, and none was shown (`showdump-b3-snap-1365`; the
+thread kept drawing them because a frame was skipped only from a backlog of 3). Now a frame
+gets an in-between picture only with no backlog, so the thread catches up after a slow
+frame: 102-106 of 111-112 frames had one shown at 100% load (`showdump-b3-snap-1367`).
+
+### The fix: texture-coordinate pairing for the near bridge (same day)
+
+Tinting the unblended packets in in-between pictures (`SUIKODEN_INTERP_TINT=1`: red =
+matched but rejected or resized, blue = unmatched; `showdump-b3-tint-1385`) showed the real
+extent: the whole near part of the bridge was unblended, not a few pieces. The game cuts its
+geometry again every frame near the camera, so those packets change size, change vertex
+order or have no partner. They stayed where frame B has them while everything behind moved,
+and cracks opened along the border and inside.
+
+Tried first: blending rejected packets vertex by vertex, keeping only the vertices that jump
+(`SUIKODEN_INTERP_PARTIAL=1`, opt-in): thin dark slivers in almost every near-bridge picture
+(`showdump-b3-partial-1383`, with closing `-partsnap-1384`: wedges).
+
+Fix (default): rejected and resized packets are paired vertex by vertex by texture
+coordinate, like unmatched ones, against their own partners' vertices in A
+(`SUIKODEN_INTERP_UV_REJECTED`, 0 off). Texture-coordinate pairing is also allowed for an
+unmatched or rejected packet whose texture has a fixed mapping: in matched packets of that
+texture, at most 1 in 5 sampled vertices changed (u, v) (`SUIKODEN_INTERP_UV_STABLE`, 0 off).
+`SUIKODEN_INTERP_TEXLOG=1` and `SUIKODEN_INTERP_TINT_TEX=TBP` (tint one texture) identified
+the textures (`texlog-b3-1391`, `tinttex-b3-*`):
+- 0x3840 (bridge deck): 40 sampled vertices kept their (u, v), 4 moved (clipped ones).
+- 0x3420 (bridge sides and platform edges): 131 kept, 4 moved.
+- 0x2F60/0x2FA0 (the two water layers): 45-65% moved, so they stay excluded. With the rule
+  simply off (`SUIKODEN_INTERP_UV_TEX=0`, `showdump-b3-uvrej0-1387`) the water's dark bands
+  came back.
+
+The sampling only walks textures that have unmatched packets in the frame. Walking every
+packet cost ~1 ms on the bridge (pairing 6.0 to 7.0 ms) and the interpolation thread, already
+at 100% there, fell behind (`showdump-b3-stable-1395`); now pairing is back at 6.0-6.2 ms
+(`-1396`).
+
+Result (`showdump-b3-final-1397`): with tinting (`-1396`), the near bridge is paired except
+in the first pictures after loading. Untinted, 12 consecutive near-bridge pictures show faint
+thin lines in 2-3 against cracks in 5 plus holes before (`showdump-b3-off-1370`). No water
+patches in 8 whole pictures. Forest walk `SUIKODEN_INTERP_TEST=90`: 45.64 dB against 45.58
+without the change (`forest-uvrej1-1398`, `-0-1399`).
+
+**Not fixed:** the remaining faint lines; the interpolation thread is at 99-100% on the
+bridge, so after a slow frame some frames get no in-between picture (catch-up rule above).
+`SUIKODEN_INTERP_SNAP=1` (closing onto coincident blended vertices) stays opt-in.
+
+## Frame interpolation: the bridge's water and near quads (2026-11-25, user report)
+
+After the previous fix the user still saw white lines over the water on the right and glitches
+on the bridge later in the camera move (`play-1400`). The 640-wide `SUIKODEN_SHOW_DUMP`
+pictures are too small to show the lines (`showdump-b3-long-1401`); the full-size
+`SUIKODEN_INTERP_TEST` pictures do: a white V-shaped line across the water and a line across
+the bridge (`itest-w200-1403`). Four causes, found one under the other (tints in
+`itest-tint200-1411` to `-1416`; the tint now also shows texture-coordinate-paired packets in
+green):
+1. The water's mapping counted as moving. Its (u, v) shift between frames is 0 or one key
+   (1/256 texture; a slow scroll, `texlog-b3-1407`). Shifts up to one key now count as the
+   same point, both in the stability test and in the pairing lookup for textures admitted by
+   their fixed mapping (`SUIKODEN_INTERP_UV_TOL`, default 1; characters stay exact). The
+   water layers 0x2F60/0x2FA0 then measure 119 kept / 8 moved and are admitted.
+2. A texture whose only unblended packets were rejected (0x2E00, the near water quad) was
+   never sampled; textures of rejected packets are now sampled too. The bridge deck failed the
+   1-in-5 test narrowly in some frames (8 of 36: its clipped vertices); the limit is now 40%.
+3. Texture-coordinate pairing gave up on packets larger than 256 px or reaching off screen (a
+   rule from when it drew wedges on the water), so the near water quad, now paired, still
+   stayed at B. For fixed-mapping textures that rule no longer applies; each pair is checked
+   against its strip neighbours instead of the packet's median motion (which dropped good
+   pairs on a large quad during a pan), and an unpaired (clipped) vertex moves like its nearest
+   paired neighbours along the strip.
+4. The water is drawn twice over the same geometry with two textures; paired separately, the
+   two layers came out slightly apart and the depth test drew dark stripes (`itest-big200-1417`).
+   A texture-coordinate-paired packet whose vertex positions repeat an earlier one's exactly now
+   takes that packet's results (`SUIKODEN_INTERP_LAYERS`, 0 off).
+
+Result: the V line and the stripes are gone; two faint short traces remain at the bottom
+right of that picture (`itest-layer200-1418`). Whole pictures show no water bands, and the
+near bridge still has faint thin lines in some pictures (`showdump-b3-layers-1419`). Forest
+walk test unchanged: 45.64 dB (`forest-layers-1420`). Cost: pairing 6.7-7.0 ms per frame (was
+6.0); 85-90% of bridge frames get an in-between picture.
+
+**Not fixed:** the faint lines on the near bridge and the short traces on the water.

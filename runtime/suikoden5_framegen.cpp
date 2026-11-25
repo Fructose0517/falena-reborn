@@ -561,6 +561,109 @@ namespace
     int g_gaps = 0;
     uint64_t g_shownLast = ~0ull, g_shownCount = 0, g_shownSerial = 0;
     double g_shownSince = 0.0;
+
+    // SUIKODEN_SHOW_DUMP=START,SECONDS (host seconds after the first window picture; needs
+    // SUIKODEN_VRAM_DUMP_DIR): every picture the window shows in that span, as 640-wide PPMs
+    // (show/NNNNN-fFLIP-K.ppm, K = 0 real frame, 1-3 in-between picture) plus show.txt with the
+    // host time of each change. Kept in memory and written after the span, so the timing of the
+    // shown pictures is not disturbed by file writes.
+    Texture2D g_dumpCur{};
+    struct ShownDump
+    {
+        bool tried = false, on = false, done = false;
+        double start = 0.0, span = 0.0, origin = 0.0;
+        std::string dir;
+        struct Pic
+        {
+            double t;
+            uint64_t id;
+            uint32_t w, h;
+            std::vector<uint8_t> rgb;
+        };
+        std::vector<Pic> pics;
+    } g_dump;
+
+    void shrinkRgb(const uint8_t *rgba, uint32_t w, uint32_t h, std::vector<uint8_t> &rgb, uint32_t &ow, uint32_t &oh)
+    {
+        const uint32_t step = std::max(1u, w / 640u);
+        ow = w / step;
+        oh = h / step;
+        rgb.resize(size_t(ow) * oh * 3u);
+        for (uint32_t y = 0; y < oh; ++y)
+            for (uint32_t x = 0; x < ow; ++x)
+            {
+                unsigned sum[3] = {};
+                for (uint32_t dy = 0; dy < step; ++dy)
+                    for (uint32_t dx = 0; dx < step; ++dx)
+                    {
+                        const uint8_t *s = rgba + (size_t(y * step + dy) * w + (x * step + dx)) * 4u;
+                        for (int c = 0; c < 3; ++c)
+                            sum[c] += s[c];
+                    }
+                for (int c = 0; c < 3; ++c)
+                    rgb[(size_t(y) * ow + x) * 3u + c] = uint8_t(sum[c] / (step * step));
+            }
+    }
+
+    void dumpShown(uint64_t id, double now)
+    {
+        if (!g_dump.tried)
+        {
+            g_dump.tried = true;
+            const char *v = std::getenv("SUIKODEN_SHOW_DUMP");
+            const char *d = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+            if (v && v[0] && d && d[0])
+            {
+                g_dump.on = std::sscanf(v, "%lf,%lf", &g_dump.start, &g_dump.span) == 2;
+                g_dump.dir = d;
+                g_dump.origin = now;
+            }
+        }
+        if (!g_dump.on || g_dump.done)
+            return;
+        const double at = now - g_dump.origin;
+        if (at < g_dump.start)
+            return;
+        if (at > g_dump.start + g_dump.span)
+        {
+            g_dump.done = true;
+            std::FILE *log = std::fopen((g_dump.dir + "/show.txt").c_str(), "w");
+            for (size_t i = 0; i < g_dump.pics.size(); ++i)
+            {
+                const auto &p = g_dump.pics[i];
+                char name[96];
+                std::snprintf(name, sizeof name, "show-%05zu-f%llu-%u.ppm", i, (unsigned long long)(p.id >> 2), unsigned(p.id & 3u));
+                if (log)
+                    std::fprintf(log, "%zu %.2f %llu %u %s\n", i, (p.t - g_dump.origin - g_dump.start) * 1000.0,
+                                 (unsigned long long)(p.id >> 2), unsigned(p.id & 3u), name);
+                if (std::FILE *f = std::fopen((g_dump.dir + "/" + name).c_str(), "wb"))
+                {
+                    std::fprintf(f, "P6\n%u %u\n255\n", p.w, p.h);
+                    std::fwrite(p.rgb.data(), 1, p.rgb.size(), f);
+                    std::fclose(f);
+                }
+            }
+            if (log)
+                std::fclose(log);
+            std::fprintf(stderr, "[SHOWDUMP] %zu pictures written\n", g_dump.pics.size());
+            g_dump.pics.clear();
+            g_dump.pics.shrink_to_fit();
+            return;
+        }
+        ShownDump::Pic pic{now, id, 0, 0, {}};
+        if ((id >> 63) == 0 && (id & 3u) != 0u && !g_fg.midPixels.empty() && g_fg.midTex.id != 0)
+            shrinkRgb(g_fg.midPixels.data(), uint32_t(g_fg.midTex.width), uint32_t(g_fg.midTex.height), pic.rgb, pic.w, pic.h);
+        else if (g_dumpCur.id != 0)
+        {
+            Image img = LoadImageFromTexture(g_dumpCur);
+            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            shrinkRgb(static_cast<const uint8_t *>(img.data), uint32_t(img.width), uint32_t(img.height), pic.rgb, pic.w, pic.h);
+            UnloadImage(img);
+        }
+        if (!pic.rgb.empty())
+            g_dump.pics.push_back(std::move(pic));
+    }
+
     void countShown(uint64_t id)
     {
         const double now = nowSeconds();
@@ -568,6 +671,7 @@ namespace
             g_shownSince = now;
         if (id != g_shownLast)
         {
+            dumpShown(id, now);
             g_shownLast = id;
             ++g_shownCount;
             // Spacing between picture changes (log): even spacing is what looks smooth.
@@ -601,6 +705,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
 {
     if (!g_fg.tried)
         init();
+    g_dumpCur = cur;
     if (IsKeyPressed(KEY_F7) && g_fg.ok)
     {
         g_fg.enabled = !g_fg.enabled;

@@ -383,6 +383,30 @@ void suikodenMovieHdDecoded(const void *decoder, const uint8_t *rgba, int w, int
     g_state.stream->want(record.index);
 }
 
+// The MPEG HLE gave the game a movie picture (sceMpegGetPicture, tools/ee-mpeg-nodata.cmake).
+// Frame interpolation leaves movie frames alone; its texture test alone (a 1024x512 PSMCT32
+// texture) also matched full-screen effects outside movies (the harbour, boat-ff-seqend-1330).
+namespace
+{
+    std::atomic<int64_t> g_mpegPictureNs{0};
+    int64_t steadyNs()
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+}
+
+void suikodenMpegPictureServed()
+{
+    g_mpegPictureNs.store(steadyNs(), std::memory_order_relaxed);
+}
+
+// A movie picture was served within the last half second (host time).
+bool suikodenMpegPlaying()
+{
+    const int64_t at = g_mpegPictureNs.load(std::memory_order_relaxed);
+    return at != 0 && steadyNs() - at < 500000000;
+}
+
 bool suikodenMovieHdActive()
 {
     std::lock_guard<std::mutex> lock(g_mutex);

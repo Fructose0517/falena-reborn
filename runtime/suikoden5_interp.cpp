@@ -32,6 +32,7 @@ namespace
     {
         uint32_t offset = 0, size = 0;
         uint64_t sig = 0;
+        uint32_t tex = ~0u; // TBP0 of the last TEX0 this packet writes (~0u: none)
         bool vertices = false;
     };
 
@@ -114,6 +115,12 @@ namespace
                     h = mix(h, data[i * 16u + 8u]); // A+D register address
                 else if (isVertexReg(reg))
                     p.vertices = true;
+                if (reg == 0x6u || reg == 0x7u || (reg == 0xEu && (data[i * 16u + 8u] == 0x06u || data[i * 16u + 8u] == 0x07u)))
+                {
+                    uint64_t lo;
+                    std::memcpy(&lo, data + i * 16u, 8);
+                    p.tex = uint32_t(lo & 0x3FFFu);
+                }
             }
         });
         p.sig = h;
@@ -231,6 +238,25 @@ namespace
         return true;
     }
 
+    // Texture coordinates (s = S/Q, 0..1 across the texture) further apart than this between the
+    // two frames are a different picture (sprite cell, wrapped scroll), not motion.
+    constexpr double kMaxTexStep = 1.0 / 32.0;
+    inline bool texJump(double a, double b) { return !(std::fabs(a - b) <= kMaxTexStep); }
+    bool stJumps(uint64_t la, uint64_t ha, uint64_t lb, uint64_t hb)
+    {
+        float sa, ta, qa, sb, tb, qb;
+        const uint32_t w[6] = {uint32_t(la), uint32_t(la >> 32), uint32_t(ha), uint32_t(lb), uint32_t(lb >> 32), uint32_t(hb)};
+        std::memcpy(&sa, &w[0], 4);
+        std::memcpy(&ta, &w[1], 4);
+        std::memcpy(&qa, &w[2], 4);
+        std::memcpy(&sb, &w[3], 4);
+        std::memcpy(&tb, &w[4], 4);
+        std::memcpy(&qb, &w[5], 4);
+        if (!(qa > 1e-12f) || !(qb > 1e-12f))
+            return false;
+        return texJump(double(sa) / qa, double(sb) / qb) || texJump(double(ta) / qa, double(tb) / qb);
+    }
+
     // Writes into out (a copy of b) the blend of a and b at t (0 = a, 1 = b).
     //
     // Positions are blended before the perspective division when the vertex has a Q (1/w, from
@@ -292,6 +318,15 @@ namespace
                     hi2 = setBits(hi2, 32, 8, uint64_t(std::clamp(lerpInt(bits(ha, 32, 8), bits(hb, 32, 8), t), 0, 255)));
                     break;
                 case 0x2: // ST: S 0-31, T 32-63, Q 64-95 (floats); rewritten with its vertex if perspective
+                    if (stJumps(la, ha, lb, hb))
+                    {
+                        if (t < 0.5f)
+                        {
+                            lo = la;
+                            hi2 = ha;
+                        }
+                        break;
+                    }
                     lo = setBits(lo, 0, 32, lerpFloatBits(uint32_t(la), uint32_t(lb), t));
                     lo = setBits(lo, 32, 32, lerpFloatBits(uint32_t(la >> 32), uint32_t(lb >> 32), t));
                     hi2 = setBits(hi2, 0, 32, lerpFloatBits(uint32_t(ha), uint32_t(hb), t));
@@ -320,7 +355,16 @@ namespace
                         std::memcpy(&tb, b + stOff + 4, 4);
                         const double s0 = sa * wa, t0 = ta * wa, s1 = sb * wb, t1 = tb * wb;
                         const float qm = float(1.0 / w);
-                        const float sm = float((s0 + (s1 - s0) * t) / w), tm = float((t0 + (t1 - t0) * t) / w);
+                        float sm = float((s0 + (s1 - s0) * t) / w), tm = float((t0 + (t1 - t0) * t) / w);
+                        // A texture coordinate that jumps is another picture, not motion: sprite
+                        // animation cells in one sheet (the loading screen's runner) or a wrapped
+                        // scroll. Halfway it sampled between the cells: two or three ghosted
+                        // runners (showdump-1334). The nearer frame's coordinate is kept.
+                        if (texJump(s0, s1) || texJump(t0, t1))
+                        {
+                            sm = float((t < 0.5f ? s0 : s1) / w);
+                            tm = float((t < 0.5f ? t0 : t1) / w);
+                        }
                         if (std::isfinite(qm) && std::isfinite(sm) && std::isfinite(tm))
                         {
                             std::memcpy(out + stOff, &sm, 4);
@@ -553,6 +597,85 @@ namespace
         std::memcpy(q + 8, &hi, 8);
     }
 
+    struct SnapMove
+    {
+        int32_t dx, dy;
+        int64_t dz;
+    };
+    inline uint64_t snapKey(int32_t x, int32_t y, int64_t z)
+    {
+        return (uint64_t(uint32_t(x) & 0xFFFFu) << 48) | (uint64_t(uint32_t(y) & 0xFFFFu) << 32) | (uint64_t(z) & 0xFFFFFFFFu);
+    }
+
+    // For a packet blendable() rejects: whether it can still be blended vertex by vertex, and the
+    // vertices to keep where B has them. Near the camera the game clips polygons at the near
+    // plane, so a few vertices of a strip are another point in the next frame while the others
+    // move with their neighbours; taking the whole packet as B opened cracks against the blended
+    // packets around it (the bridge, showdump-b3-off-1370). Allowed when every register but the
+    // vertices, ST and colour is the same and at most a third of the vertices must stay. keep
+    // gets (ST offset or ~0u, XYZ offset) of the vertices that stay.
+    bool partialPlan(const uint8_t *a, const uint8_t *b, uint32_t n, std::vector<std::pair<uint32_t, uint32_t>> &keep)
+    {
+        bool ok = true;
+        forEachTag(b, n, [&](uint64_t, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t bytes) {
+            const uint8_t *other = a + (data - b);
+            if (!ok)
+                return;
+            if (flg != 0u)
+            {
+                if (std::memcmp(data, other, bytes) != 0)
+                    ok = false;
+                return;
+            }
+            for (uint32_t i = 0; i < nloop * nreg && ok; ++i)
+            {
+                const uint32_t reg = uint32_t((hi >> (4u * (i % nreg))) & 0xFu);
+                if (reg == 0x1u || reg == 0x2u || isVertexReg(reg))
+                    continue;
+                if (std::memcmp(other + i * 16u, data + i * 16u, 16) != 0)
+                    ok = false;
+            }
+        });
+        if (!ok)
+            return false;
+        struct V
+        {
+            uint32_t st, xyz;
+            int dx, dy;
+        };
+        static thread_local std::vector<V> vs;
+        vs.clear();
+        forEachVertex(b, n, [&](uint32_t st, uint32_t off, uint32_t reg) {
+            int32_t ax, ay, bx, by;
+            int64_t az, bz;
+            xyzOf(a + off, reg, ax, ay, az);
+            xyzOf(b + off, reg, bx, by, bz);
+            vs.push_back(V{st, off, ax - bx, ay - by});
+        });
+        if (vs.size() < 3u)
+            return false;
+        auto far = [](const V &p, const V &q) {
+            const double lim = 6.0 * 16.0 + 0.5 * std::hypot(double(q.dx), double(q.dy));
+            return std::hypot(double(p.dx - q.dx), double(p.dy - q.dy)) > lim;
+        };
+        const size_t before = keep.size();
+        for (size_t k = 0; k < vs.size(); ++k)
+        {
+            const V &v = vs[k];
+            const bool jump = std::abs(v.dx) > kMaxJump || std::abs(v.dy) > kMaxJump;
+            const bool prevFar = k == 0 || far(v, vs[k - 1]);
+            const bool nextFar = k + 1 == vs.size() || far(v, vs[k + 1]);
+            if (jump || (prevFar && nextFar))
+                keep.emplace_back(v.st, v.xyz);
+        }
+        if ((keep.size() - before) * 3u > vs.size())
+        {
+            keep.resize(before);
+            return false;
+        }
+        return true;
+    }
+
     void collectUv(const uint8_t *d, uint32_t n, std::vector<UvVertex> &out)
     {
         forEachVertex(d, n, [&](uint32_t st, uint32_t xyz, uint32_t reg) {
@@ -567,8 +690,11 @@ namespace
     }
 
     // Blends packet out (a copy of B's) toward A's vertices found in sorted by texture coordinate.
-    void uvBlend(uint8_t *out, uint32_t n, float t, const std::vector<UvVertex> &sorted, SuikodenInterpStats &s)
+    // tol: texture-coordinate keys this far apart (1/256 texture) count as the same point (a slowly
+    // scrolling water texture moves by up to one key per frame); 0 for skinned characters.
+    void uvBlend(uint8_t *out, uint32_t n, float t, const std::vector<UvVertex> &sorted, SuikodenInterpStats &s, int tol = 0)
     {
+        std::vector<size_t> cands;
         struct Hit
         {
             uint32_t st, xyz, reg;
@@ -586,15 +712,46 @@ namespace
                 int32_t bx, by;
                 int64_t bz;
                 xyzOf(out + xyz, reg, bx, by, bz);
-                auto range = std::equal_range(sorted.begin(), sorted.end(), key);
+                cands.clear();
+                for (int du = -tol; du <= tol; ++du)
+                    for (int dv = -tol; dv <= tol; ++dv)
+                    {
+                        UvVertex k2 = key;
+                        k2.ku += du;
+                        k2.kv += dv;
+                        auto r = std::equal_range(sorted.begin(), sorted.end(), k2);
+                        for (auto it = r.first; it != r.second; ++it)
+                            cands.push_back(size_t(it - sorted.begin()));
+                    }
                 int64_t best = int64_t(kUvNear) * kUvNear + 1;
-                for (auto it = range.first; it != range.second; ++it)
+                for (size_t c : cands)
                 {
-                    const int64_t dx = it->x - bx, dy = it->y - by, d2 = dx * dx + dy * dy;
+                    const UvVertex &cv = sorted[c];
+                    const int64_t dx = cv.x - bx, dy = cv.y - by, d2 = dx * dx + dy * dy;
                     if (d2 < best)
                     {
                         best = d2;
-                        h.partner = int32_t(it - sorted.begin());
+                        h.partner = int32_t(c);
+                    }
+                }
+                // Ambiguous: another place in A with this coordinate is also in range. Tiled
+                // surfaces repeat their texture coordinates on every tile (the bridge's water), so
+                // the nearest one can be the neighbouring tile's: the patch then moved by a tile
+                // and left a dark quadrilateral between the water layers (showdump-fix-1343).
+                // Points within 2 px of the partner are the same vertex (shared strip vertices).
+                if (h.partner >= 0)
+                {
+                    const UvVertex &p0 = sorted[size_t(h.partner)];
+                    constexpr int64_t kSame = 2 * 16;
+                    for (size_t c : cands)
+                    {
+                        if (h.partner < 0)
+                            break;
+                        const UvVertex &cv = sorted[c];
+                        const int64_t dx = cv.x - bx, dy = cv.y - by;
+                        const int64_t ox = cv.x - p0.x, oy = cv.y - p0.y;
+                        if (dx * dx + dy * dy <= int64_t(kUvNear) * kUvNear && ox * ox + oy * oy > kSame * kSame)
+                            h.partner = -1;
                     }
                 }
                 if (h.partner >= 0)
@@ -631,10 +788,29 @@ namespace
             size_t k = 0;
             found = 0;
             sx = sy = sz = 0.0;
+            // With a fixed mapping (tol > 0) each pair is judged against its neighbours along the
+            // strip instead: a large quad near the camera moves very differently from one corner to
+            // the other during a pan, and the median rule dropped its good pairs; those vertices then
+            // moved by the mean and the quad's edge left a white line over the water
+            // (itest-tint200-1416).
+            auto farFrom = [](int ax, int ay, int bx, int by) {
+                const double l = 6.0 * 16.0 + 0.5 * std::hypot(double(bx), double(by));
+                return std::hypot(double(ax - bx), double(ay - by)) > l;
+            };
+            const size_t pairs = pdx.size();
             for (Hit &h : hits)
                 if (h.partner >= 0)
                 {
-                    if (std::hypot(double(pdx[k] - medx), double(pdy[k] - medy)) > lim)
+                    bool drop;
+                    if (tol > 0 && pairs >= 3u)
+                    {
+                        const bool prevFar = k == 0 || farFrom(pdx[k], pdy[k], pdx[k - 1], pdy[k - 1]);
+                        const bool nextFar = k + 1 == pairs || farFrom(pdx[k], pdy[k], pdx[k + 1], pdy[k + 1]);
+                        drop = prevFar && nextFar;
+                    }
+                    else
+                        drop = std::hypot(double(pdx[k] - medx), double(pdy[k] - medy)) > lim;
+                    if (drop)
                         h.partner = -1;
                     else
                     {
@@ -653,8 +829,12 @@ namespace
         // Only for compact objects fully on screen (characters), with at least half of their
         // vertices paired: large repeated-texture surfaces (the bridge's water layers) share
         // texture coordinates everywhere and drew wedges (spike-bridge-walk-1248, persp-uv0-1253).
-        if (found == 0 || found * 2 < int(hits.size()))
+        // A texture with a fixed mapping (tol > 0) has no such limit: its pairs are checked against
+        // their strip neighbours above, and the near water quad of the bridge, larger than 256 px
+        // and running off screen, stayed at B with a white line along its edge (itest-tint200-1416).
+        if (found == 0 || (tol == 0 && found * 2 < int(hits.size())))
             return;
+        if (tol == 0)
         {
             int x0 = 1 << 30, x1 = -(1 << 30), y0 = x0, y1 = x1;
             for (const Hit &h : hits)
@@ -675,8 +855,47 @@ namespace
         }
         const double mx = sx / found, my = sy / found, mz = sz / found;
         const float back = 1.0f - t; // B + (A - B) * (1 - t)
-        for (const Hit &h : hits)
+        // For tol > 0, an unpaired vertex (a corner the game clipped) moves like its nearest paired
+        // neighbours along the strip, not like the packet's mean: on a large near quad the motion
+        // varies from one corner to the other.
+        std::vector<double> ndx, ndy, ndz;
+        if (tol > 0)
         {
+            const size_t nh = hits.size();
+            ndx.assign(nh, mx);
+            ndy.assign(nh, my);
+            ndz.assign(nh, mz);
+            for (size_t i = 0; i < nh; ++i)
+            {
+                if (hits[i].partner >= 0)
+                    continue;
+                double ax = 0.0, ay = 0.0, az = 0.0;
+                int got = 0;
+                for (int dir = -1; dir <= 1; dir += 2)
+                    for (long j2 = long(i) + dir; j2 >= 0 && j2 < long(nh); j2 += dir)
+                        if (hits[size_t(j2)].partner >= 0)
+                        {
+                            int32_t bx, by;
+                            int64_t bz;
+                            xyzOf(out + hits[size_t(j2)].xyz, hits[size_t(j2)].reg, bx, by, bz);
+                            const UvVertex &a = sorted[size_t(hits[size_t(j2)].partner)];
+                            ax += a.x - bx;
+                            ay += a.y - by;
+                            az += double(a.z - bz);
+                            ++got;
+                            break;
+                        }
+                if (got > 0)
+                {
+                    ndx[i] = ax / got;
+                    ndy[i] = ay / got;
+                    ndz[i] = az / got;
+                }
+            }
+        }
+        for (size_t hi = 0; hi < hits.size(); ++hi)
+        {
+            const Hit &h = hits[hi];
             int32_t bx, by;
             int64_t bz;
             xyzOf(out + h.xyz, h.reg, bx, by, bz);
@@ -695,6 +914,9 @@ namespace
                 std::memcpy(out + h.st + 8, &nq, 4);
                 ++s.uvMatched;
             }
+            else if (tol > 0)
+                setXyz(out + h.xyz, h.reg, int32_t(std::lround(bx + ndx[hi] * back)), int32_t(std::lround(by + ndy[hi] * back)),
+                       std::llround(double(bz) + ndz[hi] * back));
             else
                 setXyz(out + h.xyz, h.reg, int32_t(std::lround(bx + mx * back)), int32_t(std::lround(by + my * back)),
                        std::llround(double(bz) + mz * back));
@@ -869,7 +1091,162 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // texture coordinate.
     static std::vector<uint8_t> action;
     action.assign(B.packets.size(), 0);
+    // Texture of each of B's packets (inherited from the packets before when it writes none),
+    // and per texture how many vertex packets paired: texture-coordinate pairing is for
+    // textures drawn mostly by unpaired packets (skinned characters change their vertex count
+    // every frame). A tiled, scrolling water layer whose packets mostly pair also had some
+    // unpaired ones, paired by texture coordinate with other points of its own surface: dark
+    // patches between the water layers on the bridge (showdump-fix-1343, -amb-1345).
+    static std::vector<uint32_t> texOf;
+    texOf.assign(B.packets.size(), ~0u);
+    struct TexCount
+    {
+        uint32_t tex, paired, unpaired;
+        bool sampled = false;
+        uint32_t uvSame = 0, uvMoved = 0; // sampled vertices of matched packets: same (u, v) in A and B or not
+        // (u, v) shifts B - A of the sampled vertices (keys, 1/256 texture), the most common ones.
+        int32_t shiftU[6] = {}, shiftV[6] = {};
+        uint32_t shiftN[6] = {};
+        void addShift(int32_t du, int32_t dv)
+        {
+            for (int i = 0; i < 6; ++i)
+                if (shiftN[i] != 0u && shiftU[i] == du && shiftV[i] == dv)
+                {
+                    ++shiftN[i];
+                    return;
+                }
+            int least = 0;
+            for (int i = 1; i < 6; ++i)
+                if (shiftN[i] < shiftN[least])
+                    least = i;
+            if (shiftN[least] <= 1u)
+            {
+                shiftU[least] = du;
+                shiftV[least] = dv;
+                shiftN[least] = 1u;
+            }
+        }
+        // The shift shared by at least 4 in 5 sampled vertices (0, 0 for a fixed mapping), if any.
+        bool commonShift(int32_t &du, int32_t &dv) const
+        {
+            const uint32_t total = uvSame + uvMoved;
+            int best = 0;
+            for (int i = 1; i < 6; ++i)
+                if (shiftN[i] > shiftN[best])
+                    best = i;
+            if (total < 8u || shiftN[best] * 5u < total * 4u)
+                return false;
+            du = shiftU[best];
+            dv = shiftV[best];
+            return true;
+        }
+    };
+    static std::vector<TexCount> texCounts;
+    texCounts.clear();
+    static std::vector<uint32_t> texSlot; // index into texCounts per vertex packet
+    texSlot.assign(B.packets.size(), ~0u);
+    {
+        uint32_t cur = ~0u;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (B.packets[j].tex != ~0u)
+                cur = B.packets[j].tex;
+            texOf[j] = cur;
+            if (!B.packets[j].vertices)
+                continue;
+            auto it = std::find_if(texCounts.begin(), texCounts.end(), [&](const TexCount &c) { return c.tex == cur; });
+            if (it == texCounts.end())
+            {
+                texCounts.push_back({cur, 0u, 0u});
+                it = texCounts.end() - 1;
+            }
+            (match[j] >= 0 ? it->paired : it->unpaired)++;
+            texSlot[j] = uint32_t(it - texCounts.begin());
+        }
+    }
+    // Whether a texture's mapping is fixed: the first vertices of a matched packet of the same
+    // size keep their (u, v) (within one key: the water scrolls slowly). Sampled only for textures
+    // with unmatched packets in this frame, or rejected ones (sampleTex below); walking every
+    // packet cost ~1 ms on the bridge (stable-1388).
+    auto sampleOne = [&](size_t j) {
+        TexCount *it = &texCounts[texSlot[j]];
+        const Packet &pa = A.packets[size_t(match[j])];
+        if (pa.size != B.packets[j].size)
+            return;
+        const uint8_t *da = A.bytes.data() + pa.offset, *db = B.bytes.data() + B.packets[j].offset;
+        int sampled = 0;
+        forEachVertex(db, B.packets[j].size, [&](uint32_t st, uint32_t, uint32_t) {
+            if (st == ~0u || sampled >= 4)
+                return;
+            UvVertex ua, ub;
+            if (!uvOf(da + st, ua.s, ua.t, ua.q, ua.ku, ua.kv) || !uvOf(db + st, ub.s, ub.t, ub.q, ub.ku, ub.kv))
+                return;
+            ++sampled;
+            (std::abs(ua.ku - ub.ku) <= 1 && std::abs(ua.kv - ub.kv) <= 1 ? it->uvSame : it->uvMoved)++;
+            it->addShift(ub.ku - ua.ku, ub.kv - ua.kv);
+        });
+    };
+    auto sampleTex = [&](uint32_t slot) {
+        if (texCounts[slot].sampled)
+            return;
+        texCounts[slot].sampled = true;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if (match[j] >= 0 && texSlot[j] == slot)
+                sampleOne(j);
+    };
+    for (uint32_t slot = 0; slot < texCounts.size(); ++slot)
+        if (texCounts[slot].unpaired != 0u)
+            sampleTex(slot);
+    static const bool texRule = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_TEX"); return !(v && v[0] == '0'); }();
+    // Texture-coordinate pairing for an unmatched packet: its texture is drawn mostly by unmatched
+    // packets (skinned characters), or its mapping is fixed (matched vertices keep their (u, v):
+    // at most 40% of sampled vertices moved by more than one key: the bridge deck 0x3840 had 4-8
+    // of 36-44, its clipped ones, texlog-b3-1414;
+    // the bridge near the camera is cut again every frame, showdump-b3-tint-1385). Scrolling water
+    // (0x2F60/0x2FA0: 45-65% moved, texlog-b3-1391)
+    // fails both (its patches paired with other points of the surface).
+    // SUIKODEN_INTERP_TEXLOG=1: per texture, every 120 frames: packets paired/unpaired, sampled (u, v) same/moved.
+    static const bool texLog = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEXLOG"); return v && v[0] == '1'; }();
+    static uint32_t texLogFrame = 0;
+    if (texLog && ++texLogFrame % 120u == 0u)
+        for (const TexCount &c : texCounts)
+            if (c.unpaired > 0u)
+                std::fprintf(stderr, "[TEXLOG] tex 0x%x paired %u unpaired %u uv same %u moved %u; shifts %d,%d x%u %d,%d x%u %d,%d x%u\n", c.tex, c.paired, c.unpaired, c.uvSame, c.uvMoved,
+                             c.shiftU[0], c.shiftV[0], c.shiftN[0], c.shiftU[1], c.shiftV[1], c.shiftN[1], c.shiftU[2], c.shiftV[2], c.shiftN[2]);
+    static const bool stableRule = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_STABLE"); return !(v && v[0] == '0'); }();
+    auto mostlyUnpaired = [&](uint32_t tex) {
+        if (!texRule)
+            return true;
+        for (const TexCount &c : texCounts)
+            if (c.tex == tex)
+                return c.unpaired > c.paired || (stableRule && c.uvSame >= 8u && c.uvMoved * 5u <= (c.uvSame + c.uvMoved) * 2u);
+        return true;
+    };
+    // Key tolerance for a texture admitted by its fixed mapping, not as a character's: the bridge's
+    // water scrolls by up to one key (1/256 texture) per frame (texlog-b3-1407: shifts 0 or +-1),
+    // so exact keys missed half its vertices. SUIKODEN_INTERP_UV_TOL=0 for exact keys.
+    static const int uvTol = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_TOL"); return v && v[0] ? std::atoi(v) : 1; }();
+    auto tolOf = [&](uint32_t tex) {
+        for (const TexCount &c : texCounts)
+            if (c.tex == tex)
+                return c.unpaired > c.paired ? 0 : uvTol;
+        return 0;
+    };
     static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
+    // Rejected packets blended vertex by vertex (partialPlan): opt-in, SUIKODEN_INTERP_PARTIAL=1.
+    // The clipped vertices kept at B left thin dark slivers in most near-bridge pictures
+    // (showdump-b3-partial-1383); texture-coordinate pairing below replaced it.
+    static const bool partialOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_PARTIAL"); return v && v[0] == '1'; }();
+    static std::vector<std::pair<uint32_t, uint32_t>> keepList; // (ST offset, XYZ offset) kept at B
+    static std::vector<std::pair<size_t, size_t>> keepRange;   // per packet, into keepList
+    keepList.clear();
+    keepRange.assign(B.packets.size(), {0u, 0u});
+    auto kept = [&](size_t j, uint32_t off) {
+        for (size_t i = keepRange[j].first; i < keepRange[j].second; ++i)
+            if (keepList[i].second == off)
+                return true;
+        return false;
+    };
     for (size_t j = 0; j < B.packets.size(); ++j)
     {
         const Packet &pb = B.packets[j];
@@ -877,22 +1254,176 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         ++s.packets;
         if (match[j] < 0)
         {
-            if (uvPairing && pb.vertices && !uvA.empty())
+            if (uvPairing && pb.vertices && !uvA.empty() && mostlyUnpaired(texOf[j]))
                 action[j] = 2;
             continue;
         }
         ++s.matched;
         const Packet &pa = A.packets[size_t(match[j])];
         const uint8_t *da = A.bytes.data() + pa.offset;
-        if (!pb.vertices || pa.size != pb.size || std::memcmp(da, db, pb.size) == 0)
+        if (!pb.vertices || (pa.size == pb.size && std::memcmp(da, db, pb.size) == 0))
             continue;
+        if (pa.size != pb.size)
+        {
+            action[j] = 3; // moved but not blended: closed onto its neighbours (below)
+            continue;
+        }
         if (!blendable(da, db, pb.size))
         {
             ++s.rejected;
+            const size_t first = keepList.size();
+            if (partialOn && partialPlan(da, db, pb.size, keepList))
+            {
+                action[j] = 4; // blended but for its clipped vertices
+                keepRange[j] = {first, keepList.size()};
+                ++s.partial;
+            }
+            else
+                action[j] = 3;
             continue;
         }
         action[j] = 1;
         ++s.blended;
+    }
+    // Near the camera the game cuts its geometry again every frame: on the bridge the whole near
+    // part was unmatched or rejected (SUIKODEN_INTERP_TINT=1, showdump-b3-tint-1385) and stayed
+    // where B has it while everything behind moved, with cracks along the border. Rejected
+    // packets (and ones whose size changed) are paired vertex by vertex by texture coordinate
+    // like unmatched ones, against their own partners' vertices in A (SUIKODEN_INTERP_UV_REJECTED,
+    // 0 off).
+    static const bool uvRejected = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_REJECTED"); return !(v && v[0] == '0'); }();
+    if (uvRejected && uvPairing && g_havePrev)
+    {
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if ((action[j] == 3 || action[j] == 4) && match[j] >= 0 && texSlot[j] != ~0u)
+                sampleTex(texSlot[j]);
+        bool added = false;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if ((action[j] == 3 || action[j] == 4) && match[j] >= 0 && mostlyUnpaired(texOf[j]))
+            {
+                const Packet &pa = A.packets[size_t(match[j])];
+                collectUv(A.bytes.data() + pa.offset, pa.size, uvA);
+                added = true;
+            }
+        if (added)
+            std::sort(uvA.begin(), uvA.end());
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if ((action[j] == 3 || action[j] == 4) && match[j] >= 0 && !uvA.empty() && mostlyUnpaired(texOf[j]))
+                action[j] = 2;
+    }
+    if (texLog && texLogFrame % 120u == 0u)
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if (B.packets[j].vertices && (action[j] == 3 || action[j] == 4 || (action[j] == 0 && match[j] < 0)))
+            {
+                int32_t x0 = 0, y0 = 0;
+                int64_t z0 = 0;
+                bool first = true;
+                const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+                forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    if (first)
+                        xyzOf(db + off, reg, x0, y0, z0);
+                    first = false;
+                });
+                const TexCount *tc = texSlot[j] != ~0u ? &texCounts[texSlot[j]] : nullptr;
+                std::fprintf(stderr, "[TEXLOG] unblended packet %zu action %d tex 0x%x size %u first vertex %d,%d; tex paired %u unpaired %u same %u moved %u sampled %d\n", j, int(action[j]), texOf[j], B.packets[j].size, x0 / 16, y0 / 16,
+                             tc ? tc->paired : 0u, tc ? tc->unpaired : 0u, tc ? tc->uvSame : 0u, tc ? tc->uvMoved : 0u, tc ? int(tc->sampled) : -1);
+            }
+    // Unblended packets (unmatched, or matched but rejected) were drawn where frame B has them
+    // while their blended neighbours moved toward A: during a camera pan every shared edge opened
+    // a crack (cyan lines across the bridge, light diagonals over the water, showdump-b3-1363).
+    // Their vertices that coincide (screen position and depth) with a blended vertex of B take
+    // that vertex's displacement; their other vertices stay. Moving those too by the packet's
+    // mean displacement tore the near bridge into spikes: those packets are the ones the game
+    // clipped at the near plane, rejected for that reason (showdump-b3-snap-1368).
+    // Opt-in (SUIKODEN_INTERP_SNAP=1): it removed most hairline cracks but stretched some
+    // near-plane pieces into wedges, with no measured net gain (showdump-b3-exact-1369 against
+    // -off-1370; the PSNR test runs were not repeatable enough to decide).
+    static const bool snapOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_SNAP"); return v && v[0] == '1'; }();
+    for (size_t j = 0; snapOn && j < B.packets.size(); ++j)
+        if (action[j] == 0 && match[j] < 0 && B.packets[j].vertices)
+            action[j] = 3;
+    static std::vector<size_t> packetAt;
+    packetAt.assign(B.packets.size(), 0u);
+    // Once per frame: the vertex keys (B position and depth) of the unblended packets, and for
+    // each the first blended vertex of B with that key (packet, byte offset, register).
+    struct SnapSource
+    {
+        uint32_t packet = ~0u, off = 0u, reg = 0u;
+    };
+    static std::vector<uint64_t> snapKeys;
+    static std::vector<SnapSource> snapSrc;
+    snapKeys.clear();
+    if (snapOn)
+    {
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (action[j] != 3 && action[j] != 4)
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                if (action[j] == 4 && !kept(j, off))
+                    return;
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                snapKeys.push_back(snapKey(x, y, z));
+            });
+        }
+        std::sort(snapKeys.begin(), snapKeys.end());
+        snapKeys.erase(std::unique(snapKeys.begin(), snapKeys.end()), snapKeys.end());
+        snapSrc.assign(snapKeys.size(), SnapSource{});
+        for (size_t j = 0; j < B.packets.size() && !snapKeys.empty(); ++j)
+        {
+            if (action[j] != 1 && action[j] != 4)
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                if (action[j] == 4 && kept(j, off))
+                    return;
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                const auto it = std::lower_bound(snapKeys.begin(), snapKeys.end(), snapKey(x, y, z));
+                if (it != snapKeys.end() && *it == snapKey(x, y, z))
+                {
+                    SnapSource &src = snapSrc[size_t(it - snapKeys.begin())];
+                    if (src.packet == ~0u)
+                        src = SnapSource{uint32_t(j), off, reg};
+                }
+            });
+        }
+    }
+    // Pairs (earlier, later) of texture-coordinate-paired packets with the same vertex positions in
+    // B (see the layer step in the loop). SUIKODEN_INTERP_LAYERS=0 off.
+    static const bool layerOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_LAYERS"); return !(v && v[0] == '0'); }();
+    static std::vector<std::pair<size_t, size_t>> layerPairs;
+    layerPairs.clear();
+    if (layerOn)
+    {
+        std::vector<std::pair<uint64_t, size_t>> hashes;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (action[j] != 2)
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            uint64_t h = 1469598103934665603ull;
+            uint32_t count = 0;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                h = mix(mix(mix(h, uint64_t(x)), uint64_t(y)), uint64_t(z));
+                ++count;
+            });
+            if (count < 3u)
+                continue;
+            h = mix(h, count);
+            auto it = std::find_if(hashes.begin(), hashes.end(), [&](const auto &e) { return e.first == h; });
+            if (it != hashes.end())
+                layerPairs.emplace_back(it->second, j);
+            else
+                hashes.emplace_back(h, j);
+        }
     }
     for (int k = 0; k < n; ++k)
     {
@@ -913,8 +1444,129 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 const Packet &pa = A.packets[size_t(match[j])];
                 blend(A.bytes.data() + pa.offset, db, out.data() + at + 4u, pb.size, t);
             }
+            else if (action[j] == 4)
+            {
+                const Packet &pa = A.packets[size_t(match[j])];
+                uint8_t *dout = out.data() + at + 4u;
+                blend(A.bytes.data() + pa.offset, db, dout, pb.size, t);
+                for (size_t i = keepRange[j].first; i < keepRange[j].second; ++i)
+                {
+                    std::memcpy(dout + keepList[i].second, db + keepList[i].second, 16);
+                    if (keepList[i].first != ~0u)
+                        std::memcpy(dout + keepList[i].first, db + keepList[i].first, 16);
+                }
+            }
             else if (action[j] == 2)
-                uvBlend(out.data() + at + 4u, pb.size, t, uvA, k == 0 ? s : uvStats);
+                uvBlend(out.data() + at + 4u, pb.size, t, uvA, k == 0 ? s : uvStats, tolOf(texOf[j]));
+            packetAt[j] = at + 4u;
+        }
+        // Layers: the bridge's water is drawn twice over the same geometry with two textures
+        // (0x2F60, 0x2FA0). Paired by texture coordinate, each layer got slightly different
+        // positions and the depth test let them alternate in stripes (itest-big200-1417). A
+        // packet paired that way whose vertex positions repeat an earlier such packet's exactly
+        // takes that packet's results.
+        if (layerOn)
+        {
+            for (const auto &lp : layerPairs)
+            {
+                const uint8_t *src = out.data() + packetAt[lp.first];
+                uint8_t *dst = out.data() + packetAt[lp.second];
+                std::vector<uint32_t> so, sr;
+                forEachVertex(src, B.packets[lp.first].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    so.push_back(off);
+                    sr.push_back(reg);
+                });
+                size_t vi = 0;
+                forEachVertex(dst, B.packets[lp.second].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    if (vi < so.size())
+                    {
+                        int32_t x, y;
+                        int64_t z;
+                        xyzOf(src + so[vi], sr[vi], x, y, z);
+                        setXyz(dst + off, reg, x, y, z);
+                    }
+                    ++vi;
+                });
+            }
+        }
+        // SUIKODEN_INTERP_TINT=1 (diagnosis), in in-between pictures: rejected or partly blended packets
+        // red, unmatched ones left as they are blue, packets paired by texture coordinate green.
+        static const bool tint = [] { const char *v = std::getenv("SUIKODEN_INTERP_TINT"); return v && v[0] == '1'; }();
+        static const uint32_t tintTex = [] { const char *v = std::getenv("SUIKODEN_INTERP_TINT_TEX"); return v && v[0] ? uint32_t(std::strtoul(v, nullptr, 0)) : ~0u; }();
+        for (size_t j = 0; (tint || tintTex != ~0u) && j < B.packets.size(); ++j)
+        {
+            const bool unmatched = match[j] < 0;
+            if (tintTex != ~0u)
+            {
+                if (!B.packets[j].vertices || texOf[j] != tintTex)
+                    continue;
+            }
+            else if (!B.packets[j].vertices || (action[j] != 2 && action[j] != 3 && action[j] != 4 && !unmatched))
+                continue;
+            uint8_t *dout = out.data() + packetAt[j];
+            const bool red = action[j] == 3 || action[j] == 4;
+            const bool green = action[j] == 2;
+            forEachTag(dout, B.packets[j].size, [&](uint64_t, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t) {
+                if (flg != 0u)
+                    return;
+                for (uint32_t i = 0; i < nloop * nreg; ++i)
+                    if (((hi >> (4u * (i % nreg))) & 0xFu) == 0x1u)
+                    {
+                        uint8_t *q = const_cast<uint8_t *>(data) + i * 16u;
+                        q[0] = red ? 255 : 0; q[4] = green ? 255 : 0; q[8] = red || green ? 0 : 255;
+                    }
+            });
+        }
+        if (snapKeys.empty())
+            continue;
+        // This picture's displacement of the blended vertex that has a key, if any.
+        auto moveOf = [&](int32_t x, int32_t y, int64_t z, SnapMove &mv) {
+            const uint64_t key = snapKey(x, y, z);
+            const auto it = std::lower_bound(snapKeys.begin(), snapKeys.end(), key);
+            if (it == snapKeys.end() || *it != key)
+                return false;
+            const SnapSource &src = snapSrc[size_t(it - snapKeys.begin())];
+            if (src.packet == ~0u)
+                return false;
+            int32_t ox, oy;
+            int64_t oz;
+            xyzOf(out.data() + packetAt[src.packet] + src.off, src.reg, ox, oy, oz);
+            mv = SnapMove{ox - x, oy - y, oz - z};
+            return true;
+        };
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (action[j] != 3 && action[j] != 4)
+                continue;
+            uint8_t *dout = out.data() + packetAt[j];
+            const uint32_t size = B.packets[j].size;
+            int found = 0;
+            forEachVertex(dout, size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                if (action[j] == 4 && !kept(j, off))
+                    return;
+                int32_t x, y;
+                int64_t z;
+                xyzOf(dout + off, reg, x, y, z);
+                SnapMove mv;
+                if (moveOf(x, y, z, mv))
+                    ++found;
+            });
+            // A single coincident vertex may be chance (a 2D piece over 3D); a shared edge has two.
+            // A partly blended packet is 3D already: one is enough.
+            if (found < (action[j] == 4 ? 1 : 2))
+                continue;
+            forEachVertex(dout, size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                if (action[j] == 4 && !kept(j, off))
+                    return;
+                int32_t x, y;
+                int64_t z;
+                xyzOf(dout + off, reg, x, y, z);
+                SnapMove mv;
+                if (moveOf(x, y, z, mv))
+                    setXyz(dout + off, reg, x + mv.dx, y + mv.dy, z + mv.dz);
+            });
+            if (k == 0)
+                ++s.snapped;
         }
     }
     // SUIKODEN_INTERP_LOG=1: one line per frame (segment boundaries against the frame before).
