@@ -538,6 +538,10 @@ namespace
     // SUIKODEN_INTERP_TEST=N (with SUIKODEN_VRAM_DUMP_DIR): flips N and N+2 after the second
     // instance starts are interpolated at the midpoint (instead of N+1 and N+2) and compared
     // with the real flip N+1; PSNR printed, PPM pictures written.
+    // SUIKODEN_INTERP_TEST=N[,COUNT]: COUNT tests (default 1) at N, N+4, N+8...: frames F and F+2
+    // interpolated at the midpoint against the real F+1. Returns the test's first frame for a
+    // frame inside one (F..F+2), else 0.
+    uint64_t interpTestBase(uint64_t frameId);
     uint64_t interpTestAt()
     {
         static const uint64_t at = [] {
@@ -545,6 +549,25 @@ namespace
             return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
         }();
         return at;
+    }
+    uint64_t interpTestCount()
+    {
+        static const uint64_t n = [] {
+            const char *v = std::getenv("SUIKODEN_INTERP_TEST");
+            const char *c = v ? std::strchr(v, ',') : nullptr;
+            return c ? std::max<uint64_t>(1u, std::strtoull(c + 1, nullptr, 10)) : 1ull;
+        }();
+        return n;
+    }
+    uint64_t interpTestBase(uint64_t frameId)
+    {
+        const uint64_t at = interpTestAt();
+        if (at == 0u || frameId < at)
+            return 0u;
+        const uint64_t i = (frameId - at) / 4u;
+        if (i >= interpTestCount() || (frameId - at) % 4u > 2u)
+            return 0u;
+        return at + i * 4u;
     }
 
     ParallelGS::VSyncInfo vsyncInfo(bool highResolution, uint64_t tick)
@@ -588,6 +611,7 @@ namespace
         int index = 0, count = 1; // picture index of count, at (index + 1) / (count + 1) of the way
         bool ready = false; // readback submitted (fence); slots are guarded by g_frameMutex
         Vulkan::Fence fence;
+        uint64_t staticCells[18] = {}; // static 2D cells (SuikodenInterpStats::staticCells)
     };
 
     // The interpolation thread (README "Frame interpolation from GS packets"). It owns the second
@@ -615,7 +639,7 @@ namespace
         std::vector<uint8_t> testA, testTruth;
         double costPair = 0.002, costMid = 0.004; // seconds, smoothed (choice of the picture count)
         uint64_t statFrames = 0, statPackets = 0, statMatched = 0, statBlended = 0, statRejected = 0, statSnapped = 0, statPartial = 0;
-        uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0;
+        uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0, statRisky = 0, statStill = 0;
         double statSince = 0.0, statBusy = 0.0;
         double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
     };
@@ -716,7 +740,7 @@ namespace
 
     // Copies the in-between picture into the next slot. The window takes it once the copy is
     // done (suikodenPgsTakeMid checks the fence): this thread does not wait for the GPU.
-    void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId, int index, int count)
+    void interpPublish(const Vulkan::ImageHandle &mid, uint64_t frameId, int index, int count, const uint64_t *staticCells)
     {
         Vulkan::Device &device = *g_interp.device2;
         MidSlot &slot = g_interp.mids[g_interp.midNext];
@@ -747,14 +771,15 @@ namespace
         slot.frame = frameId;
         slot.index = index;
         slot.count = count;
+        std::memcpy(slot.staticCells, staticCells, sizeof(slot.staticCells));
         slot.ready = true;
         ++g_interp.statMids;
     }
 
     void interpFrame(InterpJob &job)
     {
-        const uint64_t testAt = interpTestAt();
-        const bool testing = testAt != 0u && job.frameId >= testAt && job.frameId <= testAt + 2u;
+        const uint64_t testAt = interpTestBase(job.frameId);
+        const bool testing = testAt != 0u;
         bool keepPrev = false;
         float t = 0.5f;
         if (testing && job.frameId < testAt + 2u)
@@ -796,7 +821,9 @@ namespace
         const double t0 = nowSeconds();
         SuikodenInterpStats st;
         const bool had = suikodenInterpEndFrameMulti(job.frame, g_interp.midStreams, ts, count, &st, keepPrev);
-        const bool mid = had && t < 1.0f;
+        const bool mid = had && t < 1.0f && !st.riskSkipped;
+        if (had && t < 1.0f && st.riskSkipped)
+            ++(st.still ? g_interp.statStill : g_interp.statRisky);
         const double t1 = nowSeconds();
         // Each stream is fed from the frame's start state of the CPU VRAM copy (HD texture hook).
         if (count > 1 || (mid && job.redraw))
@@ -819,7 +846,7 @@ namespace
             if (k == 0)
                 image = picture; // the test compares the first one
             if (picture && !testing)
-                interpPublish(picture, job.frameId, k, count);
+                interpPublish(picture, job.frameId, k, count, st.staticCells);
         }
         t3 = nowSeconds();
         if (mid)
@@ -871,26 +898,49 @@ namespace
             {
                 const std::vector<uint8_t> m = readImage(device, image);
                 const std::vector<uint8_t> b = readImage(device, scan2(job).image);
+                const std::vector<uint8_t> &tr = g_interp.testTruth, &a = g_interp.testA;
                 std::vector<uint8_t> blendAB = b;
-                if (g_interp.testA.size() == b.size())
+                if (a.size() == b.size())
                     for (size_t i = 0; i + 4u < b.size(); ++i)
-                        blendAB[i] = uint8_t((unsigned(g_interp.testA[i]) + b[i] + 1u) / 2u);
-                std::fprintf(stderr, "[INTERP] test frames %llu..%llu: PSNR vs real middle picture: interpolated %.2f dB, 50%% blend %.2f dB, repeat A %.2f dB, repeat B %.2f dB (matched %u/%u, blended %u, rejected %u)\n",
-                             (unsigned long long)testAt, (unsigned long long)(testAt + 2u), psnrRgba(m, g_interp.testTruth),
-                             psnrRgba(blendAB, g_interp.testTruth), psnrRgba(g_interp.testA, g_interp.testTruth),
-                             psnrRgba(b, g_interp.testTruth), st.matched, st.packets, st.blended, st.rejected);
-                const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
-                const std::string base = std::string(dir ? dir : ".") + "/interp-test-";
-                writePpm(base + "mid.ppm", m);
-                writePpm(base + "truth.ppm", g_interp.testTruth);
-                writePpm(base + "a.ppm", g_interp.testA);
-                writePpm(base + "b.ppm", b);
-                std::fprintf(stderr, "[INTERP] test pictures written\n");
+                        blendAB[i] = uint8_t((unsigned(a[i]) + b[i] + 1u) / 2u);
+                // Artifacts: pixels unlike the real middle picture and unlike both neighbours by
+                // more than 60 (sum of RGB): not explained by motion (a crack, a wedge, a line).
+                uint64_t odd = 0, pixels = 0;
+                if (a.size() == m.size() && b.size() == m.size() && tr.size() == m.size())
+                    for (size_t i = 0; i + 3u < m.size(); i += 4u)
+                    {
+                        auto diff = [&](const std::vector<uint8_t> &o) {
+                            return std::abs(int(m[i]) - o[i]) + std::abs(int(m[i + 1]) - o[i + 1]) + std::abs(int(m[i + 2]) - o[i + 2]);
+                        };
+                        ++pixels;
+                        if (diff(tr) > 60 && diff(a) > 60 && diff(b) > 60)
+                            ++odd;
+                    }
+                const double oddPct = pixels ? 100.0 * double(odd) / double(pixels) : 0.0;
+                std::fprintf(stderr, "[INTERPTEST] frame %llu interp %.2f blend %.2f repeatA %.2f repeatB %.2f artifacts %.4f%% risk %.2f%% scenery %.2f%% moving %.2f%% matched %u packets %u blended %u rejected %u uvpaired %u/%u\n",
+                             (unsigned long long)testAt, psnrRgba(m, tr), psnrRgba(blendAB, tr), psnrRgba(a, tr), psnrRgba(b, tr), oddPct,
+                             st.riskArea, st.riskScenery, st.movingArea, st.matched, st.packets, st.blended, st.rejected, st.uvMatched, st.uvVertices);
+                // Pictures of tests with artifacts above SUIKODEN_INTERP_TEST_SAVE percent (default
+                // 0.05; a single test always writes them).
+                static const double saveAbove = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEST_SAVE"); return v && v[0] ? std::atof(v) : 0.05; }();
+                if (interpTestCount() == 1u || oddPct >= saveAbove)
+                {
+                    const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+                    const std::string base = std::string(dir ? dir : ".") + "/interp-test-" +
+                                             (interpTestCount() == 1u ? std::string() : std::to_string(testAt) + "-");
+                    writePpm(base + "mid.ppm", m);
+                    writePpm(base + "truth.ppm", tr);
+                    if (interpTestCount() == 1u)
+                    {
+                        writePpm(base + "a.ppm", a);
+                        writePpm(base + "b.ppm", b);
+                    }
+                }
             }
         }
         const double t4 = nowSeconds();
         if (image && testing)
-            interpPublish(image, job.frameId, 0, 1);
+            interpPublish(image, job.frameId, 0, 1, st.staticCells);
         const double t5 = nowSeconds();
         g_interp.timeMatch += t1 - t0;
         g_interp.timeFeed += t2 - t1;
@@ -940,12 +990,12 @@ namespace
             {
                 const double span = now - g_interp.statSince;
                 const uint64_t n = g_interp.statFrames;
-                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, partly blended %.1f/frame, snapped %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; frames without: %llu, behind or movie), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
+                std::fprintf(stderr, "[INTERP] %llu frames in %.1f s: packets/frame %.0f, matched %.1f%%, blended %.0f/frame, rejected %.1f/frame, partly blended %.1f/frame, snapped %.1f/frame, unmatched-packet vertices paired %.0f%%, in-between pictures %llu (%.2f per frame, window wants %d, cost %.1f+%.1f ms; frames without: %llu, behind or movie; %llu risky; %llu still), real redrawn %llu, thread busy %.0f%%, backlog %zu\n",
                              (unsigned long long)n, span, n ? double(g_interp.statPackets) / n : 0.0,
                              g_interp.statPackets ? 100.0 * double(g_interp.statMatched) / g_interp.statPackets : 0.0,
                              n ? double(g_interp.statBlended) / n : 0.0, n ? double(g_interp.statRejected) / n : 0.0, n ? double(g_interp.statPartial) / n : 0.0, n ? double(g_interp.statSnapped) / n : 0.0,
                              g_interp.statUvVertices ? 100.0 * double(g_interp.statUvMatched) / double(g_interp.statUvVertices) : 0.0,
-                             (unsigned long long)g_interp.statMids, n ? double(g_interp.statMidPictures) / n : 0.0, g_interpWantedMids.load(), g_interp.costPair * 1000.0, g_interp.costMid * 1000.0, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
+                             (unsigned long long)g_interp.statMids, n ? double(g_interp.statMidPictures) / n : 0.0, g_interpWantedMids.load(), g_interp.costPair * 1000.0, g_interp.costMid * 1000.0, (unsigned long long)g_interp.statSkipped, (unsigned long long)g_interp.statRisky, (unsigned long long)g_interp.statStill, (unsigned long long)g_interp.statRedrawn, 100.0 * g_interp.statBusy / span,
                              backlog);
                 const double ms = n ? 1000.0 / double(n) : 0.0;
                 std::fprintf(stderr, "[INTERP] per frame: pairing %.1f ms, feeding %.1f, scanout %.1f, redraw/test %.1f, readback %.1f\n",
@@ -954,7 +1004,7 @@ namespace
                 g_interp.timeMatch = g_interp.timeFeed = g_interp.timeScan = g_interp.timeRest = g_interp.timePublish = 0.0;
                 g_interp.statSince = now;
                 g_interp.statFrames = g_interp.statPackets = g_interp.statMatched = g_interp.statBlended = g_interp.statRejected = g_interp.statSnapped = g_interp.statPartial = 0;
-                g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = g_interp.statMidPictures = 0;
+                g_interp.statUvVertices = g_interp.statUvMatched = g_interp.statRedrawn = g_interp.statMids = g_interp.statSkipped = g_interp.statMidPictures = g_interp.statRisky = g_interp.statStill = 0;
                 g_interp.statBusy = 0.0;
             }
         }
@@ -1405,6 +1455,14 @@ void suikodenGsDispfbWrite(uint64_t value)
 // The in-between picture to show after the picture suikodenPgsTakeFrame returned last (frame
 // interpolation). False while it is not drawn and read back yet: the window asks again on
 // each refresh of that picture.
+// Static 2D cells of the in-between picture last taken (window thread).
+namespace { uint64_t g_takenMidCells[18] = {}; }
+void suikodenPgsMidStaticCells(uint64_t *out)
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    std::memcpy(out, g_takenMidCells, sizeof(g_takenMidCells));
+}
+
 bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, int index, int &count)
 {
     std::lock_guard<std::mutex> frameLock(g_frameMutex);
@@ -1422,6 +1480,7 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &h
             rgba.assign(src, src + size_t(m.width) * m.height * 4u);
             width = m.width;
             height = m.height;
+            std::memcpy(g_takenMidCells, m.staticCells, sizeof(g_takenMidCells));
             return true;
         }
     return false;
@@ -1529,14 +1588,17 @@ namespace
         size_t skipped = 0, portraits = 0;
         // UI/Widescreen_portraits: portraits pre-squeezed for PCSX2's widescreen patch; our
         // widescreen HUD pass already narrows 2D to 4:3 (runtime/suikoden5_widescreen_hud.cpp),
-        // so they would be squeezed twice. SUIKODEN_HD_WIDESCREEN_PORTRAITS=1 keeps them.
+        // so used as they are they would be squeezed twice. Since 2026-11-25 they are used,
+        // unsqueezed when loaded (hdUnsqueeze);
+        // SUIKODEN_HD_WIDESCREEN_PORTRAITS=0 skips them (original portraits).
         const char *wsp = std::getenv("SUIKODEN_HD_WIDESCREEN_PORTRAITS");
-        const bool keepPortraits = wsp && wsp[0] == '1';
-        // The pack's font (TEX0 hashes below, every palette): 1-texel strokes at 4x come out
-        // thinner and fainter than the game's own font at our 1280x896 output (README "HD
-        // textures"), so the original font is kept. SUIKODEN_HD_FONT=1 uses the pack's.
+        const bool keepPortraits = !(wsp && wsp[0] == '0');
+        // The pack's font (TEX0 hashes below, every palette): at the old 1280x896 output its
+        // 1-texel strokes came out thinner and fainter than the game's own font (README "HD
+        // textures"); at the 4x output (2560x1792) they are close (hdfont0-1455/1-1456), and it is
+        // the default since 2026-11-25 (user decision). SUIKODEN_HD_FONT=0 keeps the game's font.
         const char *font = std::getenv("SUIKODEN_HD_FONT");
-        const bool keepFont = font && font[0] == '1';
+        const bool keepFont = !(font && font[0] == '0');
         size_t fonts = 0;
         for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         {
@@ -1702,6 +1764,39 @@ namespace
         Vulkan::ImageInitialData initial = {data.data() + offset, 0, 0};
         return device.create_image(info, &initial);
     }
+
+    // The pack's UI/Widescreen_portraits are its HD portraits squeezed to 75% width against the
+    // left edge, for PCSX2's widescreen patch, which stretches all 2D by 4/3. We do not stretch
+    // 2D (our widescreen mode keeps it in a centred 4:3 layer), so the left 75% of the image is
+    // blitted, stretched, into an uncompressed image of the same size (wsp-ws-1458, wsp-43-1459:
+    // squeezed portraits). Empty handle when the format cannot be blitted.
+    Vulkan::ImageHandle hdUnsqueeze(Vulkan::Device &device, const Vulkan::ImageHandle &src)
+    {
+        if (!src)
+            return {};
+        const VkFormat srcFormat = src->get_format();
+        if (!device.image_format_is_supported(srcFormat, VK_FORMAT_FEATURE_2_BLIT_SRC_BIT) ||
+            !device.image_format_is_supported(VK_FORMAT_B8G8R8A8_UNORM, VK_FORMAT_FEATURE_2_BLIT_DST_BIT))
+            return {};
+        const uint32_t w = src->get_width(), h = src->get_height();
+        Vulkan::ImageCreateInfo info = Vulkan::ImageCreateInfo::immutable_2d_image(w, h, VK_FORMAT_B8G8R8A8_UNORM);
+        info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+        Vulkan::ImageHandle dst = device.create_image(info);
+        if (!dst)
+            return {};
+        auto cmd = device.request_command_buffer();
+        cmd->image_barrier(*src, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        cmd->image_barrier(*dst, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        cmd->blit_image(*dst, *src, {0, 0, 0}, {int32_t(w), int32_t(h), 1}, {0, 0, 0}, {int32_t(w * 3u / 4u), int32_t(h), 1}, 0, 0);
+        cmd->image_barrier(*dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                           VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        device.submit(cmd);
+        return dst;
+    }
 }
 
 // CBP and CSM of the texture being set up (paraLLEl-GS clears them in its descriptor).
@@ -1754,6 +1849,27 @@ namespace
     }
 }
 
+// Texture base pointers (TBP0) whose last looked-up texture had an HD replacement, for the 2D
+// pass (runtime/suikoden5_widescreen_hud.cpp: replaced flat 2D is drawn per sample).
+namespace { std::atomic<uint64_t> g_hdReplacedTbp[0x4000 / 64]; }
+bool suikodenHdReplacedTbp(uint32_t tbp)
+{
+    tbp &= 0x3FFFu;
+    return (g_hdReplacedTbp[tbp / 64u].load(std::memory_order_relaxed) >> (tbp % 64u)) & 1u;
+}
+namespace
+{
+    void markReplacedTbp(uint32_t tbp, bool replaced)
+    {
+        tbp &= 0x3FFFu;
+        const uint64_t bit = 1ull << (tbp % 64u);
+        if (replaced)
+            g_hdReplacedTbp[tbp / 64u].fetch_or(bit, std::memory_order_relaxed);
+        else
+            g_hdReplacedTbp[tbp / 64u].fetch_and(~bit, std::memory_order_relaxed);
+    }
+}
+
 Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc)
 {
     // Called from the GS worker and from the interpolation thread (its own CPU VRAM copy).
@@ -1793,9 +1909,17 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
             if (g_hd.log && g_hd.missed.insert(key).second)
                 std::fprintf(stderr, "[HD] miss %016llx-%016llx-%08x TBP %04x TBW %u CBP %04x CSA %u\n", (unsigned long long)key.tex,
                              (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0), uint32_t(t.TBW), g_suikodenPgsTexCbp, uint32_t(t.CSA));
+            markReplacedTbp(uint32_t(t.TBP0), false);
             return {};
         }
         Vulkan::ImageHandle image = hdLoadDds(device, file->second);
+        if (image && file->second.string().find("Widescreen_portraits") != std::string::npos)
+        {
+            Vulkan::ImageHandle wide = hdUnsqueeze(device, image);
+            if (!second && !wide)
+                std::fprintf(stderr, "[HD] cannot unsqueeze %s: original portrait kept\n", file->second.filename().string().c_str());
+            image = wide;
+        }
         ++g_hd.loaded;
         if (!second)
             std::fprintf(stderr, "[HD] %s %s (%ux%u texture)\n", image ? "loaded" : "FAILED to load",
@@ -1809,5 +1933,6 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
             std::fprintf(stderr, "[HD] use %016llx-%016llx-%08x TBP %04x\n", (unsigned long long)key.tex,
                          (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0));
     }
+    markReplacedTbp(uint32_t(t.TBP0), bool(cached->second));
     return cached->second;
 }

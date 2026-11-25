@@ -29,6 +29,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <algorithm>
+#include <set>
+#include <mutex>
 #include <vector>
 #include <chrono>
 #include <utility>
@@ -700,8 +702,217 @@ namespace
 
 // Called for every GIF packet; the HUD pass only for PATH1 (VU1) packets. The movie pass
 // sees all paths because the movie's TEX0/TEX1 come in a separate setup packet.
+// SUIKODEN_PRIM_LOG_TBP=HEX[,HEX...] (diagnosis): once per (texture, primitive type, FST, vertex
+// count, flatness), how draws sampling those texture addresses are made.
+namespace
+{
+    void primLog(const uint8_t *data, uint32_t sizeBytes)
+    {
+        static const std::vector<uint32_t> tbps = [] {
+            std::vector<uint32_t> v;
+            if (const char *e = std::getenv("SUIKODEN_PRIM_LOG_TBP"))
+                for (const char *p = e; *p;)
+                {
+                    char *end = nullptr;
+                    const unsigned long x = std::strtoul(p, &end, 16);
+                    if (end == p)
+                        break;
+                    v.push_back(uint32_t(x));
+                    p = *end == ',' ? end + 1 : end;
+                }
+            return v;
+        }();
+        if (tbps.empty() || !data)
+            return;
+        static thread_local uint64_t tex0[2] = {0, 0};
+        static thread_local uint64_t prim = 0;
+        static std::mutex mutex;
+        static std::set<uint64_t> seen;
+        uint32_t pos = 0;
+        while (pos + 16u <= sizeBytes)
+        {
+            uint64_t tagLo, tagHi;
+            std::memcpy(&tagLo, data + pos, 8);
+            std::memcpy(&tagHi, data + pos + 8, 8);
+            pos += 16u;
+            const uint32_t nloop = uint32_t(tagLo & 0x7FFFu), flg = uint32_t((tagLo >> 58) & 3u);
+            uint32_t nreg = uint32_t((tagLo >> 60) & 0xFu);
+            if (nreg == 0u)
+                nreg = 16u;
+            if (flg == 1u)
+            {
+                pos += ((nloop * nreg + 1u) / 2u) * 16u;
+                continue;
+            }
+            if (flg != 0u)
+            {
+                pos += nloop * 16u;
+                continue;
+            }
+            if ((tagLo >> 46) & 1u)
+                prim = (tagLo >> 47) & 0x7FFu;
+            const uint32_t count = nloop * nreg;
+            const uint32_t end = count > (sizeBytes - pos) / 16u ? sizeBytes : pos + count * 16u;
+            uint32_t verts = 0;
+            uint64_t z0 = ~0ull;
+            bool flat = true;
+            for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)
+            {
+                const uint32_t reg = uint32_t((tagHi >> (4u * (i % nreg))) & 0xFu);
+                uint64_t a, b;
+                std::memcpy(&a, data + at, 8);
+                std::memcpy(&b, data + at + 8, 8);
+                if (reg == 0x0u)
+                    prim = a & 0x7FFu;
+                else if (reg == 0x6u || reg == 0x7u)
+                    tex0[reg - 6u] = a;
+                else if (reg == 0xEu && ((b & 0xFFu) == 0x06u || (b & 0xFFu) == 0x07u))
+                    tex0[(b & 0xFFu) - 6u] = a;
+                else if (reg == 0xEu && (b & 0xFFu) == 0x00u)
+                    prim = a & 0x7FFu;
+                else if (reg == 0x4u || reg == 0x5u || reg == 0xCu || reg == 0xDu)
+                {
+                    const uint64_t z = (reg == 0x4u || reg == 0xCu) ? ((b >> 4) & 0xFFFFFFu) : (b & 0xFFFFFFFFu);
+                    if (z0 == ~0ull)
+                        z0 = z;
+                    else if (z != z0)
+                        flat = false;
+                    ++verts;
+                }
+            }
+            pos = end;
+            if (verts == 0u || !((prim >> 4) & 1u))
+                continue;
+            const uint64_t t0 = tex0[(prim >> 9) & 1u];
+            const uint32_t tbp = uint32_t(t0 & 0x3FFFu);
+            if (std::find(tbps.begin(), tbps.end(), tbp) == tbps.end())
+                continue;
+            const uint64_t key = (uint64_t(tbp) << 40) | (uint64_t(prim & 7u) << 36) | (uint64_t((prim >> 8) & 1u) << 35) |
+                                 (uint64_t(flat) << 34) | (uint64_t(std::min<uint32_t>(verts, 0xFFFFu)) << 16);
+            std::lock_guard<std::mutex> lock(mutex);
+            if (seen.insert(key).second && seen.size() < 200u)
+                std::fprintf(stderr, "[PRIMLOG] TBP %04x prim type %u FST %u vertices %u Z %llu flat %d PRIM 0x%03llx\n", tbp,
+                             uint32_t(prim & 7u), uint32_t((prim >> 8) & 1u), verts, (unsigned long long)z0, int(flat), (unsigned long long)prim);
+        }
+    }
+}
+
+// HD detail for 2D (README "HD 2D detail"): paraLLEl-GS interpolates a flat triangle (equal Z)
+// once per PS2 pixel, so a 4x HD replacement (the pack's portraits, its font) was read at 1x
+// detail. The game draws them as flat triangle fans at Z 65535 with ST coordinates
+// (primlog-1463). For flat textured ST triangles (lists, strips, fans) whose texture address has
+// an HD replacement (suikodenHdReplacedTbp, runtime/suikoden5_pgs.cpp), every third vertex gets
+// S, T, Q scaled alike: same texture position, non-constant Q, so paraLLEl-GS interpolates the
+// triangle per sample. SUIKODEN_HD_2D_DETAIL=0 turns it off.
+bool suikodenHdReplacedTbp(uint32_t tbp);
+namespace
+{
+    void hdDetailPass(uint8_t *data, uint32_t sizeBytes)
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_HD_2D_DETAIL"); return !(v && v[0] == '0'); }();
+        if (!on || !data)
+            return;
+        static thread_local uint64_t tex0[2] = {0, 0};
+        static thread_local uint64_t prim = 0;
+        uint32_t pos = 0;
+        while (pos + 16u <= sizeBytes)
+        {
+            uint64_t tagLo, tagHi;
+            std::memcpy(&tagLo, data + pos, 8);
+            std::memcpy(&tagHi, data + pos + 8, 8);
+            pos += 16u;
+            const uint32_t nloop = uint32_t(tagLo & 0x7FFFu), flg = uint32_t((tagLo >> 58) & 3u);
+            uint32_t nreg = uint32_t((tagLo >> 60) & 0xFu);
+            if (nreg == 0u)
+                nreg = 16u;
+            if (flg == 1u)
+            {
+                pos += ((nloop * nreg + 1u) / 2u) * 16u;
+                continue;
+            }
+            if (flg != 0u)
+            {
+                pos += nloop * 16u;
+                continue;
+            }
+            if ((tagLo >> 46) & 1u)
+                prim = (tagLo >> 47) & 0x7FFu;
+            const uint32_t count = nloop * nreg;
+            const uint32_t end = count > (sizeBytes - pos) / 16u ? sizeBytes : pos + count * 16u;
+            // First walk: state changes, and whether the tag's vertices share one Z.
+            uint64_t z0 = ~0ull;
+            bool flat = true;
+            uint32_t verts = 0;
+            for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)
+            {
+                const uint32_t reg = uint32_t((tagHi >> (4u * (i % nreg))) & 0xFu);
+                uint64_t a, b;
+                std::memcpy(&a, data + at, 8);
+                std::memcpy(&b, data + at + 8, 8);
+                if (reg == 0x0u)
+                    prim = a & 0x7FFu;
+                else if (reg == 0x6u || reg == 0x7u)
+                    tex0[reg - 6u] = a;
+                else if (reg == 0xEu && ((b & 0xFFu) == 0x06u || (b & 0xFFu) == 0x07u))
+                    tex0[(b & 0xFFu) - 6u] = a;
+                else if (reg == 0xEu && (b & 0xFFu) == 0x00u)
+                    prim = a & 0x7FFu;
+                else if (reg == 0x4u || reg == 0x5u || reg == 0xCu || reg == 0xDu)
+                {
+                    const uint64_t z = (reg == 0x4u || reg == 0xCu) ? ((b >> 4) & 0xFFFFFFu) : (b & 0xFFFFFFFFu);
+                    if (z0 == ~0ull)
+                        z0 = z;
+                    else if (z != z0)
+                        flat = false;
+                    ++verts;
+                }
+            }
+            const uint32_t type = uint32_t(prim & 7u);
+            const bool triangles = type == 3u || type == 4u || type == 5u;
+            // Only ST (perspective) draws: their per-sample test also looks at Q. Every third
+            // vertex has S, T and Q scaled by 1 + 1/1024: S/Q and T/Q are unchanged, Q is not
+            // constant, and the triangle is interpolated per sample. Z is left alone: lowering it
+            // made the triangles fail the depth test against earlier 2D at 65535 (hd2d-1466).
+            if (verts >= 3u && flat && triangles && ((prim >> 4) & 1u) && !((prim >> 8) & 1u) &&
+                suikodenHdReplacedTbp(uint32_t(tex0[(prim >> 9) & 1u] & 0x3FFFu)))
+            {
+                uint32_t vi = 0, st = 0;
+                bool haveSt = false;
+                for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)
+                {
+                    const uint32_t reg = uint32_t((tagHi >> (4u * (i % nreg))) & 0xFu);
+                    if (reg == 0x2u)
+                    {
+                        st = at;
+                        haveSt = true;
+                        continue;
+                    }
+                    if (!(reg == 0x4u || reg == 0x5u || reg == 0xCu || reg == 0xDu))
+                        continue;
+                    if (vi++ % 3u == 0u && haveSt)
+                    {
+                        float stq[3];
+                        std::memcpy(stq, data + st, 12);
+                        constexpr float k = 1.0f + 1.0f / 1024.0f;
+                        if (stq[2] > 0.0f)
+                        {
+                            stq[0] *= k;
+                            stq[1] *= k;
+                            stq[2] *= k;
+                            std::memcpy(data + st, stq, 12);
+                        }
+                    }
+                    haveSt = false;
+                }
+            }
+            pos = end;
+        }
+    }
+}
+
 const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1)
 {
+    primLog(data, sizeBytes);
     suikodenWidescreenBackdrop(data, sizeBytes); // runtime/suikoden5_widescreen_backdrop.cpp (TEX0 comes by PATH2)
     static thread_local std::vector<uint8_t> none;
     std::vector<uint8_t> &extra = path1 ? const_cast<std::vector<uint8_t> &>(hudPass(data, sizeBytes)) : none;
@@ -711,5 +922,8 @@ const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBy
         g_hudPre.clear();
     }
     moviePass(data, sizeBytes, g_hudPre, extra);
+    // After the widescreen pass, which recognises 2D by its Z of 65535 (hd2d-1465: run before it,
+    // the lowered vertices were not narrowed and the portrait's triangles were misplaced).
+    hdDetailPass(data, sizeBytes);
     return extra;
 }

@@ -17,6 +17,7 @@
 #include "rlgl.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -36,6 +37,7 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &h
 void suikodenPgsSetInterpolation(bool on);
 void suikodenPgsSetInterpolationCount(int count);
 bool suikodenPgsMidReady(int index);
+void suikodenPgsMidStaticCells(uint64_t *out); // runtime/suikoden5_pgs.cpp
 
 namespace
 {
@@ -255,6 +257,7 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         int midIndex = -1, midCount = 1; // the in-between picture in midTex, of midCount per frame
         double holdUntil = 0.0;          // keep showing midTex (the previous frame's last) until then
         std::vector<uint8_t> midPixels;
+        uint64_t midCells[18] = {}; // static 2D cells of the in-between picture in midTex
         double arrivalSum = 0.0;
         int arrivals = 0, arrivalLate = 0, frames = 0;
     };
@@ -552,6 +555,7 @@ namespace
             SetTextureFilter(g_fg.midTex, TEXTURE_FILTER_BILINEAR);
         }
         UpdateTexture(g_fg.midTex, g_fg.midPixels.data());
+        suikodenPgsMidStaticCells(g_fg.midCells);
         return true;
     }
 
@@ -583,8 +587,33 @@ namespace
         std::vector<Pic> pics;
     } g_dump;
 
+    // SUIKODEN_SHOW_DUMP_CROP=X,Y,W,H (fractions of the picture): keep that region at full
+    // resolution instead of the 640-wide picture (thin lines vanish when shrunk).
     void shrinkRgb(const uint8_t *rgba, uint32_t w, uint32_t h, std::vector<uint8_t> &rgb, uint32_t &ow, uint32_t &oh)
     {
+        static const std::array<double, 4> crop = [] {
+            std::array<double, 4> c{0.0, 0.0, 0.0, 0.0};
+            if (const char *v = std::getenv("SUIKODEN_SHOW_DUMP_CROP"))
+                std::sscanf(v, "%lf,%lf,%lf,%lf", &c[0], &c[1], &c[2], &c[3]);
+            return c;
+        }();
+        if (crop[2] > 0.0 && crop[3] > 0.0)
+        {
+            const uint32_t x0 = uint32_t(std::clamp(crop[0], 0.0, 1.0) * w), y0 = uint32_t(std::clamp(crop[1], 0.0, 1.0) * h);
+            ow = std::min(w - x0, uint32_t(crop[2] * w));
+            oh = std::min(h - y0, uint32_t(crop[3] * h));
+            rgb.resize(size_t(ow) * oh * 3u);
+            for (uint32_t y = 0; y < oh; ++y)
+                for (uint32_t x = 0; x < ow; ++x)
+                {
+                    const uint8_t *src = rgba + (size_t(y0 + y) * w + (x0 + x)) * 4u;
+                    uint8_t *dst = &rgb[(size_t(y) * ow + x) * 3u];
+                    dst[0] = src[0];
+                    dst[1] = src[1];
+                    dst[2] = src[2];
+                }
+            return;
+        }
         const uint32_t step = std::max(1u, w / 640u);
         ow = w / step;
         oh = h / step;
@@ -604,6 +633,8 @@ namespace
                     rgb[(size_t(y) * ow + x) * 3u + c] = uint8_t(sum[c] / (step * step));
             }
     }
+
+    float midShiftY(); // defined below (window draw of in-between pictures)
 
     void dumpShown(uint64_t id, double now)
     {
@@ -651,7 +682,44 @@ namespace
             return;
         }
         ShownDump::Pic pic{now, id, 0, 0, {}};
-        if ((id >> 63) == 0 && (id & 3u) != 0u && !g_fg.midPixels.empty() && g_fg.midTex.id != 0)
+        // SUIKODEN_SHOW_DUMP_AS_SHOWN=1: in-between pictures as the window draws them (half-line
+        // shift, real frame over the static 2D cells), at their own resolution.
+        static const bool asShown = [] { const char *v = std::getenv("SUIKODEN_SHOW_DUMP_AS_SHOWN"); return v && v[0] == '1'; }();
+        if ((id >> 63) == 0 && (id & 3u) != 0u && !g_fg.midPixels.empty() && g_fg.midTex.id != 0 && asShown && g_dumpCur.id != 0)
+        {
+            const uint32_t w = uint32_t(g_fg.midTex.width), h = uint32_t(g_fg.midTex.height);
+            std::vector<uint8_t> comp(size_t(w) * h * 4u);
+            const int shift = int(std::lround(midShiftY()));
+            for (uint32_t y = 0; y < h; ++y)
+            {
+                const uint32_t sy = uint32_t(std::clamp(int(y) + shift, 0, int(h) - 1));
+                std::memcpy(&comp[size_t(y) * w * 4u], &g_fg.midPixels[size_t(sy) * w * 4u], size_t(w) * 4u);
+            }
+            Image img = LoadImageFromTexture(g_dumpCur);
+            ImageFormat(&img, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+            const auto *real = static_cast<const uint8_t *>(img.data);
+            const uint32_t fx = std::max(1u, uint32_t(img.width) / w), fy = std::max(1u, uint32_t(img.height) / h);
+            for (int bit = 0; bit < 40 * 28; ++bit)
+            {
+                if (!((g_fg.midCells[bit / 64] >> (bit % 64)) & 1u))
+                    continue;
+                const uint32_t cx = uint32_t(bit % 40), cy = uint32_t(bit / 40);
+                const uint32_t x0 = cx * w / 40u, x1 = (cx + 1u) * w / 40u, y0 = cy * h / 28u, y1 = (cy + 1u) * h / 28u;
+                for (uint32_t y = y0; y < y1; ++y)
+                    for (uint32_t x = x0; x < x1; ++x)
+                        for (int c = 0; c < 3; ++c)
+                        {
+                            unsigned sum = 0;
+                            for (uint32_t dy = 0; dy < fy; ++dy)
+                                for (uint32_t dx = 0; dx < fx; ++dx)
+                                    sum += real[(size_t(y * fy + dy) * uint32_t(img.width) + (x * fx + dx)) * 4u + c];
+                            comp[(size_t(y) * w + x) * 4u + c] = uint8_t(sum / (fx * fy));
+                        }
+            }
+            UnloadImage(img);
+            shrinkRgb(comp.data(), w, h, pic.rgb, pic.w, pic.h);
+        }
+        else if ((id >> 63) == 0 && (id & 3u) != 0u && !g_fg.midPixels.empty() && g_fg.midTex.id != 0)
             shrinkRgb(g_fg.midPixels.data(), uint32_t(g_fg.midTex.width), uint32_t(g_fg.midTex.height), pic.rgb, pic.w, pic.h);
         else if (g_dumpCur.id != 0)
         {
@@ -699,7 +767,62 @@ namespace
     bool g_testHaveA = false;
 }
 
-// Draws the picture for this display refresh. Returns false when frame generation is off or
+namespace
+{
+    // After an in-between picture: the real frame again over the cells of static 2D (the overlay
+    // that is the same in both frames: dialogue box, portrait, button frame), so it keeps the real
+    // frames' full detail instead of alternating with the half-resolution in-between picture
+    // (README "in-between pictures half a line low"). Cells are 16x16 of the 640x448 frame; each
+    // row's runs are drawn as one rectangle. SUIKODEN_INTERP_STATIC_2D=0 turns it off.
+    void drawStaticOverlay(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_INTERP_STATIC_2D"); return !(v && v[0] == '0'); }();
+        if (!on || cur.id == 0 || srcRect.width == 0.0f || srcRect.height == 0.0f)
+            return;
+        const float sx = float(cur.width) / 640.0f, sy = float(cur.height) / 448.0f;
+        const float kx = dstRect.width / srcRect.width, ky = dstRect.height / srcRect.height;
+        for (int cy = 0; cy < 28; ++cy)
+            for (int cx = 0; cx < 40;)
+            {
+                auto set = [&](int x) { const int bit = cy * 40 + x; return ((g_fg.midCells[bit / 64] >> (bit % 64)) & 1u) != 0u; };
+                if (!set(cx))
+                {
+                    ++cx;
+                    continue;
+                }
+                int run = cx;
+                while (run < 40 && set(run))
+                    ++run;
+                const Rectangle src{cx * 16.0f * sx, cy * 16.0f * sy, (run - cx) * 16.0f * sx, 16.0f * sy};
+                // Clipped to the displayed part of the frame.
+                const float l = std::max(src.x, srcRect.x), r = std::min(src.x + src.width, srcRect.x + srcRect.width);
+                const float t = std::max(src.y, srcRect.y), b = std::min(src.y + src.height, srcRect.y + srcRect.height);
+                if (r > l && b > t)
+                {
+                    const Rectangle s2{l, t, r - l, b - t};
+                    const Rectangle d2{dstRect.x + (l - srcRect.x) * kx, dstRect.y + (t - srcRect.y) * ky, (r - l) * kx, (b - t) * ky};
+                    DrawTexturePro(cur, s2, d2, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+                }
+                cx = run;
+            }
+    }
+}
+
+namespace
+{
+    // In-between pictures (second paraLLEl-GS instance, 2x scanout) came out half a PS2 line lower
+    // than the real frames (4x scanout, tools/pgs-shaders/sample_circuit_4x.frag): one row of the
+    // 1280x896 picture in all 55 pairs measured over the dialogue box (boxjit-1475), seen as
+    // jitter on the box border and its button once 2D had HD detail. They are drawn shifted up by
+    // SUIKODEN_INTERP_SHIFT_Y PS2 lines (default 0.5), in their own pixels.
+    float midShiftY()
+    {
+        static const float lines = [] { const char *v = std::getenv("SUIKODEN_INTERP_SHIFT_Y"); return v && v[0] ? float(std::atof(v)) : 0.5f; }();
+        return g_fg.midTex.height > 0 ? lines * float(g_fg.midTex.height) / 448.0f : 0.0f;
+    }
+}
+
+// Draws the picture for this display refresh.// Draws the picture for this display refresh. Returns false when frame generation is off or
 // not ready (the caller draws the latest picture itself).
 bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
 {
@@ -765,9 +888,10 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
             countShown((g_fg.lastFlip << 2) | 3u); // the previous frame's last in-between picture
             const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
             const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
-            const Rectangle midRect{srcRect.x * kx, srcRect.y * ky, srcRect.width * kx, srcRect.height * ky};
+            const Rectangle midRect{srcRect.x * kx, srcRect.y * ky + midShiftY(), srcRect.width * kx, srcRect.height * ky};
             if (!suikodenUpscaleDraw(g_fg.midTex, midRect, dstRect))
                 DrawTexturePro(g_fg.midTex, midRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            drawStaticOverlay(cur, srcRect, dstRect);
             return true;
         }
         const double since = now - g_fg.arrive;
@@ -837,9 +961,10 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         // The in-between picture may be smaller (SUIKODEN_INTERP_SS): same region, scaled.
         const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
         const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
-        const Rectangle midRect{srcRect.x * kx, srcRect.y * ky, srcRect.width * kx, srcRect.height * ky};
+        const Rectangle midRect{srcRect.x * kx, srcRect.y * ky + midShiftY(), srcRect.width * kx, srcRect.height * ky};
         if (!suikodenUpscaleDraw(g_fg.midTex, midRect, dstRect))
             DrawTexturePro(g_fg.midTex, midRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        drawStaticOverlay(cur, srcRect, dstRect);
         return true;
     }
     if (!g_fg.ok || !g_fg.enabled || !g_fg.havePrev || !g_fg.flowValid || g_fg.cut)

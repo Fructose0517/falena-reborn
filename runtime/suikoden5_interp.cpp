@@ -12,6 +12,7 @@
 //
 // This file is the CPU part: capture, matching and blending. It has no Vulkan code.
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -692,7 +693,7 @@ namespace
     // Blends packet out (a copy of B's) toward A's vertices found in sorted by texture coordinate.
     // tol: texture-coordinate keys this far apart (1/256 texture) count as the same point (a slowly
     // scrolling water texture moves by up to one key per frame); 0 for skinned characters.
-    void uvBlend(uint8_t *out, uint32_t n, float t, const std::vector<UvVertex> &sorted, SuikodenInterpStats &s, int tol = 0)
+    void uvBlend(uint8_t *out, uint32_t n, float t, const std::vector<UvVertex> &sorted, SuikodenInterpStats &s, int tol = 0, bool fixedMap = false)
     {
         std::vector<size_t> cands;
         struct Hit
@@ -788,7 +789,7 @@ namespace
             size_t k = 0;
             found = 0;
             sx = sy = sz = 0.0;
-            // With a fixed mapping (tol > 0) each pair is judged against its neighbours along the
+            // With a fixed mapping (fixedMap) each pair is judged against its neighbours along the
             // strip instead: a large quad near the camera moves very differently from one corner to
             // the other during a pan, and the median rule dropped its good pairs; those vertices then
             // moved by the mean and the quad's edge left a white line over the water
@@ -802,7 +803,7 @@ namespace
                 if (h.partner >= 0)
                 {
                     bool drop;
-                    if (tol > 0 && pairs >= 3u)
+                    if (fixedMap && pairs >= 3u)
                     {
                         const bool prevFar = k == 0 || farFrom(pdx[k], pdy[k], pdx[k - 1], pdy[k - 1]);
                         const bool nextFar = k + 1 == pairs || farFrom(pdx[k], pdy[k], pdx[k + 1], pdy[k + 1]);
@@ -829,12 +830,12 @@ namespace
         // Only for compact objects fully on screen (characters), with at least half of their
         // vertices paired: large repeated-texture surfaces (the bridge's water layers) share
         // texture coordinates everywhere and drew wedges (spike-bridge-walk-1248, persp-uv0-1253).
-        // A texture with a fixed mapping (tol > 0) has no such limit: its pairs are checked against
+        // A texture with a fixed mapping (fixedMap) has no such limit: its pairs are checked against
         // their strip neighbours above, and the near water quad of the bridge, larger than 256 px
         // and running off screen, stayed at B with a white line along its edge (itest-tint200-1416).
-        if (found == 0 || (tol == 0 && found * 2 < int(hits.size())))
+        if (found == 0 || (!fixedMap && found * 2 < int(hits.size())))
             return;
-        if (tol == 0)
+        if (!fixedMap)
         {
             int x0 = 1 << 30, x1 = -(1 << 30), y0 = x0, y1 = x1;
             for (const Hit &h : hits)
@@ -855,11 +856,11 @@ namespace
         }
         const double mx = sx / found, my = sy / found, mz = sz / found;
         const float back = 1.0f - t; // B + (A - B) * (1 - t)
-        // For tol > 0, an unpaired vertex (a corner the game clipped) moves like its nearest paired
+        // For fixedMap, an unpaired vertex (a corner the game clipped) moves like its nearest paired
         // neighbours along the strip, not like the packet's mean: on a large near quad the motion
         // varies from one corner to the other.
         std::vector<double> ndx, ndy, ndz;
-        if (tol > 0)
+        if (fixedMap)
         {
             const size_t nh = hits.size();
             ndx.assign(nh, mx);
@@ -914,7 +915,7 @@ namespace
                 std::memcpy(out + h.st + 8, &nq, 4);
                 ++s.uvMatched;
             }
-            else if (tol > 0)
+            else if (fixedMap)
                 setXyz(out + h.xyz, h.reg, int32_t(std::lround(bx + ndx[hi] * back)), int32_t(std::lround(by + ndy[hi] * back)),
                        std::llround(double(bz) + ndz[hi] * back));
             else
@@ -1103,6 +1104,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     {
         uint32_t tex, paired, unpaired;
         bool sampled = false;
+        uint32_t uvExact = 0; // sampled vertices whose (u, v) key did not change at all
         uint32_t uvSame = 0, uvMoved = 0; // sampled vertices of matched packets: same (u, v) in A and B or not
         // (u, v) shifts B - A of the sampled vertices (keys, 1/256 texture), the most common ones.
         int32_t shiftU[6] = {}, shiftV[6] = {};
@@ -1183,6 +1185,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 return;
             ++sampled;
             (std::abs(ua.ku - ub.ku) <= 1 && std::abs(ua.kv - ub.kv) <= 1 ? it->uvSame : it->uvMoved)++;
+            if (ua.ku == ub.ku && ua.kv == ub.kv)
+                ++it->uvExact;
             it->addShift(ub.ku - ua.ku, ub.kv - ua.kv);
         });
     };
@@ -1226,10 +1230,22 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // water scrolls by up to one key (1/256 texture) per frame (texlog-b3-1407: shifts 0 or +-1),
     // so exact keys missed half its vertices. SUIKODEN_INTERP_UV_TOL=0 for exact keys.
     static const int uvTol = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_TOL"); return v && v[0] ? std::atoi(v) : 1; }();
+    // Only for a texture that really scrolls (fewer than 80% of its sampled keys exactly equal: the
+    // water, 59%). An exactly fixed mapping (the bridge deck, ~95%) keeps exact keys and the strict
+    // rules: with the tolerance, the deck's repeating cobblestone paired wrong vertices and drew
+    // slivers and wedges (crop-b3-1430).
+    // Admitted by its fixed mapping, not as a character's texture (mostly unpaired packets):
+    // pairs checked against strip neighbours, no size limit, unpaired corners follow neighbours.
+    auto fixedOf = [&](uint32_t tex) {
+        for (const TexCount &c : texCounts)
+            if (c.tex == tex)
+                return !(c.unpaired > c.paired);
+        return false;
+    };
     auto tolOf = [&](uint32_t tex) {
         for (const TexCount &c : texCounts)
             if (c.tex == tex)
-                return c.unpaired > c.paired ? 0 : uvTol;
+                return c.unpaired > c.paired || c.uvExact * 5u >= (c.uvSame + c.uvMoved) * 4u ? 0 : uvTol;
         return 0;
     };
     static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
@@ -1393,6 +1409,165 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             });
         }
     }
+    // Risk of this frame's in-between picture: the share of the screen covered by the bounding
+    // boxes of packets that are guessed (unmatched, rejected, paired by texture coordinate) rather
+    // than blended with their partner (overlaps count twice).
+    {
+        constexpr double kScreen = 640.0 * 448.0;
+        double area = 0.0, sceneryArea = 0.0, movingArea = 0.0;
+        static uint32_t motionFrame = 0; // SUIKODEN_INTERP_MOTION_LOG: frames counted
+        ++motionFrame;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (!B.packets[j].vertices || (action[j] == 0 && match[j] >= 0))
+                continue;
+            // Motion: packets blended or paired between the frames (action 1 or 2) that moved.
+            // A blended packet counts only if a vertex moved more than one pixel (most of a still
+            // dialogue's packets change by a fraction of a pixel: 300% of the screen, motion-dialogue-1479).
+            bool moved = action[j] == 2;
+            if (action[j] == 1)
+            {
+                const uint8_t *da = A.bytes.data() + A.packets[size_t(match[j])].offset;
+                const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+                forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t ax, ay, bx, by;
+                    int64_t az, bz;
+                    xyzOf(da + off, reg, ax, ay, az);
+                    xyzOf(db + off, reg, bx, by, bz);
+                    if (std::abs(ax - bx) > 16 || std::abs(ay - by) > 16)
+                        moved = true;
+                });
+            }
+            static const bool motionLog = [] { const char *v = std::getenv("SUIKODEN_INTERP_MOTION_LOG"); return v && v[0] == '1'; }();
+            if (motionLog && moved && motionFrame % 120u == 60u && action[j] == 1)
+            {
+                const uint8_t *da = A.bytes.data() + A.packets[size_t(match[j])].offset;
+                const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+                int maxd = 0, nv = 0;
+                int32_t fx = 0, fy = 0;
+                forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t ax, ay, bx, by;
+                    int64_t az, bz;
+                    xyzOf(da + off, reg, ax, ay, az);
+                    xyzOf(db + off, reg, bx, by, bz);
+                    maxd = std::max(maxd, std::max(std::abs(ax - bx), std::abs(ay - by)));
+                    if (nv++ == 0) { fx = bx; fy = by; }
+                });
+                std::fprintf(stderr, "[MOTIONLOG] packet %zu tex 0x%x vertices %d first %d,%d max move %.1f px\n", j, texOf[j], nv, fx / 16 - 1728, fy / 16 - 1824, maxd / 16.0);
+            }
+            if (moved)
+            {
+                int32_t mx0 = INT32_MAX, my0 = INT32_MAX, mx1 = INT32_MIN, my1 = INT32_MIN;
+                const uint8_t *dm = B.bytes.data() + B.packets[j].offset;
+                forEachVertex(dm, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t x, y;
+                    int64_t z;
+                    xyzOf(dm + off, reg, x, y, z);
+                    mx0 = std::min(mx0, x);
+                    my0 = std::min(my0, y);
+                    mx1 = std::max(mx1, x);
+                    my1 = std::max(my1, y);
+                });
+                if (mx0 <= mx1)
+                    movingArea += (std::clamp((mx1 - (2048 - 320) * 16) / 16.0, 0.0, 640.0) - std::clamp((mx0 - (2048 - 320) * 16) / 16.0, 0.0, 640.0)) *
+                                  (std::clamp((my1 - (2048 - 224) * 16) / 16.0, 0.0, 448.0) - std::clamp((my0 - (2048 - 224) * 16) / 16.0, 0.0, 448.0));
+            }
+            if (!(action[j] >= 2 || (action[j] == 0 && match[j] < 0)))
+                continue;
+            // Scenery re-cut near the camera (rejected, unmatched, or paired by texture coordinate
+            // for a fixed mapping), as opposed to a character paired that way.
+            const bool scenery = !(action[j] == 2 && !fixedOf(texOf[j]));
+            int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x);
+                y1 = std::max(y1, y);
+            });
+            if (x0 > x1)
+                continue;
+            const double cx0 = std::clamp((x0 - (2048 - 320) * 16) / 16.0, 0.0, 640.0), cx1 = std::clamp((x1 - (2048 - 320) * 16) / 16.0, 0.0, 640.0);
+            const double cy0 = std::clamp((y0 - (2048 - 224) * 16) / 16.0, 0.0, 448.0), cy1 = std::clamp((y1 - (2048 - 224) * 16) / 16.0, 0.0, 448.0);
+            area += (cx1 - cx0) * (cy1 - cy0);
+            if (scenery)
+                sceneryArea += (cx1 - cx0) * (cy1 - cy0);
+        }
+        s.riskArea = 100.0 * area / kScreen;
+        s.riskScenery = 100.0 * sceneryArea / kScreen;
+        // Confidence fallback: when re-cut scenery covers more than SUIKODEN_INTERP_RISK_MAX percent
+        // of the screen (default 50), every packet is copied as frame B has it and the frame gets
+        // no in-between picture. The bridge panorama (55-400%, iseries-bridge-1444) kept dark
+        // cracks between deck pieces in ~7% of its in-between pictures however the guessing was
+        // tuned; the forest walk stays below 30% and the Lordlake street at 0% except at a few
+        // spikes (iseries-forest-1445, iseries-street-1446).
+        static const double riskMax = [] { const char *v = std::getenv("SUIKODEN_INTERP_RISK_MAX"); return v && v[0] ? std::atof(v) : 50.0; }();
+        // Hysteresis: the frames after a risky one are skipped too (SUIKODEN_INTERP_RISK_HOLD,
+        // default 30): in the bridge panorama a few frames dipped under the limit and got isolated
+        // in-between pictures, with their cracks (play-1452: 0-7 per 2 s among ~110 skipped).
+        static const int riskHold = [] { const char *v = std::getenv("SUIKODEN_INTERP_RISK_HOLD"); return v && v[0] ? std::atoi(v) : 30; }();
+        static int riskLeft = 0;
+        s.movingArea = 100.0 * movingArea / kScreen;
+        // Static 2D (README "in-between pictures half a line low"): cells covered by flat packets at
+        // Z 65535 (the overlay: dialogue box, portrait, text, button). The window draws the real frame over those cells after an in-between
+        // picture, which is drawn at half the real frames' resolution: the HD box border and
+        // button alternated between sharp and soft ("jittering", boxjit-1475).
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            // Any flat packet at Z 65535 (2D) smaller than a quarter of the screen: the box, its text
+            // and portrait are sent again each frame and are not byte-identical (boxjit2-1488);
+            // larger 2D (backdrops that move with the camera) is left to the in-between picture.
+            if (!B.packets[j].vertices)
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+            int64_t z0 = -1;
+            bool flat = true;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                if (z0 < 0)
+                    z0 = z;
+                else if (z != z0)
+                    flat = false;
+                x0 = std::min(x0, x);
+                y0 = std::min(y0, y);
+                x1 = std::max(x1, x);
+                y1 = std::max(y1, y);
+            });
+            if (!flat || z0 < 0xFFFF || x0 > x1 || double(x1 - x0) * double(y1 - y0) / 256.0 > 0.25 * 640.0 * 448.0)
+                continue;
+            const int cx0 = std::clamp(((x0 >> 4) - (2048 - 320)) / 16, 0, 39), cx1 = std::clamp(((x1 >> 4) - (2048 - 320)) / 16, 0, 39);
+            const int cy0 = std::clamp(((y0 >> 4) - (2048 - 224)) / 16, 0, 27), cy1 = std::clamp(((y1 >> 4) - (2048 - 224)) / 16, 0, 27);
+            for (int cy = cy0; cy <= cy1; ++cy)
+                for (int cx = cx0; cx <= cx1; ++cx)
+                {
+                    const int bit = cy * 40 + cx;
+                    s.staticCells[bit / 64] |= 1ull << (bit % 64);
+                }
+        }
+        if (s.riskScenery > riskMax)
+            riskLeft = riskHold;
+        else if (riskLeft > 0)
+            --riskLeft;
+        // Little motion (SUIKODEN_INTERP_MIN_MOTION percent of the screen covered by packets that
+        // changed, default 3): an in-between picture adds nothing there, and drawn at half the real
+        // frames' resolution it made static, detailed 2D (the dialogue box and its button with HD
+        // detail) alternate between sharp and soft: "jittering" (boxjit-1475: real frames identical
+        // from one to the next). The frame is shown as is.
+        static const double minMotion = [] { const char *v = std::getenv("SUIKODEN_INTERP_MIN_MOTION"); return v && v[0] ? std::atof(v) : 3.0; }();
+        const bool still = s.movingArea < minMotion;
+        if (s.riskScenery > riskMax || riskLeft > 0 || still)
+        {
+            action.assign(B.packets.size(), 0);
+            s.riskSkipped = true;
+            s.still = still && !(s.riskScenery > riskMax || riskLeft > 0);
+        }
+    }
     // Pairs (earlier, later) of texture-coordinate-paired packets with the same vertex positions in
     // B (see the layer step in the loop). SUIKODEN_INTERP_LAYERS=0 off.
     static const bool layerOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_LAYERS"); return !(v && v[0] == '0'); }();
@@ -1457,7 +1632,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 }
             }
             else if (action[j] == 2)
-                uvBlend(out.data() + at + 4u, pb.size, t, uvA, k == 0 ? s : uvStats, tolOf(texOf[j]));
+                uvBlend(out.data() + at + 4u, pb.size, t, uvA, k == 0 ? s : uvStats, tolOf(texOf[j]), fixedOf(texOf[j]));
             packetAt[j] = at + 4u;
         }
         // Layers: the bridge's water is drawn twice over the same geometry with two textures

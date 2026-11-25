@@ -5835,3 +5835,150 @@ walk test unchanged: 45.64 dB (`forest-layers-1420`). Cost: pairing 6.7-7.0 ms p
 6.0); 85-90% of bridge frames get an in-between picture.
 
 **Not fixed:** the faint lines on the near bridge and the short traces on the water.
+
+### Wedges on the bridge deck (same day, user report)
+
+The user still saw glitches on the bridge itself (`play-1421`). Thin wedges and slivers on the
+deck, in about one in-between picture in 12, are visible only at full resolution:
+`SUIKODEN_SHOW_DUMP_CROP=X,Y,W,H` (fractions) now keeps that region of each shown picture
+unscaled (`crop-b3-1430`). In-between pictures are stored at 1280x896 and real frames at
+2560x1792 (the second instance's x4 against x16).
+
+Tinted (`crop-b3-tint-1433`), the wedges sit inside the deck's texture-coordinate-paired pieces.
+Two parts of the previous change were tied together by the key tolerance: the tolerance itself
+(only right for the slowly scrolling water) and the rules for large pieces (no size limit, pairs
+checked against strip neighbours, unpaired corners moving like their nearest paired neighbours).
+On the deck's repeating cobblestone the tolerance can pick a wrong vertex, and without the
+large-piece rules an unpaired corner of a large near piece moves by the piece's mean motion,
+wrong at one end or the other. Now:
+- the key tolerance only applies to textures whose sampled keys are exactly unchanged for fewer
+  than 80% of vertices (the water, ~59%; the deck ~95% stays exact);
+- the large-piece rules apply to every texture admitted by its fixed mapping (`fixedMap` in
+  `uvBlend`), characters keep the old rules.
+
+Result: 24 consecutive near-bridge pictures show one small wedge and one faint line
+(`crop-b3-fixed-1434`, against about one large wedge per 12 in `crop-b3-1430` and
+`crop-b3-exact-1432`); three full-size tests show the bridge identical to the real frame, with
+faint thin traces left on the water at the right edge (`itest-fx150`/`230`/`310`,
+`itest-fixed200-1436`). Forest walk test unchanged at 45.64 dB (`forest-fixed-1437`).
+
+### Confidence fallback: no in-between picture over re-cut scenery (same day)
+
+The user still saw "black polygons on the bridge" (`play-1443`). In the shown pictures
+(`crop-b3-fixed-1434`) they are dark slivers and wedges on the deck in about 10 of 133
+in-between pictures: cracks between deck pieces, dark because the bridge's underside shows
+through. The near deck is cut again by the game every frame, and each round of tuning the
+guesses removed one class of artifact without making the scene clean.
+
+New test tool: `SUIKODEN_INTERP_TEST=N,COUNT` runs COUNT tests at N, N+4, N+8...; each prints an
+`[INTERPTEST]` line (PSNR of the interpolated, blended and repeated pictures against the real
+middle frame, an artifact share, the frame's risk values) and saves the pictures when the
+artifact share is above `SUIKODEN_INTERP_TEST_SAVE` (percent, default 0.05). The artifact share
+(pixels unlike the real middle picture and both neighbours) mostly counts moving texture detail
+and is not a reliable crack measure.
+
+Risk value: the share of the screen covered by the bounding boxes of re-cut scenery packets
+(unmatched, rejected, or paired by texture coordinate for a fixed mapping; characters paired by
+texture coordinate do not count). Measured:
+- bridge panorama: 55-402%, median 209% (`iseries-bridge-1444`);
+- forest walk: 0-29% (`iseries-forest-1445`);
+- the `lordlake-street-spu2` state (which opened on the palace hall in these runs): 0% except at
+  a loading screen and a dialogue box appearing (`iseries-street-1446`, `iseries-street2-1450`).
+
+Fallback (default): when the risk exceeds `SUIKODEN_INTERP_RISK_MAX` (percent, default 50), all
+packets are copied as frame B has them and the frame gets no in-between picture
+(`[INTERP] ... N risky`). Result: the bridge panorama runs at plain 60 fps (92-99 of ~100 frames
+per 2 s skipped, `fallback-bridge-1447`); the forest walk keeps 2-3 in-between pictures per
+frame with none skipped (`fallback-forest-1448`); the Lordlake street walk keeps one per frame,
+7 skipped at the start and none after (`fallback-street2-1451`).
+
+The user still saw minor glitches (`play-1452`): a few panorama frames dipped under the limit
+and got isolated in-between pictures (0-7 per 2 s). Hysteresis: after a risky frame the next
+`SUIKODEN_INTERP_RISK_HOLD` frames (default 30) are skipped too; the panorama then gets none
+(`fallback-bridge-1453`), and interpolation resumes after it.
+
+## HD textures: the pack's font by default (2026-11-25, user decision)
+
+At the 4x output (2560x1792) the pack's font and the game's own are close: both pixel fonts,
+the pack's crisper with slightly thinner strokes (`hdfont0-1455` against `hdfont1-1456`, the
+Talgeyl dialogue). The user asked for all of the pack's features by default, so the pack's font
+is now used; `SUIKODEN_HD_FONT=0` keeps the game's font. The pack's `UI/Widescreen_portraits`
+stay skipped: they are squeezed to cancel PCSX2's widescreen stretch, while our widescreen mode
+keeps 2D in a centred 4:3 layer, where the pack's normal portraits already have the right
+proportions and the squeezed ones came out too narrow (`hd-talgeyl-875`);
+`SUIKODEN_HD_WIDESCREEN_PORTRAITS=1` still uses them.
+
+## HD portraits: unsqueezed widescreen portraits (2026-11-25, user request)
+
+The pack's only HD portraits are `UI/Widescreen_portraits` (227 dialogue, 111 menu, 118 status,
+1024x1024 BC7 for 256x256 textures): the HD art squeezed to 75% width against the left edge,
+for PCSX2's widescreen patch, which stretches all 2D by 4/3 (`wsp-ws-1458`, `wsp-43-1459`: used
+as they are, the portraits come out narrow in both widescreen and 4:3). They are now used by
+default: when one is loaded, its left 75% is blitted, stretched to the full width, into an
+uncompressed image of the same size on the GPU (`hdUnsqueeze` in `runtime/suikoden5_pgs.cpp`;
+`[HD] cannot unsqueeze` and the original portrait if the format cannot be blitted). The
+Talgeyl portrait then has the original's proportions exactly (`wsp-fixed-1461`).
+`SUIKODEN_HD_WIDESCREEN_PORTRAITS=0` keeps the original portraits.
+
+**(Superseded by "HD 2D detail" below.) The HD detail did not show at first.** At full resolution the pack's portrait looks
+like the original (same pixel steps). paraLLEl-GS samples flat 2D once per PS2 pixel (README
+"Movie pictures: bilinear, per-sample"): triangles with equal Z are snapped to pixel centres,
+and render passes without 3D are demoted to single-sampling, so a 4x replacement texture is
+read at 1x detail. The same limit hides most of the HD font's detail. The movie fix (one vertex
+one Z unit lower) only helps triangles; sprites skip that check, so the next step is to find
+how the game draws portraits and glyphs (sprites or triangles) and make replaced 2D textures
+interpolate per sample.
+
+## HD 2D detail: replaced 2D textures drawn per sample (2026-11-25, user request)
+
+`SUIKODEN_PRIM_LOG_TBP=HEX,...` (new diagnostic, `runtime/suikoden5_widescreen_hud.cpp`) prints
+once per kind how draws sampling given texture addresses are made. With the HD log giving the
+Talgeyl portrait at TBP 0x2FE0 and the font at 0x3100 (`hdlog-portrait-1462`), both turned out
+to be flat triangle fans (one Z, 65535) with ST coordinates; the font also has non-flat strips
+(text in the 3D scene) (`primlog-1463`). paraLLEl-GS snaps flat triangles to PS2 pixel centres,
+so a 4x replacement was read at 1x.
+
+- First try, the movie trick (every third vertex one Z unit lower): the visible parts became
+  smooth HD art, but whole triangles were missing. The lowered pixels failed the depth test
+  against earlier 2D at 65535, and run before the widescreen pass (which finds 2D by Z 65535)
+  the lowered vertices were not narrowed (`hd2d-1465`, `-1466`).
+- Fix: paraLLEl-GS also interpolates per sample when Q varies over an ST triangle. For flat
+  textured ST triangles (lists, strips, fans) whose texture address currently has an HD
+  replacement, every third vertex gets S, T and Q multiplied by 1 + 1/1024: the texture position
+  S/Q, T/Q is unchanged, Q is not constant, Z is untouched. The pass runs after the widescreen
+  and movie passes. paraLLEl-GS records which texture addresses (TBP0) had a replacement at
+  their last lookup (`suikodenHdReplacedTbp`, cleared on a miss). `SUIKODEN_HD_2D_DETAIL=0` off.
+- Result: the portrait shows the pack's HD art in full detail, smooth with no pixel steps, and
+  the text box frame and font get theirs too (`hd2d-1467` against `wsp-fixed-1461`). No visible
+  change on the name entry, a battle start and the Lordlake field label, with the pass on
+  against off (`hd2dchk-*`).
+
+## Frame interpolation: in-between pictures half a line low (2026-11-25, user report)
+
+With HD 2D detail on, the user saw "jittering" on the dialogue box and its yellow button. Real
+frames (4x scanout, our `sample_circuit_4x.frag`) and in-between pictures (second instance, 2x
+scanout) were compared over the box (`SUIKODEN_SHOW_DUMP_CROP`, real frames averaged 2x2 to the
+in-between size, best shift within +-3 px): every in-between picture was one row of its 1280x896
+picture lower, half a PS2 line, in all 55 pairs (`boxjit-1475`). In a 3D scene the same (one row
+lower in all 55 pairs, `shiftforest-1477`). So every in-between picture bobbed half a line;
+sharp horizontal edges show it most, and the HD box border made it visible. In-between pictures
+are now drawn shifted up by `SUIKODEN_INTERP_SHIFT_Y` PS2 lines (default 0.5) in the window
+(`runtime/suikoden5_framegen.cpp`). `SUIKODEN_SHOW_DUMP` pictures are taken before that shift,
+so they still show it. Not yet seen by the user.
+
+The user still saw the jitter after the half-line shift (`play-1478`). Consecutive real frames
+over the box are identical (0 shift, mean difference 0.3), so it came only from in-between
+pictures, which are drawn at half the real frames' resolution: the HD box border, text and
+button alternated between sharp and soft. Two changes:
+- **Static 2D overlay (default):** the interpolator marks the 16x16 cells (of 640x448) covered
+  by flat 2D packets at Z 65535 smaller than a quarter of the screen (box, text, portrait,
+  button; they are re-sent each frame, so "unchanged" packets did not find them,
+  `boxjit2-1488`). The window draws the real frame again over those cells after each
+  in-between picture (`drawStaticOverlay`, `SUIKODEN_INTERP_STATIC_2D=0` off). Box region,
+  real frame against shown in-between picture: mean difference 0.19, was 7.5 (`boxjit2-1489`).
+- **Still frames:** frames where packets that moved more than a pixel cover less than
+  `SUIKODEN_INTERP_MIN_MOTION`% of the screen (default 3) get no in-between picture. The
+  Talgeyl dialogue measures 125-143% (the speakers gesture, up to 12 px per frame,
+  `SUIKODEN_INTERP_MOTION_LOG=1`, `motionlog-1487`), so it keeps its in-between pictures.
+- `SUIKODEN_SHOW_DUMP_AS_SHOWN=1` makes the dump apply the window's half-line shift and overlay
+  to in-between pictures, so the dumped pictures match what is shown.

@@ -13,6 +13,12 @@ struct SuikodenInterpStats
     uint32_t packets = 0, matched = 0, blended = 0, rejected = 0;
     uint32_t partial = 0; // rejected packets blended vertex by vertex
     uint32_t snapped = 0; // unblended packets moved onto their blended neighbours' shared vertices
+    double riskArea = 0.0; // % of the screen covered (bounding boxes) by packets not simply blended
+    double riskScenery = 0.0; // the same for scenery only (not characters paired by texture coordinate)
+    uint64_t staticCells[18] = {}; // 40x28 cells of 16x16 px covered by unchanged flat 2D at Z 65535 (bit cy*40+cx)
+    double movingArea = 0.0; // % of the screen covered by packets that changed (blended or paired)
+    bool still = false; // skipped for little motion (SUIKODEN_INTERP_MIN_MOTION)
+    bool riskSkipped = false; // riskScenery over SUIKODEN_INTERP_RISK_MAX: copied as is, no in-between picture
     uint32_t uvVertices = 0, uvMatched = 0; // vertices of unmatched packets, and those paired by texture coordinate
 };
 
