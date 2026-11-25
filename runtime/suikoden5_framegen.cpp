@@ -1048,3 +1048,25 @@ void suikodenFramegenTest(Texture2D cur, uint64_t flip)
     UnloadImage(b);
     UnloadTexture(texA);
 }
+
+// In-game menu (runtime/suikoden5_menu.cpp): the F7 switch as functions.
+bool suikodenFramegenGeometry()
+{
+    if (!g_fg.tried)
+        return false;
+    return g_fg.ok && g_fg.geometry;
+}
+bool suikodenFramegenEnabled()
+{
+    return g_fg.tried && g_fg.enabled;
+}
+void suikodenFramegenSetEnabled(bool on)
+{
+    if (!g_fg.tried || !g_fg.ok || g_fg.enabled == on)
+        return;
+    g_fg.enabled = on;
+    suikodenPgsSetInterpolation(g_fg.enabled && g_fg.geometry);
+    g_fg.midValid = false;
+    g_fg.havePrev = false;
+    g_fg.lumValid[0] = g_fg.lumValid[1] = false;
+}

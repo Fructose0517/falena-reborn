@@ -1,0 +1,495 @@
+// Debug options overlay (README "In-game options menu"; SUIKODEN_DEBUG_MENU=1). F1, or L3 + R3, opens and
+// closes it; Up/Down choose an option, Left/Right (or Enter / Cross) change it, Backspace, Esc or
+// Circle close it. While it is open the game sees no input (suikodenMenuFilter) and Esc does not
+// quit. The game keeps running behind it.
+//
+// Every option is one of the existing settings variables (README "Settings file"). A change is
+// written at once to the settings file (%LOCALAPPDATA%\Suikoden5-PC\settings.ini, or the file
+// SUIKODEN_SETTINGS names; nothing is written with SUIKODEN_SETTINGS=0); choosing an option's
+// default removes its line. Options marked "restart" take effect at the next start; the others
+// apply at once.
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "raylib.h"
+
+bool suikodenFramegenGeometry();            // runtime/suikoden5_framegen.cpp
+bool suikodenFramegenEnabled();
+void suikodenFramegenSetEnabled(bool on);
+bool suikodenUpscaleFsr();                  // runtime/suikoden5_upscale.cpp
+void suikodenUpscaleSetFsr(bool on);
+bool &suikodenShowFps();                    // below (F3 and the menu)
+
+namespace
+{
+    std::atomic<bool> g_open{false};
+    std::atomic<bool> g_holdInput{false}; // after closing: no input until every button is released
+
+    std::string settingsPath()
+    {
+        if (const char *v = std::getenv("SUIKODEN_SETTINGS"); v && v[0])
+            return std::strcmp(v, "0") == 0 ? std::string() : std::string(v);
+        if (const char *local = std::getenv("LOCALAPPDATA"); local && local[0])
+            return std::string(local) + "\\Suikoden5-PC\\settings.ini";
+        return {};
+    }
+
+    std::string trim(const std::string &s)
+    {
+        size_t a = 0, b = s.size();
+        while (a < b && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r'))
+            ++a;
+        while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r'))
+            --b;
+        return s.substr(a, b - a);
+    }
+
+    // Sets NAME=value in the settings file (an empty value removes the line); other lines and
+    // comments are kept.
+    bool writeSetting(const std::string &name, const std::string &value)
+    {
+        const std::string path = settingsPath();
+        if (path.empty())
+            return false;
+        std::vector<std::string> lines;
+        {
+            std::ifstream in(path);
+            std::string line;
+            while (std::getline(in, line))
+                lines.push_back(line);
+        }
+        bool done = false;
+        std::vector<std::string> out;
+        for (const std::string &line : lines)
+        {
+            std::string code = line;
+            const size_t comment = code.find_first_of("#;");
+            if (comment != std::string::npos)
+                code.resize(comment);
+            const size_t eq = code.find('=');
+            if (eq != std::string::npos && trim(code.substr(0, eq)) == name)
+            {
+                if (!value.empty() && !done)
+                    out.push_back(name + "=" + value);
+                done = true;
+                continue;
+            }
+            out.push_back(line);
+        }
+        if (!done && !value.empty())
+            out.push_back(name + "=" + value);
+        std::error_code ec;
+        std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+        std::ofstream file(path, std::ios::trunc);
+        if (!file)
+            return false;
+        for (const std::string &line : out)
+            file << line << "\n";
+        return true;
+    }
+
+    struct Choice
+    {
+        const char *label;
+        const char *value; // written to the settings file; "" = the default (line removed)
+    };
+
+    enum class Live
+    {
+        Restart,
+        WindowMode,
+        WindowSize,
+        Upscale,
+        ShowFps,
+        Interpolation,
+        Volume,
+    };
+
+    struct Item
+    {
+        const char *section;
+        const char *label;
+        const char *name; // settings variable
+        std::vector<Choice> choices;
+        Live live;
+        int current = 0;
+        int atStart = 0; // the value the game started with (restart options)
+    };
+
+    std::vector<Item> g_items;
+    int g_cursor = 0;
+    std::string g_message;
+
+    int choiceFromEnv(const Item &item)
+    {
+        const char *v = std::getenv(item.name);
+        const std::string value = v ? v : "";
+        for (size_t i = 0; i < item.choices.size(); ++i)
+            if (value == item.choices[i].value)
+                return int(i);
+        for (size_t i = 0; i < item.choices.size(); ++i)
+            if (item.choices[i].value[0] == 0)
+                return int(i); // unset or unknown: the default
+        return 0;
+    }
+
+    float volumeFromEnv()
+    {
+        const char *v = std::getenv("SUIKODEN_VOLUME");
+        return v && v[0] ? std::clamp(float(std::atof(v)) / 100.0f, 0.0f, 1.0f) : 1.0f;
+    }
+
+    void buildItems()
+    {
+        g_items = {
+            {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
+            {"Display", "Window size", "SUIKODEN_WINDOW_SIZE",
+             {{"Default", ""}, {"1280 x 720", "1280x720"}, {"1600 x 900", "1600x900"}, {"1920 x 1080", "1920x1080"}, {"2560 x 1440", "2560x1440"}},
+             Live::WindowSize},
+            {"Display", "Aspect ratio", "SUIKODEN_WIDESCREEN", {{"16:9", ""}, {"4:3", "0"}}, Live::Restart},
+            {"Display", "Upscaling", "SUIKODEN_UPSCALE", {{"FSR 1", ""}, {"Bilinear", "bilinear"}}, Live::Upscale},
+            {"Display", "Show frame rate", "SUIKODEN_SHOW_FPS", {{"Off", ""}, {"On", "1"}}, Live::ShowFps},
+            {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart},
+            {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart},
+            {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart},
+            {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation},
+            {"Sound", "Volume", "SUIKODEN_VOLUME",
+             {{"0%", "0"}, {"10%", "10"}, {"20%", "20"}, {"30%", "30"}, {"40%", "40"}, {"50%", "50"}, {"60%", "60"}, {"70%", "70"}, {"80%", "80"}, {"90%", "90"}, {"100%", ""}},
+             Live::Volume},
+            {"Sound", "Voice filter", "SUIKODEN_VOICE_FILTER", {{"Off", ""}, {"On", "1"}}, Live::Restart},
+        };
+        for (Item &item : g_items)
+        {
+            item.current = item.atStart = choiceFromEnv(item);
+            if (item.live == Live::WindowMode)
+                item.current = IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? 1 : 0;
+            else if (item.live == Live::Upscale)
+                item.current = suikodenUpscaleFsr() ? 0 : 1;
+            else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
+                item.current = suikodenFramegenEnabled() ? 1 : 0;
+            else if (item.live == Live::Volume)
+                item.current = int(std::lround(volumeFromEnv() * 10.0f));
+        }
+    }
+
+    bool needsRestart(const Item &item)
+    {
+        if (item.live == Live::Restart)
+            return true;
+        // Interpolation is live only when the game started with the geometry mode.
+        return item.live == Live::Interpolation && !suikodenFramegenGeometry();
+    }
+
+    // Window-thread part of a change (raylib window calls, the renderer switches).
+    void applyLive(Item &item)
+    {
+        const Choice &c = item.choices[size_t(item.current)];
+        switch (item.live)
+        {
+        case Live::WindowMode:
+            if ((item.current == 1) != IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+                ToggleBorderlessWindowed();
+            break;
+        case Live::WindowSize:
+            if (c.value[0] && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+            {
+                int w = 0, h = 0;
+                if (std::sscanf(c.value, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+                    SetWindowSize(w, h);
+            }
+            break;
+        case Live::Upscale:
+            suikodenUpscaleSetFsr(item.current == 0);
+            break;
+        case Live::ShowFps:
+            suikodenShowFps() = item.current == 1;
+            break;
+        case Live::Interpolation:
+            if (suikodenFramegenGeometry())
+                suikodenFramegenSetEnabled(item.current == 1);
+            break;
+        case Live::Volume:
+            SetMasterVolume(float(item.current) / 10.0f);
+            break;
+        case Live::Restart:
+            break;
+        }
+    }
+
+    // The settings model is shared by the debug overlay (window thread) and the game's Options
+    // screen page (game thread, runtime/suikoden5_options_page.cpp): g_modelMutex guards it, and
+    // live changes requested from the game thread run on the window thread (g_pendingLive).
+    std::recursive_mutex g_modelMutex;
+    std::vector<int> g_pendingLive;
+    bool g_built = false;
+
+    void ensureItems()
+    {
+        if (!g_built)
+        {
+            buildItems();
+            g_built = true;
+        }
+    }
+
+    // Records the change in the settings file; the live part runs now (window thread) or is
+    // queued for the window thread.
+    void apply(Item &item, bool windowThread = true)
+    {
+        const Choice &c = item.choices[size_t(item.current)];
+        if (windowThread)
+            applyLive(item);
+        else
+            g_pendingLive.push_back(int(&item - g_items.data()));
+        g_message = writeSetting(item.name, c.value) ? std::string() : std::string("Settings file not written (SUIKODEN_SETTINGS=0?)");
+    }
+
+    // Settings with an effect at the window's first frame: window size and volume.
+    void applyStartup()
+    {
+        static bool done = false;
+        if (done)
+            return;
+        done = true;
+        if (const char *v = std::getenv("SUIKODEN_WINDOW_SIZE"); v && v[0] && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+        {
+            int w = 0, h = 0;
+            if (std::sscanf(v, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
+                SetWindowSize(w, h);
+        }
+        if (std::getenv("SUIKODEN_VOLUME"))
+            SetMasterVolume(volumeFromEnv());
+    }
+
+    bool padPressed(int button)
+    {
+        return IsGamepadAvailable(0) && IsGamepadButtonPressed(0, button);
+    }
+
+    void setOpen(bool open)
+    {
+        g_open.store(open, std::memory_order_release);
+        if (open)
+        {
+            std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+            buildItems();
+            g_built = true;
+            g_message.clear();
+            SetExitKey(KEY_NULL); // Esc closes the menu instead of the game
+        }
+        else
+        {
+            g_holdInput.store(true, std::memory_order_release);
+            SetExitKey(KEY_ESCAPE);
+        }
+    }
+
+    void draw(int width, int height)
+    {
+        const int font = std::max(14, height / 32);
+        const int line = font + font / 2;
+        const int panelW = std::min(width - 40, font * 34);
+        int rows = 0;
+        const char *section = nullptr;
+        for (const Item &item : g_items)
+        {
+            if (!section || std::strcmp(section, item.section) != 0)
+                ++rows;
+            section = item.section;
+            ++rows;
+        }
+        const int panelH = (rows + 5) * line;
+        const int x = (width - panelW) / 2, y = std::max(10, (height - panelH) / 2);
+        DrawRectangle(0, 0, width, height, Color{0, 0, 0, 120});
+        DrawRectangle(x, y, panelW, panelH, Color{20, 22, 30, 235});
+        DrawRectangleLines(x, y, panelW, panelH, Color{200, 170, 90, 255});
+        DrawText("Options", x + font, y + font / 2, font + font / 3, Color{240, 210, 130, 255});
+        int cy = y + line * 2;
+        section = nullptr;
+        bool anyRestart = false;
+        for (size_t i = 0; i < g_items.size(); ++i)
+        {
+            const Item &item = g_items[i];
+            if (!section || std::strcmp(section, item.section) != 0)
+            {
+                DrawText(item.section, x + font, cy, font, Color{150, 160, 190, 255});
+                cy += line;
+            }
+            section = item.section;
+            const bool selected = int(i) == g_cursor;
+            if (selected)
+                DrawRectangle(x + font / 2, cy - font / 4, panelW - font, line, Color{70, 60, 30, 255});
+            const bool pending = needsRestart(item) && item.current != item.atStart;
+            anyRestart = anyRestart || pending;
+            DrawText(item.label, x + font * 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{220, 220, 220, 255});
+            std::string value = std::string("< ") + item.choices[size_t(item.current)].label + " >";
+            if (pending)
+                value += " *";
+            const int vw = MeasureText(value.c_str(), font);
+            DrawText(value.c_str(), x + panelW - font - vw, cy, font, selected ? Color{255, 220, 120, 255} : Color{200, 200, 200, 255});
+            cy += line;
+        }
+        cy += line / 2;
+        const char *hint = "Up/Down: choose   Left/Right, Enter or Cross: change   Esc, Backspace, F1 or Circle: close";
+        int hintFont = font * 3 / 4;
+        while (hintFont > 10 && MeasureText(hint, hintFont) > panelW - font * 2)
+            --hintFont;
+        DrawText(hint, x + font, cy, hintFont, Color{160, 160, 170, 255});
+        cy += line;
+        const std::string note = !g_message.empty() ? g_message : (anyRestart ? std::string("* takes effect at the next start") : std::string());
+        if (!note.empty())
+            DrawText(note.c_str(), x + font, cy, hintFont, Color{240, 200, 120, 255});
+    }
+}
+
+bool &suikodenShowFps()
+{
+    static bool show = [] { const char *v = std::getenv("SUIKODEN_SHOW_FPS"); return v && v[0] == '1'; }();
+    return show;
+}
+
+// Game pad reads (runtime/suikoden5_overrides.cpp): no buttons while the menu is open, nor after it
+// closes until every button is released (the closing press must not reach the game).
+uint16_t suikodenMenuFilter(uint16_t buttons)
+{
+    if (g_open.load(std::memory_order_acquire))
+        return 0;
+    if (g_holdInput.load(std::memory_order_acquire))
+    {
+        if (buttons != 0)
+            return 0;
+        g_holdInput.store(false, std::memory_order_release);
+    }
+    return buttons;
+}
+
+bool suikodenMenuBlocking()
+{
+    return g_open.load(std::memory_order_acquire) || g_holdInput.load(std::memory_order_acquire);
+}
+
+// Window thread, every drawn frame, after the picture and overlays.
+void suikodenMenuFrame(int width, int height)
+{
+    applyStartup();
+    {
+        // Live changes made on the game's Options screen page.
+        std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+        for (const int i : g_pendingLive)
+            if (i >= 0 && size_t(i) < g_items.size())
+                applyLive(g_items[size_t(i)]);
+        g_pendingLive.clear();
+    }
+    // A debugging tool since 2026-11-25 (user decision): players change these settings on the
+    // game's own Options screen (README "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
+    static const bool debugMenu = [] { const char *v = std::getenv("SUIKODEN_DEBUG_MENU"); return v && v[0] == '1'; }();
+    if (!debugMenu)
+        return;
+    const bool open = g_open.load(std::memory_order_acquire);
+    const bool toggle = IsKeyPressed(KEY_F1) ||
+                        (IsGamepadAvailable(0) &&
+                         ((IsGamepadButtonPressed(0, GAMEPAD_BUTTON_LEFT_THUMB) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_THUMB)) ||
+                          (IsGamepadButtonPressed(0, GAMEPAD_BUTTON_RIGHT_THUMB) && IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_THUMB))));
+    if (!open)
+    {
+        if (toggle)
+            setOpen(true);
+        return;
+    }
+    if (toggle || IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+    {
+        setOpen(false);
+        return;
+    }
+    const int count = int(g_items.size());
+    if (IsKeyPressed(KEY_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP))
+        g_cursor = (g_cursor + count - 1) % count;
+    if (IsKeyPressed(KEY_DOWN) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+        g_cursor = (g_cursor + 1) % count;
+    int step = 0;
+    if (IsKeyPressed(KEY_LEFT) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+        step = -1;
+    if (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_ENTER) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT) ||
+        padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+        step = 1;
+    if (step != 0)
+    {
+        std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+        Item &item = g_items[size_t(g_cursor)];
+        const int n = int(item.choices.size());
+        item.current = (item.current + step + n) % n;
+        apply(item);
+    }
+    draw(width, height);
+}
+
+// ---- Settings model API for the game's Options screen page (game thread) ----------------------
+int suikodenSettingIndex(const char *name)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    for (size_t i = 0; i < g_items.size(); ++i)
+        if (std::strcmp(g_items[i].name, name) == 0)
+            return int(i);
+    return -1;
+}
+std::string suikodenSettingLabel(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    return i >= 0 && size_t(i) < g_items.size() ? std::string(g_items[size_t(i)].label) : std::string();
+}
+std::string suikodenSettingValueLabel(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    if (i < 0 || size_t(i) >= g_items.size())
+        return {};
+    const Item &item = g_items[size_t(i)];
+    return item.choices[size_t(item.current)].label;
+}
+// True when the option only takes effect at the next start and differs from what the game started with.
+bool suikodenSettingPendingRestart(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    if (i < 0 || size_t(i) >= g_items.size())
+        return false;
+    const Item &item = g_items[size_t(i)];
+    return needsRestart(item) && item.current != item.atStart;
+}
+bool suikodenSettingNeedsRestart(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    return i >= 0 && size_t(i) < g_items.size() && needsRestart(g_items[size_t(i)]);
+}
+// step +1/-1 changes the value (wrapping); step 0 sets the default (the choice written as "").
+void suikodenSettingChange(int i, int step)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    if (i < 0 || size_t(i) >= g_items.size())
+        return;
+    Item &item = g_items[size_t(i)];
+    const int n = int(item.choices.size());
+    if (step == 0)
+    {
+        for (int c = 0; c < n; ++c)
+            if (item.choices[size_t(c)].value[0] == 0)
+                item.current = c;
+    }
+    else
+        item.current = (item.current + step + n) % n;
+    apply(item, false);
+}

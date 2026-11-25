@@ -140,7 +140,8 @@ function(suikoden_attach_generated_code)
         {
             extern std::atomic<float> g_suikodenFpsFlips;
             extern std::atomic<float> g_suikodenFpsVblanks;
-            static bool showFps = [] { const char *v = std::getenv("SUIKODEN_SHOW_FPS"); return v && v[0] == '1'; }();
+            bool &suikodenShowFps(); // runtime/suikoden5_menu.cpp (SUIKODEN_SHOW_FPS, F3, the menu)
+            bool &showFps = suikodenShowFps();
             if (IsKeyPressed(KEY_F3))
                 showFps = !showFps;
             void suikodenTurboPoll(); // runtime/suikoden5_turbo.cpp: Space / F4 fast-forward
@@ -231,6 +232,9 @@ function(suikoden_attach_generated_code)
                 DrawRectangle(6, 6, width + 12, fontSize + 8, Color{0, 0, 0, 160});
                 DrawText(text, 12, 10, fontSize, Color{255, 255, 120, 255});
             }
+            // In-game options menu (runtime/suikoden5_menu.cpp): F1 or L3+R3, drawn on top.
+            void suikodenMenuFrame(int width, int height);
+            suikodenMenuFrame(static_cast<int>(screenWidth), static_cast<int>(screenHeight));
         }
 ]=])
     # paraLLEl-GS in the window (SUIKODEN_PGS=present, runtime/suikoden5_pgs.cpp): its latest
@@ -973,7 +977,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_overrides.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_diagnostics.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_profiler.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_overlays.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_overlays.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_options_page.cpp")
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Translated overlays (tools/project.py recompile-overlay), one directory each;
     # overlay_tables.inc lists them for runtime/suikoden5_overlays.cpp.

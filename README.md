@@ -5982,3 +5982,46 @@ button alternated between sharp and soft. Two changes:
   `SUIKODEN_INTERP_MOTION_LOG=1`, `motionlog-1487`), so it keeps its in-between pictures.
 - `SUIKODEN_SHOW_DUMP_AS_SHOWN=1` makes the dump apply the window's half-line shift and overlay
   to in-between pictures, so the dumped pictures match what is shown.
+
+## In-game options menu: a "PC Settings" page on the game's Options screen (2026-11-25, user request)
+
+The PC options live on the game's own Options screen (user decision): its help line ends with
+"R1: PC Settings", and R1 (unused by that screen) opens a page drawn with the screen's own
+widgets (`runtime/suikoden5_options_page.cpp`; reverse engineering notes and decompilations in
+`private/notes/options/`). Rows: Window mode, Window size, Aspect ratio, Upscaling, Rendering
+resolution, HD textures, Frame rate, Frame interpolation, Voice filter, and Back on the title's
+10-row variant. Left/Right/Cross change a value, Circle sets the default, L1/R1/Triangle/L2 go
+back. Options that take effect at the next start are marked `*` once changed; the help line says
+"Applies now." or "Applies at the next start.". Every change is written to `settings.ini`
+(`SUIKODEN_SETTINGS` names another file; the probes used a test file).
+
+How the screen works (decompiled): `0x3D4200` is its per-frame state machine (state at
+`0x6E9A34`, 2 = the list); the cursor is `gp+0x474C`; the values `0xA49170`; 29 text objects
+(`0xA48FA0+0x15C`) hold the title, row labels, value choices, help line and button hints, set
+through `0x234EA0` (after `0x235AE0`); the pad word `0x89A48A` is in the PS2 layout (the list
+confirms with Cross or L1, 0x4400). The override of `0x3D4200` runs our page instead of the
+original while it is shown:
+- The row label texts carry label and value (the label text widened to 640, right-aligned by the
+  game: the value is padded on the left to a fixed field, because the game drops trailing
+  spaces before aligning); the game's value texts are emptied; the volume bars are given a size
+  of 0 (`0x228200`) after each redraw: detaching them from their node or `0x228720` did not stop
+  them drawing.
+- The game's redraw (`0x3D5FA0`) still places the selection marker; the help-table entry it
+  reads is pointed at our help text during the call (a second text request before the first is
+  shown is ignored). The hint on the game's page works the same way: while the screen is open,
+  its 13 help strings point to copies ending in "   R1: PC Settings".
+- Game functions are called on a copy of the CPU context and resumed at their `pc` until they
+  return: translated code stops at checkpoints when its time slice ends (`optpage-1496`: three
+  calls had stopped part-way).
+- Leaving restores every text, width, colour, the bar tracks, the cursor, and redraws.
+- Row 8 (the game's "Adjust Scrn", here Voice filter) has no value box in the game; the page
+  builds one from the screen's own pieces (`0x2280C0` with the value-box texture, three pieces
+  at x 300/320/620 on that row's label node) and frees it when leaving (user report).
+- Checked on `pre-boat` (title variant): `optpage-1494` to `-1502` (final: `optpage-1502`, page
+  opened, closed and reopened). A second PC page (R1/L1) is the way to add more options later.
+  The in-game variant (9 rows, from the save menu) is untested.
+
+Live changes requested on the game thread (window mode and size, upscaling, interpolation) are
+applied by the window thread (`runtime/suikoden5_menu.cpp`, the shared settings model). The
+F1 / L3+R3 overlay with the same options is now a debugging tool, off unless
+`SUIKODEN_DEBUG_MENU=1` (user decision).

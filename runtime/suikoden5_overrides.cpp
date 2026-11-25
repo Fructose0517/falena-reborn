@@ -27,6 +27,8 @@
 // Buttons pressed by the opt-in in-game input script (suikoden5_diagnostics.cpp).
 uint16_t suikoden5ScriptButtons();
 uint16_t suikodenSkipFilter(uint16_t buttons); // runtime/suikoden5_turbo.cpp
+uint16_t suikodenMenuFilter(uint16_t buttons); // runtime/suikoden5_menu.cpp: no input while the menu is open
+bool suikodenMenuBlocking();
 void suikoden5NotePadRead(uint64_t vsyncTick);
 void suikoden5RecordPad(uint16_t pressed);
 void suikoden5CountPadRead(uint64_t vsyncTick);
@@ -210,9 +212,12 @@ namespace
             {
                 // Cutscene skip (runtime/suikoden5_turbo.cpp): hold Start; real input only.
                 const uint16_t real = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8)));
-                const uint16_t seen = suikodenSkipFilter(real);
+                const uint16_t seen = suikodenMenuFilter(suikodenSkipFilter(real));
                 pad[2] = static_cast<uint8_t>(~seen & 0xFFu);
                 pad[3] = static_cast<uint8_t>(~(seen >> 8) & 0xFFu);
+                if (suikodenMenuBlocking())
+                    for (int a = 4; a < 8; ++a)
+                        pad[a] = 0x80u; // analog sticks centred while the menu is open
             }
             const uint16_t scripted = suikoden5ScriptButtons();
             pad[2] = static_cast<uint8_t>(pad[2] & ~(scripted & 0xFFu));
@@ -305,6 +310,8 @@ namespace
 
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
+        void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
+        suikoden5OptionsPageApply(runtime);
         if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')
             runtime.replaceFunction(kFrustumTest, &frustumTestOverride);
         g_suikodenFps60 = fps60Enabled() ? 1 : 0;

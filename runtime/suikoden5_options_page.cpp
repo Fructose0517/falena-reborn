@@ -1,0 +1,525 @@
+// "PC Settings" page on the game's own Options screen (README "In-game options menu").
+// Reverse engineering notes: private/notes/options/README.md.
+//
+// 0x3D4200 is the Options screen's per-frame state machine (state at 0x6E9A34; 2 = the list).
+// On the list, R1 (unused there) switches to the PC Settings page. The page reuses the screen's
+// own widgets: the title and the ten row labels get our texts through the game's text function
+// (0x234EA0), each row's label carrying the option's value too (the game's font has one advance
+// for every glyph, so spaces align the values), the game's value texts are emptied and the
+// volume bars detached. While the page is shown the original 0x3D4200 is not run; the page reads
+// the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
+// and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
+// which writes settings.ini and applies live changes on the window thread.
+#include "ps2_runtime.h"
+#include "ps2_stubs.h"
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <unordered_map>
+
+int suikodenSettingIndex(const char *name); // runtime/suikoden5_menu.cpp
+std::string suikodenSettingLabel(int i);
+std::string suikodenSettingValueLabel(int i);
+bool suikodenSettingPendingRestart(int i);
+bool suikodenSettingNeedsRestart(int i);
+void suikodenSettingChange(int i, int step);
+
+namespace
+{
+    constexpr uint32_t kOptionsTask = 0x003D4200u;
+    constexpr uint32_t kState = 0x006E9A34u;      // 2 = the list
+    constexpr uint32_t kPadPressed = 0x0089A48Au; // halfword, pressed this frame, PS2 layout
+    constexpr uint32_t kWidgets = 0x00A48FA0u;    // the screen's widget table
+    constexpr uint32_t kTexts = kWidgets + 0x15Cu; // 29 text objects
+    constexpr uint32_t kNodes = 0x00A490A8u;      // layout nodes (index = the layout table's parent)
+    constexpr uint32_t kHelpText = 0x00A49160u;   // the help line's text object
+    constexpr uint32_t kStringTable = 0x0053F490u; // 29 string pointers per language (0x74 bytes)
+
+    // Game functions.
+    constexpr uint32_t kSetText = 0x00234EA0u;    // (text object, char *)
+    constexpr uint32_t kClearText = 0x00235AE0u;  // (text object), before a new text
+    constexpr uint32_t kTextColour = 0x00235D40u; // (text object, 0xAABBGGRR)
+    constexpr uint32_t kRedraw = 0x003D5FA0u;     // the list's redraw after a cursor move
+    constexpr uint32_t kLanguage = 0x0036D410u;
+    constexpr uint32_t kCursorSound = 0x003ACA20u; // (0)
+    constexpr uint32_t kSound = 0x0026CEA0u;       // (id): 0x15 confirm, 0x16 cancel
+
+    constexpr uint16_t kUp = 0x0010u, kRight = 0x0020u, kDown = 0x0040u, kLeft = 0x0080u;
+    constexpr uint16_t kL2 = 0x0100u, kL1 = 0x0400u, kR1 = 0x0800u, kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u;
+
+    // Row label text indices (Message Spd ... Start game) and the game's value texts.
+    constexpr std::array<int, 10> kLabels{1, 6, 9, 10, 11, 12, 15, 19, 23, 24};
+    constexpr std::array<int, 14> kValues{2, 3, 4, 5, 7, 8, 13, 14, 16, 17, 18, 20, 21, 22};
+    constexpr float kLabelWidth = 270.0f; // the game's width for the row labels
+    constexpr float kPageWidth = 640.0f;  // label + value on our page (right-aligned text)
+    constexpr uint32_t kHelpTable = 0x0053F640u;     // help strings, 10 per language
+    constexpr uint32_t kAutoBattleHelp = 0x0053F6E8u; // row 6's help, 3 per language, by its value
+    constexpr uint32_t kAutoBattleValue = 0x00A49188u;
+
+    // The options on the page, top to bottom (settings variables, runtime/suikoden5_menu.cpp).
+    constexpr std::array<const char *, 9> kSettings{
+        "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE", "SUIKODEN_PGS_4X",
+        "SUIKODEN_HD_TEXTURES", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN", "SUIKODEN_VOICE_FILTER"};
+
+    PS2Runtime::RecompiledFunction g_original = nullptr;
+
+    struct Page
+    {
+        bool shown = false;
+        bool tagged = false; // "R1: PC Settings" added to the game's title
+        int cursor = 0;
+        uint32_t savedCursor = 0;
+        uint32_t strings = 0; // guest buffer for our texts
+        uint32_t nextString = 0;
+    } g_page;
+
+    uint32_t read32(uint8_t *rdram, uint32_t address)
+    {
+        uint32_t v;
+        std::memcpy(&v, rdram + (address & 0x01FFFFFFu), 4);
+        return v;
+    }
+    void write32(uint8_t *rdram, uint32_t address, uint32_t v)
+    {
+        std::memcpy(rdram + (address & 0x01FFFFFFu), &v, 4);
+    }
+    uint16_t read16(uint8_t *rdram, uint32_t address)
+    {
+        uint16_t v;
+        std::memcpy(&v, rdram + (address & 0x01FFFFFFu), 2);
+        return v;
+    }
+    void writeFloat(uint8_t *rdram, uint32_t address, float f)
+    {
+        std::memcpy(rdram + (address & 0x01FFFFFFu), &f, 4);
+    }
+
+    bool logOn()
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_OPTIONS_LOG"); return v && v[0] == '1'; }();
+        return on;
+    }
+
+    // Calls a game function to completion on a copy of the caller's context (the functions used
+    // here do not wait for other threads); returns v0.
+    struct Guest
+    {
+        uint8_t *rdram;
+        R5900Context *ctx;
+        PS2Runtime *runtime;
+
+        uint32_t call(uint32_t address, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0, uint32_t a4 = 0)
+        {
+            return callF(address, 0.0f, 0.0f, a0, a1, a2, a3, a4);
+        }
+        // With float arguments in $f12, $f13.
+        uint32_t callF(uint32_t address, float f12, float f13, uint32_t a0 = 0, uint32_t a1 = 0, uint32_t a2 = 0, uint32_t a3 = 0, uint32_t a4 = 0)
+        {
+            static std::unordered_map<uint32_t, PS2Runtime::RecompiledFunction> functions;
+            auto &fn = functions[address];
+            if (!fn)
+                fn = runtime->lookupFunction(address);
+            if (!fn)
+            {
+                std::fprintf(stderr, "[OPTIONS] no function at %08X\n", address);
+                return 0;
+            }
+            constexpr uint32_t kReturn = 0x00100008u; // a marker; never executed
+            R5900Context c = *ctx;
+            SET_GPR_U32(&c, 4, a0);
+            SET_GPR_U32(&c, 5, a1);
+            SET_GPR_U32(&c, 6, a2);
+            SET_GPR_U32(&c, 7, a3);
+            SET_GPR_U32(&c, 8, a4); // fifth argument (t0)
+            c.f[12] = f12;
+            c.f[13] = f13;
+            SET_GPR_U32(&c, 31, kReturn);
+            c.pc = address;
+            fn(rdram, &c, runtime);
+            // Translated code can stop at a checkpoint (its time slice) with pc inside the
+            // function; the main loop would resume it at pc, and so does this.
+            for (int resumes = 0; c.pc != kReturn && resumes < 10000; ++resumes)
+            {
+                const PS2Runtime::RecompiledFunction next = runtime->lookupFunction(c.pc);
+                if (!next)
+                    break;
+                next(rdram, &c, runtime);
+            }
+            if (c.pc != kReturn)
+                std::fprintf(stderr, "[OPTIONS] %08X did not return (pc %08X)\n", address, c.pc);
+            return getRegU32(&c, 2);
+        }
+    };
+
+    uint32_t text(uint8_t *rdram, int i) { return read32(rdram, kTexts + 4u * uint32_t(i)); }
+    uint32_t node(uint8_t *rdram, int i) { return read32(rdram, kNodes + 4u * uint32_t(i)); }
+
+    // A string in the guest buffer (reused from the start for every redraw).
+    uint32_t guestString(Guest &g, const std::string &s)
+    {
+        constexpr uint32_t kSize = 4096u;
+        if (g_page.strings == 0u)
+            g_page.strings = g.runtime->guestMalloc(kSize, 16u);
+        if (g_page.strings == 0u)
+            return 0u;
+        const uint32_t n = uint32_t(s.size()) + 1u;
+        if (g_page.nextString + n > kSize)
+            g_page.nextString = 0u;
+        const uint32_t at = g_page.strings + g_page.nextString;
+        std::memcpy(g.rdram + (at & 0x01FFFFFFu), s.c_str(), n);
+        g_page.nextString += (n + 15u) & ~15u;
+        return at;
+    }
+
+    void setText(Guest &g, uint32_t obj, const std::string &s)
+    {
+        const uint32_t str = guestString(g, s);
+        if (obj == 0u || str == 0u)
+            return;
+        g.call(kClearText, obj);
+        g.call(kSetText, obj, str);
+    }
+
+    int rowCount(Guest &g)
+    {
+        return read32(g.rdram, getRegU32(g.ctx, 28) + 0x4748u) != 0u ? 9 : 10;
+    }
+
+    // One row's text. The game right-aligns row labels in their text object, so every row has the
+    // same length: the label, a gap, then the value right-aligned in a fixed width. The label then ends
+    // where the game's labels end (x 210 from the label node) and the value starts at x 270, inside
+    // the row's value box, whatever their lengths.
+    std::string rowText(Guest &g, uint32_t obj, int row)
+    {
+        std::string label = "Back", value;
+        if (row < int(kSettings.size()))
+        {
+            const int index = suikodenSettingIndex(kSettings[size_t(row)]);
+            label = suikodenSettingLabel(index);
+            value = suikodenSettingValueLabel(index);
+            if (suikodenSettingPendingRestart(index))
+                value += " *";
+        }
+        // Glyph advance of the text object's font (obj + 0x38: font, + 0x20: advance).
+        const uint32_t font = read32(g.rdram, obj + 0x38u);
+        int advance = font ? int(int16_t(read16(g.rdram, font + 0x20u))) : 0;
+        if (advance <= 0)
+            advance = 12;
+        const int gap = std::max(1, 60 / advance);
+        const int valueWidth = std::max(4, int((kPageWidth - 270.0f) / float(advance)) - gap);
+        // Padded on the left: the game drops trailing spaces before right-aligning (optpage-1497).
+        if (int(value.size()) < valueWidth)
+            value.insert(0, size_t(valueWidth - int(value.size())), ' ');
+        return label + std::string(size_t(gap), ' ') + value;
+    }
+
+    void bars(Guest &g, bool show);
+
+    void drawPage(Guest &g)
+    {
+        uint8_t *rdram = g.rdram;
+        const int rows = rowCount(g);
+        g_page.nextString = 0u;
+        std::string help;
+        if (g_page.cursor < int(kSettings.size()))
+        {
+            const int index = suikodenSettingIndex(kSettings[size_t(g_page.cursor)]);
+            help = suikodenSettingNeedsRestart(index) ? "Applies at the next start." : "Applies now.";
+        }
+        else
+            help = "Return to Options.";
+        help += "   L1/R1: back";
+        // The game's redraw places the selection marker for the cursor row and sets the help line
+        // from its table (a second text request before that one is shown is ignored), so the
+        // table entries it reads point to our help text for the call.
+        const uint32_t language = g.call(kLanguage) & 0xFFu;
+        const uint32_t helpSlot = kHelpTable + (language * 10u + uint32_t(g_page.cursor)) * 4u;
+        const uint32_t autoSlot = kAutoBattleHelp + language * 12u + (read32(rdram, kAutoBattleValue) % 3u) * 4u;
+        const uint32_t savedHelp = read32(rdram, helpSlot), savedAuto = read32(rdram, autoSlot);
+        const uint32_t helpString = guestString(g, help);
+        write32(rdram, helpSlot, helpString);
+        write32(rdram, autoSlot, helpString);
+        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, uint32_t(g_page.cursor));
+        g.call(kRedraw);
+        write32(rdram, helpSlot, savedHelp);
+        write32(rdram, autoSlot, savedAuto);
+        // Labels stay where unselected labels are (the game moves the selected one right): the
+        // values are in the label texts and would move with it.
+        for (int row = 0; row < rows; ++row)
+            if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
+                writeFloat(rdram, labelNode, -50.0f);
+        setText(g, text(rdram, 0), "PC Settings");
+        for (int row = 0; row < rows; ++row)
+        {
+            const uint32_t obj = text(rdram, kLabels[size_t(row)]);
+            if (!obj)
+                continue;
+            const bool back = row >= int(kSettings.size());
+            writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
+            setText(g, obj, back ? std::string("Back") : rowText(g, obj, row));
+            g.call(kTextColour, obj, row == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
+        }
+        for (const int v : kValues)
+            setText(g, text(rdram, v), "");
+        bars(g, false);
+    }
+
+    // The volume bars (sprites 0x2F..0x34 of the widget table: track, fill per bar). Neither
+    // detaching them from their node nor 0x228720 stopped them drawing (optpage-1494, -1497), so
+    // both are given a size of 0 (0x228200: sprite, u, v, width, height) after every redraw (the
+    // redraw sets the fill's width from the volume); leaving the page restores the tracks
+    // (0, 0, 188, 18, as the screen builds them) and the redraw the fills.
+    constexpr uint32_t kSpriteRect = 0x00228200u;
+    void bars(Guest &g, bool show)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            const uint32_t track = read32(g.rdram, kWidgets + 4u * uint32_t(0x2F + 2 * k));
+            const uint32_t fill = read32(g.rdram, kWidgets + 4u * uint32_t(0x30 + 2 * k));
+            if (track)
+                g.call(kSpriteRect, track, 0u, 0u, show ? 0xBCu : 0u, show ? 0x12u : 0u);
+            if (fill && !show)
+                g.call(kSpriteRect, fill, 0u, 0x12u, 0u, 0u);
+        }
+    }
+
+    // Row 8 (the game's "Adjust Scrn") has no value box: the page builds one like the screen's
+    // own (0x2280C0: $f12 width, $f13 height, texture 0x23CB10(0), name, 0, layer; 0x228200 its
+    // texture rectangle; +0x6C its x on the node) on that row's label node, at the value column
+    // (300 to the right of the label node), and frees it on leaving (user report: the voice
+    // filter row had no box).
+    constexpr uint32_t kNewSprite = 0x002280C0u, kTextureHandle = 0x0023CB10u, kShowSprite = 0x00228720u;
+    constexpr uint32_t kFreeSprite = 0x00228180u, kAttachSprite = 0x00263D50u, kDetachSprite = 0x00263DA0u;
+    constexpr uint32_t kValueBoxName = 0x006E2560u;
+    std::array<uint32_t, 3> g_row8Box{};
+    void row8Box(Guest &g, bool create)
+    {
+        const uint32_t parent = node(g.rdram, 17);
+        if (!parent)
+            return;
+        if (!create)
+        {
+            for (uint32_t &sprite : g_row8Box)
+                if (sprite)
+                {
+                    g.call(kDetachSprite, parent, sprite);
+                    g.call(kFreeSprite, sprite);
+                    sprite = 0u;
+                }
+            return;
+        }
+        struct Piece { float width; uint32_t u, w; float x; };
+        constexpr Piece pieces[3] = {{20.0f, 0x00u, 0x14u, 300.0f}, {300.0f, 0x14u, 0x32u, 320.0f}, {20.0f, 0x6Cu, 0x14u, 620.0f}};
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const uint32_t texture = g.call(kTextureHandle, 0u);
+            const uint32_t sprite = g.callF(kNewSprite, pieces[i].width, 32.0f, texture, kValueBoxName, 0u, 10u);
+            if (!sprite)
+                continue;
+            g.call(kSpriteRect, sprite, pieces[i].u, 0u, pieces[i].w, 0x20u);
+            g.call(kShowSprite, sprite, 1u);
+            g.call(kAttachSprite, parent, sprite);
+            writeFloat(g.rdram, sprite + 0x6Cu, pieces[i].x);
+            g_row8Box[i] = sprite;
+        }
+    }
+
+    void enterPage(Guest &g)
+    {
+        g_page.shown = true;
+        g_page.savedCursor = read32(g.rdram, getRegU32(g.ctx, 28) + 0x474Cu);
+        g_page.cursor = 0;
+        bars(g, false);
+        row8Box(g, true);
+        g.call(kSound, 0x15u);
+        drawPage(g);
+    }
+
+    void tagTitle(Guest &g);
+
+    void leavePage(Guest &g)
+    {
+        uint8_t *rdram = g.rdram;
+        g_page.shown = false;
+        const uint32_t language = g.call(kLanguage) & 0xFFu;
+        const uint32_t table = kStringTable + language * 0x74u;
+        auto restore = [&](int i) {
+            const uint32_t obj = text(rdram, i);
+            const uint32_t str = read32(rdram, table + 4u * uint32_t(i));
+            if (obj && str)
+            {
+                g.call(kClearText, obj);
+                g.call(kSetText, obj, str);
+            }
+        };
+        restore(0);
+        for (const int l : kLabels)
+        {
+            if (const uint32_t obj = text(rdram, l))
+            {
+                writeFloat(rdram, obj + 0x44u, kLabelWidth);
+                g.call(kTextColour, obj, 0xFFFFFFFFu);
+            }
+            restore(l);
+        }
+        for (const int v : kValues)
+            restore(v);
+        bars(g, true);
+        row8Box(g, false);
+        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, g_page.savedCursor);
+        g.call(kSound, 0x16u);
+        g.call(kRedraw); // the game's own colours, help line and values
+        tagTitle(g);
+    }
+
+    // The hint on the game's own page: while the screen is open its help strings (10 rows, 3 Auto
+    // Battle texts) point to copies ending in "   R1: PC Settings" (the longest becomes 57 of the
+    // ~64 characters the line holds); the title (pushed out of its box when widened) and the
+    // layout's spare text slot (the help line's place) did not work (optpage-1498, -1499).
+    std::array<uint32_t, 13> g_helpOriginal{};
+    uint32_t g_helpCopies = 0;
+    uint32_t helpSlot(Guest &g, int i)
+    {
+        const uint32_t language = g.call(kLanguage) & 0xFFu;
+        return i < 10 ? kHelpTable + (language * 10u + uint32_t(i)) * 4u : kAutoBattleHelp + language * 12u + uint32_t(i - 10) * 4u;
+    }
+    void tagTitle(Guest &g)
+    {
+        constexpr uint32_t kCopy = 96u;
+        if (g_helpCopies == 0u)
+            g_helpCopies = g.runtime->guestMalloc(kCopy * 13u, 16u);
+        if (g_helpCopies == 0u)
+            return;
+        for (int i = 0; i < 13; ++i)
+        {
+            const uint32_t slot = helpSlot(g, i);
+            const uint32_t original = read32(g.rdram, slot);
+            if (original >= g_helpCopies && original < g_helpCopies + kCopy * 13u)
+                continue; // already ours
+            g_helpOriginal[size_t(i)] = original;
+            std::string help;
+            for (uint32_t k = 0; original && k < 80u; ++k)
+            {
+                const char c = char(g.rdram[(original + k) & 0x01FFFFFFu]);
+                if (!c)
+                    break;
+                help += c;
+            }
+            help += "   R1: PC Settings";
+            const uint32_t copy = g_helpCopies + kCopy * uint32_t(i);
+            std::memcpy(g.rdram + (copy & 0x01FFFFFFu), help.c_str(), std::min<size_t>(help.size() + 1u, kCopy));
+            g.rdram[(copy + kCopy - 1u) & 0x01FFFFFFu] = 0;
+            write32(g.rdram, slot, copy);
+        }
+        g.call(kRedraw); // the current row's help line with the hint
+        g_page.tagged = true;
+    }
+    void untagTitle(Guest &g)
+    {
+        if (!g_page.tagged)
+            return;
+        for (int i = 0; i < 13; ++i)
+            if (g_helpOriginal[size_t(i)])
+                write32(g.rdram, helpSlot(g, i), g_helpOriginal[size_t(i)]);
+        g_page.tagged = false;
+    }
+
+    void pageFrame(Guest &g)
+    {
+        const uint16_t pressed = read16(g.rdram, kPadPressed);
+        if (pressed & (kL1 | kR1 | kTriangle | kL2))
+        {
+            leavePage(g);
+            return;
+        }
+        const int rows = rowCount(g);
+        bool redraw = false;
+        if (pressed & kUp)
+        {
+            g_page.cursor = (g_page.cursor + rows - 1) % rows;
+            g.call(kCursorSound, 0u);
+            redraw = true;
+        }
+        if (pressed & kDown)
+        {
+            g_page.cursor = (g_page.cursor + 1) % rows;
+            g.call(kCursorSound, 0u);
+            redraw = true;
+        }
+        const bool onOption = g_page.cursor < int(kSettings.size());
+        const int index = onOption ? suikodenSettingIndex(kSettings[size_t(g_page.cursor)]) : -1;
+        int step = 0;
+        if (pressed & kLeft)
+            step = -1;
+        if (pressed & (kRight | kCross))
+            step = 1;
+        if (onOption && step != 0)
+        {
+            suikodenSettingChange(index, step);
+            g.call(kCursorSound, 0u);
+            redraw = true;
+        }
+        if (onOption && (pressed & kCircle))
+        {
+            suikodenSettingChange(index, 0);
+            g.call(kCursorSound, 0u);
+            redraw = true;
+        }
+        if (!onOption && (pressed & kCross))
+        {
+            leavePage(g);
+            return;
+        }
+        if (redraw)
+            drawPage(g);
+    }
+
+    void optionsTask(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        Guest g{rdram, ctx, runtime};
+        const uint32_t state = read32(rdram, kState);
+        const uint16_t pressed = read16(rdram, kPadPressed);
+        if (logOn() && pressed)
+            std::fprintf(stderr, "[OPTIONS] state %u page %d pressed %04x\n", state, int(g_page.shown), pressed);
+        if (state != 2u)
+        {
+            if (g_page.shown)
+                row8Box(g, false);
+            g_page.shown = false; // left the screen some other way
+            untagTitle(g);
+        }
+        if (g_page.shown)
+        {
+            pageFrame(g);
+            setReturnS32(ctx, 0);
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
+        if (state == 2u && (pressed & kR1))
+        {
+            enterPage(g);
+            setReturnS32(ctx, 0);
+            ctx->pc = getRegU32(ctx, 31);
+            return;
+        }
+        g_original(rdram, ctx, runtime);
+        if (read32(rdram, kState) == 2u && !g_page.tagged)
+            tagTitle(g);
+    }
+}
+
+void suikoden5OptionsPageApply(PS2Runtime &runtime)
+{
+    g_original = runtime.lookupFunction(kOptionsTask);
+    if (!g_original)
+    {
+        std::fprintf(stderr, "[OPTIONS] no function at %08X: PC Settings page off\n", kOptionsTask);
+        return;
+    }
+    runtime.replaceFunction(kOptionsTask, &optionsTask);
+}

@@ -340,3 +340,13 @@ bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2
     return true;
 }
 }
+
+// In-game menu (runtime/suikoden5_menu.cpp): the F6 switch as functions.
+bool suikodenUpscaleFsr()
+{
+    return !g_up.tried || g_up.fsr;
+}
+void suikodenUpscaleSetFsr(bool on)
+{
+    g_up.fsr = on;
+}
