@@ -6440,3 +6440,20 @@ Checked end to end: a fresh folder built by the window in about 26 minutes with 
 imported the card's save into its new mc0 ("imported 1 save(s): BASLUS-2129100" in
 `logs/setup-<date>.log`, original times kept).
 
+### Setup window: graphics check (2026-11-26)
+
+The game falls back to its CPU rasteriser when paraLLEl-GS cannot start (`runtime/suikoden5_pgs.cpp`),
+so a PC without a suitable GPU still plays, much slower. The setup window's Options page now says
+which case applies before the build: `launcher/FalenaSetup/VulkanCheck.cs` loads `vulkan-1.dll`,
+creates an instance and checks every graphics card against paraLLEl-GS's own minimum
+(`GSRenderer::init`): Vulkan 1.2 with descriptorIndexing, timelineSemaphore, bufferDeviceAddress,
+storageBuffer8BitAccess, storageBuffer16BitAccess, shaderInt16 and scalarBlockLayout; basic,
+arithmetic, ballot, shuffle and vote subgroup operations; subgroup size control with full subgroups
+covering 4..64; 32 KiB of compute shared memory. Structures are read at their Vulkan offsets from raw
+buffers; `FalenaRebornSetup --check-gpu` prints the raw values, which match the known figures here
+(RTX 5070 Ti: subgroup 32, range 32..32, 48 KiB; AMD Radeon integrated: 64, 32..64, 32 KiB; both pass).
+No driver, no card or a card lacking something gives an amber line naming what is missing.
+
+Also: in the window, a failed step now ends with "then try again" (the button) instead of "run
+setup.ps1 again".
+

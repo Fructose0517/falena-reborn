@@ -52,7 +52,10 @@ function Fail([string]$text) {
 }
 function Invoke-Checked([scriptblock]$command, [string]$what) {
     & $command
-    if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE). Fix the problem above, then run setup.ps1 again." }
+    if ($LASTEXITCODE -ne 0) {
+        $again = if ($machine) { "try again" } else { "run setup.ps1 again" }
+        Fail "$what failed (exit code $LASTEXITCODE). Fix the problem above, then $again."
+    }
 }
 
 # --- 1. Prerequisites -------------------------------------------------------------------------------

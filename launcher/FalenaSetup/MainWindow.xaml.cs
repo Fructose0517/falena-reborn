@@ -101,6 +101,7 @@ public partial class MainWindow : Window
         if (index == 2)
         {
             HdStatus.Text = HdText();
+            ShowGpu();
             if (CardBox.Text.Length == 0)
             {
                 // PCSX2's default card; ticked only when it is there.
@@ -319,6 +320,27 @@ public partial class MainWindow : Window
             card.BorderBrush = on ? (Brush)FindResource("Gold") : (Brush)FindResource("Field");
             card.Background = new SolidColorBrush(on ? Color.FromRgb(0x1F, 0x1A, 0x10) : Color.FromRgb(0x16, 0x1D, 0x24));
         }
+    }
+
+    // The graphics check (VulkanCheck): green when paraLLEl-GS can run, amber otherwise (the
+    // game then uses its CPU renderer). Checked once; it takes a fraction of a second.
+    VulkanCheck.Result? gpu;
+    void ShowGpu()
+    {
+        try
+        {
+            gpu ??= VulkanCheck.Check();
+            GpuText.Text = VulkanCheck.Describe(gpu);
+        }
+        catch (Exception ex)
+        {
+            gpu = new VulkanCheck.Result(true, new());
+            GpuText.Text = "The graphics card could not be checked (" + ex.Message + ").";
+        }
+        var ok = gpu.Best != null;
+        GpuPanel.Background = new SolidColorBrush(ok ? Color.FromRgb(0x12, 0x20, 0x1A) : Color.FromRgb(0x24, 0x1D, 0x10));
+        GpuPanel.BorderBrush = new SolidColorBrush(ok ? Color.FromRgb(0x2E, 0x4A, 0x3A) : Color.FromRgb(0x5A, 0x4A, 0x26));
+        GpuText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0xA9, 0xC2, 0xB3) : Color.FromRgb(0xF0, 0xC9, 0x87));
     }
 
     static string HdText() => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any()

@@ -23,6 +23,20 @@ public partial class App : Application
             }
             return;
         }
+        // "--check-gpu": the graphics check of the Options page; the result goes to
+        // FALENA_SETUP_LOGS_TO\gpu-check.txt (tests) or a message box.
+        if (e.Args.Contains("--check-gpu"))
+        {
+            var result = VulkanCheck.Check();
+            var text = VulkanCheck.Describe(result) + Environment.NewLine + string.Join(Environment.NewLine,
+                result.Gpus.Select(g => $"{g.Name} | {g.Api} | {(g.Discrete ? "discrete" : "integrated")} | {(g.Ok ? "ok" : "missing: " + string.Join(", ", g.Missing))} | {g.Details}"));
+            if (Environment.GetEnvironmentVariable("FALENA_SETUP_LOGS_TO") is { Length: > 0 } dir)
+                System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "gpu-check.txt"), text);
+            else
+                MessageBox.Show(text, "Falena Reborn Setup");
+            Shutdown(result.Best != null ? 0 : 3);
+            return;
+        }
         new MainWindow().Show();
     }
 }

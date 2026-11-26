@@ -89,7 +89,10 @@
         <TextBlock Style="{StaticResource Title}" Text="Options"/>
         <TextBlock Style="{StaticResource Lead}" Text="All of these can be changed later in the game (Options screen, R1: PC Settings)."/>
       </StackPanel>
-      <StackPanel Grid.Row="1" Margin="0,20,0,0">
+      <StackPanel Grid.Row="1" Margin="0,14,0,0">
+        <Border x:Name="GpuPanel" CornerRadius="8" BorderThickness="1" Padding="14,9" Margin="0,0,0,12">
+          <TextBlock x:Name="GpuText" FontSize="13" Text="Checking the graphics card…"/>
+        </Border>
         <TextBlock Text="Picture" FontSize="13" FontWeight="SemiBold" Foreground="#DCD6C8" Margin="0,0,0,8"/>
         <UniformGrid Columns="3">
           <Border x:Name="PresetOriginalCard" CornerRadius="8" BorderThickness="1" Padding="14,12" Margin="0,0,6,0">
