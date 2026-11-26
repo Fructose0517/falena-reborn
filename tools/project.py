@@ -22,6 +22,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / "private"
 UPSTREAM = ROOT / "external" / "PS2Recomp"
 SERIAL = "SLUS_212.91"
+# The boot ELF of the US release the address lists were made from (README "Building from the ISO
+# alone"); another revision or a bad dump would recompile into a broken game, so prepare refuses it.
+KNOWN_ELF_SHA256 = "2fba51f3b8b2ee28edf31d3275e9ce262117147900f8a916886000444510f495"
 
 
 def sha256(path: Path) -> str:
@@ -130,6 +133,9 @@ def prepare(source: Path) -> None:
         boot = boot_path(cnf.getvalue())
         elf = io.BytesIO()
         image.get_file_from_iso_fp(elf, iso_path=boot)
+        if hashlib.sha256(elf.getvalue()).hexdigest() != KNOWN_ELF_SHA256:
+            raise ValueError(f"{SERIAL} on this disc is not the known US release (different revision or "
+                             "a damaged dump); the recompiler's address lists only fit that release")
         info = elf_info(elf.getvalue())
         PRIVATE.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix="prepare-", dir=PRIVATE) as staging:

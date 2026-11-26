@@ -6318,3 +6318,29 @@ path limit ("Filename too long"); the clones now run with `core.longpaths=true`.
 `Suikoden5.exe`, launched with the fresh tree's own ELF and CD service, reached the title screen with
 the GPU renderer, 4x output (2560x1792 capture), HD textures and the edition subtitle.
 
+## Setup for players: setup.ps1 and Play.bat (2026-11-26)
+
+`setup.ps1 -Iso <disc image> [-InstallPrerequisites] [-Jobs N]` builds the game on a player's PC,
+modelled on transformers-armada-recomp's setup:
+- checks Git, a real Python 3.11+ (not Windows' Store shortcut) and Visual Studio's C++ tools with the
+  CMake component (vswhere); lists what is missing with its download size; `-InstallPrerequisites`
+  installs it with winget (Git, Python 3.12, VS 2022 Build Tools with the VC workload and CMake
+  component), otherwise it says what to install and stops; checks for ~16 GB free;
+- then: Python environment (`requirements.txt`), the address lists from `address-lists/` (copied into
+  `private/`), `project.py bootstrap`, the recompiler tools, `prepare` (which now refuses a boot ELF
+  other than the known US release by SHA-256: the address lists only fit it), overlays, recompile,
+  overlay recompiles, CD driver, game build. Each step is skipped when its output exists, so a second
+  run resumes; the disc path is kept in `.setup.json` (git-ignored).
+- `Play.bat` -> `tools/play.ps1` starts `build\windows-runtime\ps2xRuntime\Suikoden5.exe` with the
+  ELF, `SUIKODEN_DISC_IMAGE` and the CD service.
+
+Tested on a fresh copy of the tracked files plus `address-lists/` on the C: drive: the first run took
+26:46 with no manual step (prerequisites already installed: Python 3.14, VS 18 Build Tools); a second
+run without arguments 75 s (only the game relinks); `Play.bat` started the game and it kept running.
+
+The address lists are committed in `address-lists/` (user decision: ship them since the recompile
+needs them; 868 KB, function names are all generic `code_<address>`, no game symbols, code or data;
+`tests/test_address_lists.py` keeps them equal to the working copies in `private/`). Open (ROADMAP
+section 4): a recomplauncher manifest needs the public repository's name and a published
+setup; the winget install path is not tested on a PC without the tools.
+

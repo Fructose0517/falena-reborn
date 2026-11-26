@@ -311,6 +311,7 @@ before changing anything. Every claim there is backed by an archived run in
   `runtime/suikoden5_overrides.cpp` (game-override mechanism); opt-in
   diagnostics in `runtime/suikoden5_diagnostics.cpp` and
   `runtime/suikoden5_profiler.cpp`.
+- Players: `setup.ps1 -Iso ...` (resumable full build from the disc; reads the committed `address-lists/`: after re-exporting ranges from Ghidra, copy `private/config/instruction-ranges.csv` and `private/overlays/ranges/*.csv` there, `tests/test_address_lists.py` checks) and `Play.bat` (README "Setup for players").
 - Day to day, `tools/rebuild-windows.ps1` rebuilds the configured build directory
   incrementally; `tools/build-windows.ps1 -Stage Tools|Runtime` configures from
   scratch (recompiler tools / game).

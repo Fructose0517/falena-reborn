@@ -1,0 +1,181 @@
+<#
+.SYNOPSIS
+    Builds Suikoden V for Windows from your own US disc image (SLUS-21291). Run it again at any time:
+    finished steps are kept, so an interrupted setup carries on.
+
+.DESCRIPTION
+    1. Checks what the build needs: Git, Python 3.11+, and Visual Studio's C++ build tools with their
+       CMake component. It lists what is missing with its download size; -InstallPrerequisites installs
+       it with winget (Visual Studio Build Tools is several GB). Without it the script says what to
+       install and stops.
+    2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
+       the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
+       recompiles the game's code from the shipped address lists (address-lists\) and builds
+       Suikoden5.exe. The first run takes about 25 minutes on an 8-core PC; later runs only redo what
+       changed.
+    3. Remembers the disc path in .setup.json for Play.bat.
+
+    Everything made from your disc stays on this PC (private\, build\; both git-ignored). Never share
+    or upload them.
+
+.EXAMPLE
+    .\setup.ps1 -Iso "D:\Games\Suikoden V (USA).iso" -InstallPrerequisites
+#>
+param(
+    [string]$Iso = "",
+    [switch]$InstallPrerequisites,
+    [ValidateRange(1, 64)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
+)
+
+$ErrorActionPreference = "Stop"
+Set-StrictMode -Version Latest
+$root = $PSScriptRoot
+Set-Location $root
+$statePath = Join-Path $root ".setup.json"
+$started = Get-Date
+
+function Step([string]$text) {
+    Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $started), $text) -ForegroundColor Cyan
+}
+function Fail([string]$text) {
+    Write-Host $text -ForegroundColor Red
+    exit 1
+}
+function Invoke-Checked([scriptblock]$command, [string]$what) {
+    & $command
+    if ($LASTEXITCODE -ne 0) { Fail "$what failed (exit code $LASTEXITCODE). Fix the problem above, then run setup.ps1 again." }
+}
+
+# --- The disc: given now, or remembered from an earlier run ---------------------------------------
+$state = if (Test-Path $statePath) { Get-Content $statePath -Raw | ConvertFrom-Json } else { [pscustomobject]@{ iso = "" } }
+if ($Iso) { $state.iso = (Resolve-Path -LiteralPath $Iso).ProviderPath }
+if (-not $state.iso -or -not (Test-Path -LiteralPath $state.iso)) {
+    Fail "Give your Suikoden V (USA, SLUS-21291) disc image: .\setup.ps1 -Iso `"path\to\Suikoden V.iso`""
+}
+$state | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
+
+# --- 1. Prerequisites -------------------------------------------------------------------------------
+function Update-Path {
+    $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $user = [Environment]::GetEnvironmentVariable("Path", "User")
+    $env:Path = "$machine;$user"
+}
+function Find-Python {
+    # A real Python 3.11+, not Windows' Store shortcut (WindowsApps\python.exe opens the Store).
+    foreach ($candidate in @(@("py", "-3"), @("python"))) {
+        $exe = Get-Command $candidate[0] -ErrorAction SilentlyContinue
+        if (-not $exe -or $exe.Source -like "*\WindowsApps\*") { continue }
+        $args = @($candidate | Select-Object -Skip 1) + @("-c", "import sys; print(sys.executable); print(sys.version_info >= (3, 11))")
+        $out = & $candidate[0] @args 2>$null
+        if ($LASTEXITCODE -eq 0 -and $out -and $out[-1] -eq "True") { return $out[0] }
+    }
+    return $null
+}
+function Find-VisualStudio {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { return $null }
+    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+        Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath
+    if ($path) { return $path } else { return $null }
+}
+
+Step "Checking the build tools"
+$missing = @()
+if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+    $missing += [pscustomobject]@{ Name = "Git"; Size = "about 350 MB"; Id = "Git.Git"; Override = "" }
+}
+if (-not (Find-Python)) {
+    $missing += [pscustomobject]@{ Name = "Python 3.12"; Size = "about 100 MB"; Id = "Python.Python.3.12"; Override = "" }
+}
+if (-not (Find-VisualStudio)) {
+    $missing += [pscustomobject]@{
+        Name = "Visual Studio 2022 Build Tools (C++ and CMake tools)"; Size = "about 7 GB"
+        Id = "Microsoft.VisualStudio.2022.BuildTools"
+        Override = "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
+    }
+}
+if ($missing) {
+    Write-Host "Missing:"
+    $missing | ForEach-Object { Write-Host ("  - {0} ({1})" -f $_.Name, $_.Size) }
+    if (-not $InstallPrerequisites) {
+        Fail "Install them, or run setup.ps1 again with -InstallPrerequisites to install them with winget."
+    }
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Fail "winget (App Installer, from the Microsoft Store) is needed to install them automatically."
+    }
+    foreach ($item in $missing) {
+        Step "Installing $($item.Name)"
+        $wingetArgs = @("install", "--id", $item.Id, "--exact", "--source", "winget",
+                        "--accept-package-agreements", "--accept-source-agreements")
+        if ($item.Override) { $wingetArgs += @("--override", $item.Override) }
+        & winget @wingetArgs
+        if ($LASTEXITCODE -ne 0) { Fail "winget could not install $($item.Name) (exit code $LASTEXITCODE)." }
+    }
+    Update-Path
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Find-Python) -or -not (Find-VisualStudio)) {
+        Fail "The tools were installed but are not found yet. Open a new PowerShell window and run setup.ps1 again."
+    }
+}
+$python = Find-Python
+Write-Host "Python: $python"
+Write-Host "Visual Studio: $(Find-VisualStudio)"
+
+# Disk space: the extracted disc (4.2 GB), generated code and the build (about 10 GB).
+$drive = (Get-Item $root).PSDrive
+if ($drive.Free -lt 16GB) {
+    Fail ("Not enough free space on {0}: (about 16 GB needed, {1:N1} GB free)." -f $drive.Name, ($drive.Free / 1GB))
+}
+
+# --- 2. Build -----------------------------------------------------------------------------------------
+$venvPython = Join-Path $root ".venv\Scripts\python.exe"
+if (-not (Test-Path $venvPython)) {
+    Step "Preparing a Python environment for the build scripts"
+    Invoke-Checked { & $python -m venv (Join-Path $root ".venv") } "Creating the Python environment"
+}
+Invoke-Checked { & $venvPython -m pip install --quiet --disable-pip-version-check -r requirements.txt } "Installing pycdlib"
+
+# The recompiler's address lists (function ranges recovered from the game; no game code).
+$lists = Join-Path $root "address-lists"
+if (-not (Test-Path (Join-Path $lists "instruction-ranges.csv"))) {
+    Fail "address-lists\instruction-ranges.csv is missing from this copy of the project."
+}
+New-Item -ItemType Directory -Force private\config, private\overlays\ranges | Out-Null
+Copy-Item (Join-Path $lists "instruction-ranges.csv") private\config\ -Force
+Copy-Item (Join-Path $lists "overlays\*.csv") private\overlays\ranges\ -Force
+
+Step "Fetching the recompiler and the GPU renderer"
+Invoke-Checked { & $venvPython tools\project.py bootstrap } "Fetching the sources"
+
+$tools = Join-Path $root "build\windows-tools"
+if (-not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
+    Step "Building the recompiler"
+    Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-windows.ps1 -Stage Tools -Jobs $Jobs } "Building the recompiler"
+}
+
+if (-not (Test-Path private\game\disc-manifest.json)) {
+    Step "Checking and extracting your disc"
+    Invoke-Checked { & $venvPython tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
+}
+if (-not (Test-Path private\overlays\batle.elf)) {
+    Step "Unpacking the game's code overlays"
+    Invoke-Checked { & $venvPython tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
+}
+if (-not (Test-Path private\generated\provenance.json)) {
+    if (Test-Path private\generated) { Remove-Item -Recurse -Force private\generated } # (an interrupted run)
+    Step "Recompiling the game's code"
+    Invoke-Checked { & $venvPython tools\project.py recompile --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Recompiling"
+}
+foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
+    if (-not (Test-Path (Join-Path private\generated-ovl $csv.BaseName))) {
+        Step "Recompiling overlay $($csv.BaseName)"
+        Invoke-Checked { & $venvPython tools\project.py recompile-overlay $csv.BaseName --tools $tools } "Recompiling $($csv.BaseName)"
+    }
+}
+if (-not (Test-Path private\iop\CDVDFSV.IRX)) {
+    Step "Extracting the disc's CD driver"
+    Invoke-Checked { & $venvPython tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
+}
+Step "Building the game (first time: about 15 minutes)"
+Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-windows.ps1 -Stage Runtime -Jobs $Jobs } "Building the game"
+
+Step "Done. Start the game with Play.bat."

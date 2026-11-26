@@ -1,3 +1,4 @@
+import hashlib
 import io
 import shutil
 import struct
@@ -272,7 +273,12 @@ class PreparationTests(unittest.TestCase):
             image.write(str(source))
             image.close()
             private = root / "private"
-            with patch.object(project, "PRIVATE", private):
+            # A disc whose ELF is not the known US release is refused (the address lists fit only it).
+            with patch.object(project, "PRIVATE", private), self.assertRaises(ValueError):
+                project.prepare(source)
+            self.assertFalse((private / "game").exists())
+            synthetic = hashlib.sha256(test_elf()).hexdigest()
+            with patch.object(project, "PRIVATE", private), patch.object(project, "KNOWN_ELF_SHA256", synthetic):
                 project.prepare(source)
                 self.assertEqual((private / "game/OVL/TEST.ROM").read_bytes(),
                                  b"synthetic overlay")
