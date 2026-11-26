@@ -22,6 +22,7 @@
 #include "ps2x/iop/iop_subsystem.h"
 #include "savestate/state_stream.h"
 #include "Kernel/Syscalls/Helpers/State.h"
+#include "../tools/cmake/disc-voices.h" // Japanese voices
 
 #include <algorithm>
 #include <atomic>
@@ -1001,6 +1002,7 @@ struct PS2StateAccess
             extern std::atomic<uint64_t> g_suikodenLastDispfb;
             g_suikodenLastDispfb.store(runtime.m_memory.gs_regs.dispfb1, std::memory_order_relaxed);
         }
+        suikoden::discVoicesFixTable(runtime.m_memory.m_rdram, PS2_RAM_SIZE); // DEVLOG "Japanese voices"
         if (!ok)
             reason = "some sections did not load cleanly";
         return ok;

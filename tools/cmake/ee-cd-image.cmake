@@ -19,7 +19,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
     file(READ "${stubs}/CD.cpp" cd)
     suikoden_replace_once(cd
         "#include \"CD.h\""
-        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nvoid suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors);")
+        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include \"disc-voices.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nvoid suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors);")
     string(REGEX MATCHALL "readCdSectors\\(" calls "${cd}")
     list(LENGTH calls count)
     if(NOT count EQUAL 3)
@@ -35,7 +35,12 @@ function(suikoden_patch_ee_cd_image runtime_root)
             std::cerr << "[CDLOG] ee lbn=0x" << std::hex << lbn << " sectors=" << std::dec << sectors << " flip=" << g_suikodenFlipCount.load() << std::endl;
         const auto image = getCdImagePath();
         if (image.empty())
-            return readCdSectors(lbn, sectors, dst, byteCount);
+        {
+            const bool ok = readCdSectors(lbn, sectors, dst, byteCount);
+            if (ok)
+                suikoden::discVoicesPatchRead(lbn, dst, byteCount); // Japanese voices (disc-voices.h)
+            return ok;
+        }
         uint64_t total = 0;
         if (!tryGetCdImageTotalSectors(total) || uint64_t(lbn) + sectors > total)
         {
@@ -65,6 +70,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
             g_lastCdError = -1;
             return false;
         }
+        suikoden::discVoicesPatchRead(lbn, dst, byteCount); // Japanese voices (disc-voices.h)
         g_lastCdError = 0;
         return true;
     }

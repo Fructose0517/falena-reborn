@@ -57,6 +57,7 @@ public partial class MainWindow : Window
     // itself (disc, tools, options with their defaults, build); FALENA_SETUP_AUTO_EXIT=1 closes it
     // on the Ready page, =tools after the tools check, =options on the Options page. FALENA_SETUP_INSTALL_DIR and
     // FALENA_SETUP_SOURCE_URL (a .zip path) test the released exe's download (SourceDownload).
+    // FALENA_SETUP_AUTO_VOICES=<Japanese iso> builds the Japanese voices from the Ready page.
     readonly string? shotDir = Environment.GetEnvironmentVariable("FALENA_SETUP_SHOT") is { Length: > 0 } d ? d : null;
     readonly string? auto = Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO") is { Length: > 0 } a ? a : null;
 
@@ -120,7 +121,18 @@ public partial class MainWindow : Window
         {
             ReadyIso.Text = isoPath;
             ReadyHd.Text = HdText();
+            ShowVoices();
             Shot("5-ready");
+            // Test switch: FALENA_SETUP_AUTO_VOICES=<Japanese iso> builds the voices from this page,
+            // saves 6-voices.png and closes.
+            if (Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_VOICES") is { Length: > 0 } jpIso)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, async () =>
+                {
+                    await BuildVoices(jpIso);
+                    Shot("6-voices");
+                    await Task.Delay(500);
+                    Close();
+                });
             if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "1")
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
         }
@@ -416,7 +428,7 @@ public partial class MainWindow : Window
         }
         else if (pack?.Url is { Length: > 0 })
         {
-            HdSourceBox.Text = $"Download from its author's link ({pack.Size / 1e6:0} MB)";
+            HdSourceBox.Text = pack.Author.Length > 0 ? $"Download from {pack.Author}'s link ({pack.Size / 1e6:0} MB)" : $"Download from its author's link ({pack.Size / 1e6:0} MB)";
             HdStatus.Text = $"Version {pack.Version}, {pack.UnpackedSize / 1e9:0.0} GB once installed. Or Browse for the archive if you already have it.";
         }
         else
@@ -457,6 +469,25 @@ public partial class MainWindow : Window
         return HdPack.Read()?.Url is { Length: > 0 } ? "default" : null;
     }
 
+    // --- Japanese voices (tools/jp_voices.py, setup.ps1 -JapaneseIso; DEVLOG "Japanese voices") ---
+
+    void BrowseJpIso_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Disc image (*.iso)|*.iso|All files|*.*", Title = "Your Gensou Suikoden V (Japanese) disc image" };
+        if (dialog.ShowDialog(this) == true)
+        {
+            JpIsoBox.Text = dialog.FileName;
+            JpVoices.IsChecked = true;
+        }
+    }
+
+    // The -JapaneseIso argument for setup.ps1, or null.
+    string? JapaneseIsoArgument()
+    {
+        var iso = JpIsoBox.Text.Trim().Trim('"');
+        return JpVoices.IsChecked == true && iso.Length > 0 ? iso : null;
+    }
+
     // --- 4. Build ----------------------------------------------------------------------------------
 
     void Build_Click(object sender, RoutedEventArgs e)
@@ -466,6 +497,8 @@ public partial class MainWindow : Window
         try
         {
             SettingsIni.Apply(preset);
+            if (JapaneseIsoArgument() != null)
+                SettingsIni.Set(new Dictionary<string, string> { ["SUIKODEN_VOICES"] = "ja" });
         }
         catch (Exception ex)
         {
@@ -492,6 +525,8 @@ public partial class MainWindow : Window
         // (setup.ps1 installs the pack just before the game build; downloading ~460 MB takes a few minutes)
         if (HdPackArgument() is { } hdSource)
             phases.Insert(phases.Count - 1, new() { Label = "Installing the HD texture pack", Ids = new[] { "hdpack" }, Seconds = hdSource == "default" ? 180 : 60 });
+        if (JapaneseIsoArgument() != null)
+            phases.Insert(phases.Count - 1, new() { Label = "Building the Japanese voices", Ids = new[] { "voices" }, Seconds = 40 });
         BuildSteps.Children.Clear();
         foreach (var phase in phases)
             BuildSteps.Children.Add(PhaseRow(phase));
@@ -513,6 +548,8 @@ public partial class MainWindow : Window
             args.Add("-InstallPrerequisites");
         if (HdPackArgument() is { } hd)
             args.AddRange(new[] { "-HdPack", hd });
+        if (JapaneseIsoArgument() is { } jp)
+            args.AddRange(new[] { "-JapaneseIso", jp });
         string? failure = null;
         // Every line of this run also goes to logs\setup-<date>.log ("Collect logs").
         Directory.CreateDirectory(LogCollector.LogsFolder);
@@ -755,4 +792,97 @@ public partial class MainWindow : Window
     }
 
     void Rebuild_Click(object sender, RoutedEventArgs e) => ShowPage(1);
+
+    // --- Japanese voices on the Ready page (tools/jp_voices.py; DEVLOG "Japanese voices") ---------
+    // Built from the player's own Japanese disc in about 10 s; no rebuild of the game needed.
+
+    static string VoicesArchive => System.IO.Path.Combine(Paths.LocalData, @"voices\ja\GEN5_ADX.AFS");
+    static bool VoicesBuilt => File.Exists(System.IO.Path.ChangeExtension(VoicesArchive, ".json")) && File.Exists(VoicesArchive);
+    static bool VoicesOn => SettingsIni.Get("SUIKODEN_VOICES") == "ja";
+    bool voicesBusy;
+
+    void ShowVoices(string? message = null)
+    {
+        VoicesBuild.Visibility = VoicesBuilt ? Visibility.Collapsed : Visibility.Visible;
+        VoicesSwitch.Visibility = VoicesBuilt ? Visibility.Visible : Visibility.Collapsed;
+        VoicesBuild.IsEnabled = VoicesSwitch.IsEnabled = !voicesBusy;
+        VoicesSwitch.Content = VoicesOn ? "Switch to English voices" : "Switch to Japanese voices";
+        ReadyVoices.Text = message ?? (!VoicesBuilt
+            ? "From your own Gensou Suikoden V disc image (SLPM-66286). The text stays English."
+            : VoicesOn ? "Installed and on. Movies keep their English voices."
+                       : "Installed, off: the game speaks English.");
+    }
+
+    async void VoicesBuild_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Disc image (*.iso)|*.iso|All files|*.*", Title = "Your Gensou Suikoden V (Japanese) disc image" };
+        if (dialog.ShowDialog(this) != true)
+            return;
+        await BuildVoices(dialog.FileName);
+    }
+
+    async Task BuildVoices(string iso)
+    {
+        var python = System.IO.Path.Combine(Paths.Root, @".venv\Scripts\python.exe");
+        if (!File.Exists(python))
+        {
+            ShowVoices("Build the game first (its Python environment is missing).");
+            return;
+        }
+        voicesBusy = true;
+        ShowVoices("Reading the Japanese disc…");
+        var info = new ProcessStartInfo(python)
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Paths.Root,
+        };
+        foreach (var a in new[] { "-I", System.IO.Path.Combine(Paths.Root, @"tools\jp_voices.py"), "build", "--jp-iso", iso, "--out", VoicesArchive })
+            info.ArgumentList.Add(a);
+        var last = "";
+        try
+        {
+            using var process = new Process { StartInfo = info };
+            void Line(string? text)
+            {
+                if (string.IsNullOrWhiteSpace(text))
+                    return;
+                last = text.Trim();
+                var progress = System.Text.RegularExpressions.Regex.Match(last, @"^\[(\d+)/(\d+)\]");
+                if (progress.Success)
+                    Dispatcher.Invoke(() => ReadyVoices.Text = $"Building the voice archive: {100 * int.Parse(progress.Groups[1].Value) / Math.Max(1, int.Parse(progress.Groups[2].Value))}%");
+            }
+            process.OutputDataReceived += (_, ev) => Line(ev.Data);
+            process.ErrorDataReceived += (_, ev) => Line(ev.Data);
+            process.Start();
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+            await process.WaitForExitAsync();
+            voicesBusy = false;
+            if (process.ExitCode != 0)
+            {
+                ShowVoices(last.Length > 0 ? last : "The voices could not be built.");
+                return;
+            }
+            SettingsIni.Set(new Dictionary<string, string> { ["SUIKODEN_VOICES"] = "ja" });
+            ShowVoices();
+        }
+        catch (Exception ex)
+        {
+            voicesBusy = false;
+            ShowVoices("The voices could not be built: " + ex.Message);
+        }
+    }
+
+    void VoicesSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            SettingsIni.Set(new Dictionary<string, string> { ["SUIKODEN_VOICES"] = VoicesOn ? "" : "ja" });
+            ShowVoices();
+        }
+        catch (Exception ex)
+        {
+            ShowVoices("The setting could not be saved: " + ex.Message);
+        }
+    }
 }

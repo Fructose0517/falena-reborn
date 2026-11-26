@@ -18,7 +18,11 @@ function(suikoden_patch_iop_cd_buffer iop_root)
     file(READ "${iop_root}/src/emulator/imports/iop_cdvd.cpp" cdvd)
     suikoden_replace_once(cdvd
         "#include \"iop_cdvd.h\""
-        "#include \"iop_cdvd.h\"\n#include \"iop-iso-search.h\"")
+        "#include \"iop_cdvd.h\"\n#include \"iop-iso-search.h\"\n#include \"disc-voices.h\"")
+    # Japanese voices (disc-voices.h): the rebuilt voice archive's sectors replace the US one's.
+    suikoden_replace_once(cdvd
+        "            if (!read || !memory.writeRam(destination, bytes.data(), bytes.size()))"
+        "            if (read)\n                suikoden::discVoicesPatchRead(lsn, bytes.data(), bytes.size());\n            if (!read || !memory.writeRam(destination, bytes.data(), bytes.size()))")
     suikoden_replace_once(cdvd
         "        ~Impl()\n        {\n            closeFiles();\n        }"
         "        ~Impl()\n        {\n            closeFiles();\n            if (fsvBuffer != 0u)\n                (void)memory.freeAllocation(fsvBuffer);\n        }")

@@ -6559,3 +6559,57 @@ Pitfall for development sessions: Windows programs started from the Claude deskt
 package identity, and a new folder they create under `%LOCALAPPDATA%` is redirected into
 `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\`, invisible from WSL and from normal programs.
 Create such folders from WSL first. Players are not affected.
+
+## Japanese voices (2026-11-26)
+
+The player can now hear the Japanese voices (Gensou Suikoden V, SLPM-66286) with the US game, built
+from their own Japanese disc. Nothing from either disc is shipped.
+
+**Where the voices are.** Both discs' `DATA.PAK` are CRI CVM archives ("ROFSBLD Ver.1.52"): a
+0x1800-byte header in front of an ISO 9660 volume. In it, `COMMON/GEN5_ADX.AFS` holds all music and
+voices: 4,382 entries on the US disc, 4,459 on the Japanese one, each with a name table (32-byte
+names, cut at different lengths on the two discs). The ELF opens it as `VOL_COM:gen5_adx.afs` with
+CRI ADXF, which reads the archive's table of contents from the disc and keeps one 16-bit sector count
+per entry in EE RAM (first sector 18, then the counts); clips are then read by index.
+
+**Pairing.** `tools/jp_voices.py` pairs entries by name (the part before the dot; a unique prefix
+when one table cut the name; repeated names in order): 4,375 of 4,382 US entries have a Japanese
+counterpart. The 7 others (5 `EC018C_02x_fx` effects, two `DUMMY.adx`) keep the US data. 227 paired
+entries are byte-identical (music), the rest differ.
+
+**Swap.** The tool writes `%LOCALAPPDATA%\Falena-Reborn\voices\ja\GEN5_ADX.AFS` in the US entry
+order with the Japanese clips (924 MB of data, padded to the US archive's 935,673,856 bytes so it fits
+in its place) and `GEN5_ADX.json` (its disc sectors, 1,039,451 + 456,872 on the US disc, and both
+sector-count tables). With `SUIKODEN_VOICES=ja` (PC Settings > Sound > Voices, applies at the next
+start), `tools/cmake/disc-voices.h` replaces the US archive's sectors in every finished disc read,
+on both paths (the EE stubs' `suikodenReadCdSectors` and the IOP CDVD `readSectors`). The game reads
+the rebuilt table of contents at boot and finds the Japanese clips. A missing or incomplete archive
+logs `[VOICES] ... English voices kept`.
+
+Save states hold ADXF's table as it was read at boot. After a load, the runtime searches EE RAM for
+the other language's table and swaps it (`[VOICES] save state: voice table switched ...`), so states
+work in both directions.
+
+Setup: `setup.ps1 -JapaneseIso FILE` builds the archive (about 10 s; the tool checks the disc's
+serial) and the setup window's Options page has "Japanese voices from my Japanese disc" (it also
+writes `SUIKODEN_VOICES=ja` to settings.ini). Players who already built the game use the Ready
+page's "Japanese voices" card: "Choose your Japanese disc" runs the tool with the build's Python
+environment (no rebuild, progress in the card) and turns the voices on; once built, the card
+switches between Japanese and English (settings.ini). The licence line moved from its card to the
+page's footer. Tested with a stub install (`FALENA_SETUP_AUTO_VOICES=<iso>` builds from the Ready
+page, saves `6-voices.png` and closes): the archive was byte-identical to the one built from WSL (the
+JSON differs only by its Windows line ending), and settings.ini got `SUIKODEN_VOICES=ja`.
+
+**Verified (`jpvoice-1619`):** from `solfalena-spu2` with Japanese voices, the save state's table
+was switched and the palace dialogue's disc reads all start at clip boundaries of the rebuilt archive
+(`NC001C_000_R`, `EC001C_000_R` to `_002_R`, and the music track `MU_CHA_005`). The game's audio
+(`SUIKODEN_AUDIO_DUMP`) matched each Japanese clip's decode (`tools/analysis/ahx_to_mp2.py` + ffmpeg)
+with a normalized correlation of 0.89-0.94; the English clips of the same entries gave 0.04-0.08.
+A state saved with Japanese voices (`jpsave-1621`, holds the Japanese table) loaded with English
+voices switched the table back, and the reads started at the US clip boundaries (`ensave-1622`).
+The builder refuses the US disc as the Japanese one. Not run end to end: a whole setup with
+`-JapaneseIso` (the step only calls the tool).
+
+Not checked: lip movement and text timing against the Japanese voices (the English text stays), and
+battle shouts. Voices inside movies (`MOVIE/*.PSS` PCM tracks, such as the boat scene) are still
+English: the Japanese disc's movies would need the same treatment (their sizes differ).

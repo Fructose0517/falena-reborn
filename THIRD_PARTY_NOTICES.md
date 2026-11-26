@@ -48,6 +48,6 @@ Uses the .NET runtime and WPF (MIT), installed on the PC; it bundles no third-pa
 - Suikoden V and its code and data belong to Konami. The player supplies their own disc; the
   recompiled code and everything extracted from the disc stay on their PC.
 - `address-lists/` holds function addresses recovered from the game (no code or data from it).
-- The HD texture pack is its author's work and is not distributed by this project.
+- The HD texture pack is Panda_Venom's work and is not distributed by this project.
 - Fonts: the title subtitle is drawn with the player's own Windows fonts (Candara, or Calibri,
   Segoe UI, Arial); none are shipped.

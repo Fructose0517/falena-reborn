@@ -19,6 +19,8 @@
     -HdPack <archive|url|default>: installs the PCSX2 HD texture pack into
     %LOCALAPPDATA%\Falena-Reborn\textures (a .7z/.zip you downloaded, a download link, or "default"
     for its author's link in hd-pack.json); skipped when a pack is already there.
+    -JapaneseIso <Japanese disc image>: builds the Japanese voices (Gensou Suikoden V, SLPM-66286)
+    into %LOCALAPPDATA%\Falena-Reborn\voices\ja; PC Settings > Voices switches the language.
 
     Everything made from your disc stays on this PC (private\, build\; both git-ignored). Never share
     or upload them.
@@ -32,6 +34,7 @@ param(
     [switch]$CheckOnly,             # only check the build tools (no disc needed); exit 0 when all are there
     [string]$ImportCard = "",       # a PCSX2 / PS2 memory card image (.ps2): its Suikoden V saves go into the game's card
     [string]$HdPack = "",           # the HD texture pack: an archive, a URL, or "default" (hd-pack.json)
+    [string]$JapaneseIso = "",      # the Japanese disc image: its voices replace the English ones
     [ValidateRange(1, 64)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
 )
 
@@ -207,6 +210,15 @@ if ($HdPack) {
     if (-not ((Test-Path $packDir) -and (Get-ChildItem $packDir -File | Select-Object -First 1))) {
         Step "Installing the HD texture pack" "hdpack"
         Invoke-Checked { & $venvPython tools\hd_pack.py install $HdPack --dest $packDir } "Installing the HD texture pack"
+    }
+}
+if ($JapaneseIso) {
+    # Japanese voices (tools/jp_voices.py, DEVLOG "Japanese voices"): built from the player's own disc.
+    $dataDir = if ($env:FALENA_SETUP_DATA_DIR) { $env:FALENA_SETUP_DATA_DIR } else { Join-Path $env:LOCALAPPDATA "Falena-Reborn" }
+    $voices = Join-Path $dataDir "voices\ja\GEN5_ADX.AFS"
+    if (-not (Test-Path ([IO.Path]::ChangeExtension($voices, ".json")))) {
+        Step "Building the Japanese voices" "voices"
+        Invoke-Checked { & $venvPython tools\jp_voices.py build --jp-iso $JapaneseIso --out $voices } "Building the Japanese voices"
     }
 }
 Step "Building the game (first time: about 15 minutes)" "build"

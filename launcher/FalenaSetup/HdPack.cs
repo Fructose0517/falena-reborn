@@ -6,6 +6,7 @@ namespace FalenaSetup;
 /// <summary>hd-pack.json: the HD texture pack's version, size, checksum and its author's link.</summary>
 public sealed class HdPack
 {
+    public string Author { get; init; } = "";
     public string Version { get; init; } = "";
     public string File { get; init; } = "";
     public long Size { get; init; }
@@ -23,7 +24,7 @@ public sealed class HdPack
             long L(string name) => r.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetInt64() : 0;
             return new HdPack
             {
-                Version = S("version"), File = S("file"), Size = L("size"), UnpackedSize = L("unpacked_size"),
+                Author = S("author"), Version = S("version"), File = S("file"), Size = L("size"), UnpackedSize = L("unpacked_size"),
                 Url = S("url"), Page = S("page"),
             };
         }

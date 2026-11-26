@@ -30,11 +30,24 @@ public static class SettingsIni
         },
     };
 
-    public static void Apply(Preset preset)
+    public static void Apply(Preset preset) => Set(Values(preset));
+
+    /// <summary>The value of NAME in settings.ini, or "" when it is not set.</summary>
+    public static string Get(string key)
+    {
+        var path = Paths.SettingsFile;
+        if (!File.Exists(path))
+            return "";
+        var line = File.ReadAllLines(path).LastOrDefault(l => l.TrimStart().StartsWith(key + "=", StringComparison.Ordinal));
+        return line == null ? "" : line[(line.IndexOf('=') + 1)..].Trim();
+    }
+
+    /// <summary>Sets NAME=value lines (an empty value removes the line).</summary>
+    public static void Set(IReadOnlyDictionary<string, string> values)
     {
         var path = Paths.SettingsFile;
         var lines = File.Exists(path) ? File.ReadAllLines(path).ToList() : new List<string>();
-        foreach (var (key, value) in Values(preset))
+        foreach (var (key, value) in values)
         {
             lines.RemoveAll(line => line.TrimStart().StartsWith(key + "=", StringComparison.Ordinal));
             if (value.Length > 0)

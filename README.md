@@ -37,6 +37,7 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
 - **HD textures**: PCSX2-format texture packs are used when present.
 - **60 fps** option, with the game's walking and timing corrected for it, and experimental frame
   interpolation.
+- **Japanese voices** from your own Japanese disc (Gensou Suikoden V), with the English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
@@ -73,7 +74,8 @@ Visual Studio's C++ Build Tools (several GB). It asks first.
 2. Choose your disc image. Setup checks that it is the right game and release.
 3. Let it check the build tools, and install the missing ones.
 4. Pick a picture preset (Original 4:3, Enhanced, Smooth 60 fps), whether to install the HD texture
-   pack, and optionally the PCSX2 memory card to import saves from.
+   pack, and optionally the PCSX2 memory card to import saves from and your Japanese disc image
+   for Japanese voices.
 5. Build. The first build takes about 25 minutes on an 8-core PC; you can stop and resume it.
 6. Press **Play**.
 
@@ -102,13 +104,19 @@ full screen and F3 shows the frame rate.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, rendering resolution, HD textures,
-frame rate, frame interpolation, volume and a voice filter. They are saved in
+frame rate, frame interpolation, volume, a voice filter and the voice language. They are saved in
 `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
-**HD textures:** the setup window installs the community's PCSX2 HD texture pack for SLUS-21291,
+**HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have
 it. This project does not host the pack. You can also unpack any PCSX2 pack for SLUS-21291 into
 `%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself.
+
+**Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
+setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options
+page, or later from the *Japanese voices* card next to Play, without rebuilding). Only its voices
+are used; the text stays English. *PC Settings > Voices* switches the language at the next start.
+Voices inside movies are still English.
 
 **Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.
@@ -137,6 +145,8 @@ layout, the build and the rules (most importantly, never commit anything from th
   JIT, SPU2 sound model and fixes were adopted here.
 - [paraLLEl-GS](https://github.com/Arntzen-Software/parallel-gs), the Vulkan GS renderer.
 - [PCSX2](https://pcsx2.net), the reference everything was compared against.
+- Panda_Venom for the [Suikoden V HD Remaster widescreen texture pack](https://gbatemp.net/threads/suikoden-v-usa-hd-remaster-widescreen-texture-pack.609820/)
+  (PCSX2), which setup can install from their download link.
 - [Kenney](https://kenney.nl/assets/input-prompts) for the button prompt icons.
 - All other components are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
