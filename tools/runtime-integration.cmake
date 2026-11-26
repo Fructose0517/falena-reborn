@@ -112,7 +112,9 @@ function(suikoden_attach_generated_code)
             const char *aspect = std::getenv("SUIKODEN_ASPECT");
             const int width = (aspect && std::string(aspect) == "square") ? HOST_WINDOW_WIDTH
                               : (g_suikodenWidescreen ? HOST_WINDOW_HEIGHT * 16 / 9 : HOST_WINDOW_HEIGHT * 4 / 3);
-            InitWindow(width, HOST_WINDOW_HEIGHT, title);
+            // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (README "Rename: Falena Reborn").
+            (void)title;
+            InitWindow(width, HOST_WINDOW_HEIGHT, "Falena Reborn");
         }
         InitAudioDevice();
 ]=])
@@ -1047,7 +1049,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
         endif()
     endforeach()
     target_include_directories(ps2EntryRunner PRIVATE "${SUIKODEN_GENERATED_DIR}")
-    set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "Suikoden5")
+    set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "FalenaReborn")
     # Last: build on every other build copy (SPU2 before the save-state appendices).
     suikoden_setup_spu2()
     suikoden_setup_savestate("${CMAKE_SOURCE_DIR}/ps2xRuntime" "${CMAKE_SOURCE_DIR}/ps2xIOP")

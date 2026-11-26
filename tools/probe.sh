@@ -164,7 +164,7 @@ if ((skip_intro)); then
 fi
 iso="$(ls "$root"/private/disc/*.iso | head -1)"
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
-exe="$local_app\\Suikoden5-PC\\build\\windows-runtime\\ps2xRuntime\\Suikoden5.exe"
+exe="$local_app\\Suikoden5-PC\\build\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe"
 win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"
 cd "$win_tmp" # cmd.exe and the linker cannot run from a UNC working directory
 

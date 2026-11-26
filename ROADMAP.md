@@ -1,4 +1,4 @@
-# Suikoden5-PC roadmap
+# Falena Reborn roadmap
 
 Tracked plan for the port. README.md remains the source of truth for what is
 verified (with evidence in `private/attempts/`); this file lists what is planned
@@ -163,7 +163,7 @@ player's machine from their own ISO.
 | Cleanup: tests | `suikoden_priority_test`, `suikoden_gs_rasterization_test`, `suikoden_gs_replay` and `suikoden_vu1_replay` link and run again (hook stubs, README "Test executables link again"). Open: `suikoden_vu1_replay` differs from the harbour corpus recorded before the VU1 JIT (1-ulp results near FLT_MAX) | done; VU1 corpus to re-check |
 | Cleanup: debug vs player features | Keep probe scripts and diagnostic `SUIKODEN_*` switches as developer tools; fast-forward becomes debug-only (user decision); user-facing switches become settings shown in the menu | todo |
 | Cleanup: privacy | No personal paths or attempt names in shipped code or messages | todo |
-| Name: "Falena Reborn" (user decision 2026-11-25) | Title subtitle done: the HD pack's "HD REMASTER" is redrawn as "FALENA REBORN EDITION" at load time (README "Title subtitle"). Open: rename the project (window title, executable/launcher names, README, repository) | in progress |
+| Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (README "Title subtitle"), repository `dreadloke/falena-reborn`, window title and `FalenaReborn.exe`, README title (README "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
 | Open question | Whether the first release offers frame interpolation as an option or waits until its remaining faint lines are gone | to decide |
 
 ## Known issues

@@ -12,7 +12,7 @@ public static class Paths
 
     public static string SetupScript => Path.Combine(Root, "setup.ps1");
     public static string StateFile => Path.Combine(Root, ".setup.json");
-    public static string GameExe => Path.Combine(Root, @"build\windows-runtime\ps2xRuntime\Suikoden5.exe");
+    public static string GameExe => Path.Combine(Root, @"build\windows-runtime\ps2xRuntime\FalenaReborn.exe");
     public static string PlayScript => Path.Combine(Root, @"tools\play.ps1");
     public static string SavesFolder => Path.Combine(Root, @"private\game\mc0");
     public static string LocalData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Suikoden5-PC");

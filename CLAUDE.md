@@ -1,4 +1,4 @@
-# Suikoden5-PC: instructions for agents
+# Falena Reborn (Suikoden5-PC): instructions for agents
 
 Static recompilation of the US Suikoden V PS2 ELF (`SLUS_212.91`) to a native
 Windows x64 runtime, using PS2Recomp. **README.md is the source of truth** (ROADMAP.md tracks planned work and
@@ -313,6 +313,7 @@ before changing anything. Every claim there is backed by an archived run in
   `runtime/suikoden5_profiler.cpp`.
 - Setup window: `launcher/FalenaSetup/` (WPF over `setup.ps1`'s `FALENA_SETUP_MACHINE=1` lines; `dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <project folder>`; test with `FALENA_SETUP_SHOT`/`FALENA_SETUP_AUTO`, README "Setup window").
 - Players: `setup.ps1 -Iso ...` (resumable full build from the disc; reads the committed `address-lists/`: after re-exporting ranges from Ghidra, copy `private/config/instruction-ranges.csv` and `private/overlays/ranges/*.csv` there, `tests/test_address_lists.py` checks) and `Play.bat` (README "Setup for players").
+- The game executable is `FalenaReborn.exe` (was `Suikoden5.exe`; window title "Falena Reborn"); internal names stay `SUIKODEN_*` / `Suikoden5-PC` (README "Rename: Falena Reborn"). Remote: `origin` = github.com/dreadloke/falena-reborn (public); push only when asked.
 - Day to day, `tools/rebuild-windows.ps1` rebuilds the configured build directory
   incrementally; `tools/build-windows.ps1 -Stage Tools|Runtime` configures from
   scratch (recompiler tools / game).

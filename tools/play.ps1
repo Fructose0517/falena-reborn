@@ -3,7 +3,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $statePath = Join-Path $root ".setup.json"
-$exe = Join-Path $root "build\windows-runtime\ps2xRuntime\Suikoden5.exe"
+$exe = Join-Path $root "build\windows-runtime\ps2xRuntime\FalenaReborn.exe"
 $elf = Join-Path $root "private\game\SLUS_212.91"
 if (-not (Test-Path $statePath) -or -not (Test-Path $exe) -or -not (Test-Path $elf)) {
     Write-Host "The game is not built yet: run setup.ps1 first." -ForegroundColor Red

@@ -1,4 +1,11 @@
-# Suikoden V - Windows x64 recompilation experiment
+# Falena Reborn
+
+Suikoden V (PlayStation 2) rebuilt as a native Windows game from your own disc: a static
+recompilation of the US release (SLUS-21291) with a Vulkan renderer, widescreen, HD textures,
+60 fps and PC settings. To play: run `FalenaRebornSetup.exe` (or `setup.ps1 -Iso <your disc
+image>`), then Play (README "Setup for players", "Setup window"). The repository was called
+Suikoden5-PC; internal names (`SUIKODEN_*` settings, `runtime/suikoden5_*`, the
+`%LOCALAPPDATA%\Suikoden5-PC` folder) keep that name.
 
 **Licence:** this project's own code is free software under the GNU General Public License,
 version 3 or (at your option) any later version (GPL-3.0-or-later; text in `LICENSE`). It builds on
@@ -6456,4 +6463,15 @@ No driver, no card or a card lacking something gives an amber line naming what i
 
 Also: in the window, a failed step now ends with "then try again" (the button) instead of "run
 setup.ps1 again".
+
+## Rename: Falena Reborn (2026-11-26)
+
+User decision: the project is "Falena Reborn" (repository `dreadloke/falena-reborn`). Visible names
+changed: the game window's title is "Falena Reborn" (was PS2Recomp's "PS2-Recomp | SLUS_212.91", set
+in the `InitWindow` build-copy patch of `tools/runtime-integration.cmake`), the game executable is
+`FalenaReborn.exe` (was `Suikoden5.exe`; `tools/probe.sh`, `tools/play.ps1`, `tools/smoke-windows.ps1`,
+the setup window and `setup.ps1` follow), the README title. The title screen already reads "Falena
+Reborn Edition" (README "Title subtitle"). Kept on purpose: `SUIKODEN_*` environment and settings
+names, source file names, and `%LOCALAPPDATA%\Suikoden5-PC` (settings.ini, HD textures, the dev build
+folder), so existing settings and installs keep working.
 

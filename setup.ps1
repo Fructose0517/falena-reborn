@@ -11,7 +11,7 @@
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
        the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
        recompiles the game's code from the shipped address lists (address-lists\) and builds
-       Suikoden5.exe. The first run takes about 25 minutes on an 8-core PC; later runs only redo what
+       FalenaReborn.exe. The first run takes about 25 minutes on an 8-core PC; later runs only redo what
        changed.
     3. Remembers the disc path in .setup.json for Play.bat.
     -ImportCard <Mcd001.ps2>: copies the Suikoden V saves of a PCSX2 memory card into the game's card

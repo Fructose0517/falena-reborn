@@ -16,7 +16,7 @@ if (-not $Executable) {
     } else {
         Join-Path $root "build"
     }
-    $Executable = Join-Path $buildRoot "windows-runtime\ps2xRuntime\Suikoden5.exe"
+    $Executable = Join-Path $buildRoot "windows-runtime\ps2xRuntime\FalenaReborn.exe"
 }
 $elf = Join-Path $root "private\game\SLUS_212.91"
 if (-not (Test-Path $Executable) -or -not (Test-Path $elf)) {
