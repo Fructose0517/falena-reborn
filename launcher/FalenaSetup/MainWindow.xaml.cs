@@ -1,0 +1,566 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Microsoft.Win32;
+
+namespace FalenaSetup;
+
+public partial class MainWindow : Window
+{
+    static readonly string[] StepNames = { "Your disc", "Build tools", "Options", "Build", "Play" };
+    Grid[] pages = Array.Empty<Grid>();
+    int page;
+    string isoPath = "";
+    bool needsInstall;
+    Process? setup;
+    bool stopping;
+
+    // Build progress: setup.ps1's steps (@@STEP ids) with their weight in seconds, measured on a
+    // fresh setup (README "Setup for players"); the long compiles report "[n/total]" lines.
+    sealed class Phase
+    {
+        public string Label = "";
+        public string[] Ids = Array.Empty<string>();
+        public double Seconds;
+        public TextBlock? Time;
+        public Border? Icon;
+        public TextBlock? Text;
+        public DateTime? Started;
+        public bool Done;
+    }
+    List<Phase> phases = new();
+    Phase? current;
+    double currentFraction;
+    DateTime buildStarted;
+    readonly System.Windows.Threading.DispatcherTimer clock = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        pages = new[] { PageDisc, PageTools, PageOptions, PageBuild, PageReady };
+        clock.Tick += (_, _) => UpdateBuildTimes();
+        isoPath = Paths.SavedIso() ?? "";
+        UpdatePresetCards();
+        ShowPage(Paths.GameBuilt && File.Exists(isoPath) && auto == null ? 4 : 0);
+        IsoBox.Text = auto ?? isoPath;
+        if (shotDir != null)
+            new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(60), System.Windows.Threading.DispatcherPriority.Background,
+                (_, _) => { if (page == 3) Shot($"4-build-{(int)(DateTime.Now - buildStarted).TotalMinutes:00}min"); }, Dispatcher).Start();
+    }
+
+    // Test switches (README "Setup window"): FALENA_SETUP_SHOT=<dir> saves a PNG of the window at
+    // each page and every minute of the build; FALENA_SETUP_AUTO=<iso> goes through the pages by
+    // itself (disc, tools, options with their defaults, build); FALENA_SETUP_AUTO_EXIT=1 closes it
+    // on the Ready page.
+    readonly string? shotDir = Environment.GetEnvironmentVariable("FALENA_SETUP_SHOT") is { Length: > 0 } d ? d : null;
+    readonly string? auto = Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO") is { Length: > 0 } a ? a : null;
+
+    void Shot(string name)
+    {
+        if (shotDir == null)
+            return;
+        // Rendered now (layout updated first): auto mode moves to the next page right after.
+        {
+            var root = (FrameworkElement)Content;
+            root.UpdateLayout();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(root);
+            var encoder = new System.Windows.Media.Imaging.PngBitmapEncoder();
+            encoder.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bitmap));
+            Directory.CreateDirectory(shotDir);
+            using var file = File.Create(System.IO.Path.Combine(shotDir, name + ".png"));
+            encoder.Save(file);
+        }
+    }
+
+    // --- Pages and the sidebar -------------------------------------------------------------------
+
+    void ShowPage(int index)
+    {
+        page = index;
+        for (var i = 0; i < pages.Length; ++i)
+            pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+        StepList.Children.Clear();
+        for (var i = 0; i < StepNames.Length; ++i)
+            StepList.Children.Add(SideStep(i, index));
+        SideNote.Text = index == 4 ? "Version 0.1 · built on this PC" : "Everything made from your disc stays on this PC.";
+        if (index == 1)
+            _ = CheckTools();
+        if (index == 2)
+        {
+            HdStatus.Text = HdText();
+            Shot("3-options");
+            if (auto != null)
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => Build_Click(this, new RoutedEventArgs()));
+        }
+        if (index == 4)
+        {
+            ReadyIso.Text = isoPath;
+            ReadyHd.Text = HdText();
+            Shot("5-ready");
+            if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "1")
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
+        }
+    }
+
+    UIElement SideStep(int i, int active)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        var box = new Border { Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(6), Child = row };
+        UIElement badge;
+        if (i < active)
+            badge = Tick(22, (Brush)FindResource("Good"));
+        else
+        {
+            var circle = new Border
+            {
+                Width = 22, Height = 22, CornerRadius = new CornerRadius(11),
+                Background = i == active ? (Brush)FindResource("Gold") : Brushes.Transparent,
+                BorderBrush = i == active ? Brushes.Transparent : (Brush)FindResource("Field"),
+                BorderThickness = new Thickness(1),
+                Child = new TextBlock
+                {
+                    Text = (i + 1).ToString(), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                    Foreground = i == active ? (Brush)FindResource("Ground") : (Brush)FindResource("Faint"),
+                },
+            };
+            badge = circle;
+        }
+        row.Children.Add(badge);
+        row.Children.Add(new TextBlock
+        {
+            Text = StepNames[i], Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
+            FontWeight = i == active ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = i == active ? (Brush)FindResource("Bright") : i < active ? (Brush)FindResource("Muted") : (Brush)FindResource("Faint"),
+        });
+        if (i == active)
+            box.Background = new SolidColorBrush(Color.FromRgb(0x1C, 0x25, 0x2D));
+        box.Margin = new Thickness(0, 0, 0, 2);
+        row.Margin = new Thickness(0);
+        return box;
+    }
+
+    static UIElement Tick(double size, Brush brush) => new System.Windows.Shapes.Path
+    {
+        Data = Geometry.Parse("M5,12.5 L9.5,17 L19,7.5"), Stroke = brush, StrokeThickness = 2.4,
+        StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+        Width = size, Height = size, Stretch = Stretch.None, VerticalAlignment = VerticalAlignment.Center,
+        RenderTransform = new ScaleTransform(size / 24, size / 24),
+    };
+
+    void Back_Click(object sender, RoutedEventArgs e) => ShowPage(Math.Max(0, page - 1));
+
+    // --- 1. Disc ---------------------------------------------------------------------------------
+
+    void Browse_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Disc image (*.iso)|*.iso|All files|*.*", Title = "Your Suikoden V disc image" };
+        if (dialog.ShowDialog(this) == true)
+            IsoBox.Text = dialog.FileName;
+    }
+
+    int checkSerial;
+    async void IsoBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        var path = IsoBox.Text.Trim().Trim('"');
+        var serial = ++checkSerial;
+        DiscContinue.IsEnabled = false;
+        if (path.Length == 0)
+        {
+            DiscPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+        ShowDisc(null, "Checking…", "");
+        var result = await Task.Run(() => IsoCheck.Check(path));
+        if (serial != checkSerial)
+            return; // (the path changed meanwhile)
+        ShowDisc(result.Ok, result.Headline, result.Ok ? $"{result.Size / 1e9:0.0} GB · {result.Detail}" : result.Detail);
+        if (result.Ok)
+            isoPath = path;
+        DiscContinue.IsEnabled = result.Ok;
+        Shot(result.Ok ? "1-disc" : "1-disc-refused");
+        if (auto != null && result.Ok)
+            ShowPage(1);
+    }
+
+    void ShowDisc(bool? ok, string headline, string detail)
+    {
+        DiscPanel.Visibility = Visibility.Visible;
+        DiscPanel.Background = new SolidColorBrush(ok == true ? Color.FromRgb(0x12, 0x20, 0x1A) : ok == false ? Color.FromRgb(0x24, 0x15, 0x13) : Color.FromRgb(0x16, 0x1D, 0x24));
+        DiscPanel.BorderBrush = new SolidColorBrush(ok == true ? Color.FromRgb(0x2E, 0x4A, 0x3A) : ok == false ? Color.FromRgb(0x5A, 0x30, 0x2A) : Color.FromRgb(0x25, 0x30, 0x39));
+        DiscHeadline.Text = headline;
+        DiscHeadline.Foreground = new SolidColorBrush(ok == true ? Color.FromRgb(0xCD, 0xEB, 0xD8) : ok == false ? Color.FromRgb(0xF2, 0xC4, 0xBC) : Color.FromRgb(0xE8, 0xE4, 0xD8));
+        DiscDetail.Text = detail;
+        DiscDetail.Foreground = new SolidColorBrush(ok == true ? Color.FromRgb(0xA9, 0xC2, 0xB3) : ok == false ? Color.FromRgb(0xD9, 0xA9, 0xA1) : Color.FromRgb(0x9A, 0xA5, 0xAE));
+    }
+
+    void DiscContinue_Click(object sender, RoutedEventArgs e) => ShowPage(1);
+
+    // --- 2. Build tools ----------------------------------------------------------------------------
+
+    static readonly (string Name, string Detail)[] Tools =
+    {
+        ("Git", ""), ("Python", "3.11 or newer"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
+    };
+
+    void CheckTools_Click(object sender, RoutedEventArgs e) => _ = CheckTools();
+
+    async Task CheckTools()
+    {
+        ToolsContinue.IsEnabled = false;
+        ToolRows.Children.Clear();
+        ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
+        foreach (var tool in Tools)
+            ToolRows.Children.Add(ToolRow(tool.Name, "Checking…", "", false, null, tool.Detail));
+        var missing = new Dictionary<string, string>();
+        var (code, _) = await RunScript(new[] { "-CheckOnly" }, line =>
+        {
+            if (line.StartsWith("@@MISSING ", StringComparison.Ordinal))
+            {
+                var parts = line[10..].Split('|');
+                missing[parts[0]] = parts.Length > 1 ? parts[1] : "";
+            }
+        });
+        ToolRows.Children.Clear();
+        ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
+        double totalMb = 0;
+        foreach (var tool in Tools)
+        {
+            var hit = missing.FirstOrDefault(m => m.Key.StartsWith(tool.Name, StringComparison.OrdinalIgnoreCase));
+            var isMissing = hit.Key != null;
+            ToolRows.Children.Add(ToolRow(isMissing ? hit.Key! : tool.Name, isMissing ? "Missing" : "Installed", isMissing ? hit.Value : "—", false, isMissing, tool.Detail));
+            if (isMissing)
+                totalMb += SizeMb(hit.Value);
+        }
+        needsInstall = missing.Count > 0;
+        DownloadTotal.Text = needsInstall ? (totalMb >= 1000 ? $"about {totalMb / 1000:0.0} GB" : $"about {totalMb:0} MB") : "nothing";
+        var drive = new DriveInfo(System.IO.Path.GetPathRoot(Paths.Root) ?? "C:\\");
+        FreeLabel.Text = $"Free on {drive.Name.TrimEnd('\\')}";
+        FreeSpace.Text = drive.IsReady ? $"{drive.AvailableFreeSpace / 1e9:0} GB" : "?";
+        ToolsContinue.Content = needsInstall ? "Install and continue" : "Continue";
+        ToolsNote.Visibility = needsInstall ? Visibility.Visible : Visibility.Collapsed;
+        ToolsContinue.IsEnabled = code == 0 || code == 2; // 2: some missing (installed during the build)
+        Shot("2-tools");
+        if (auto != null && ToolsContinue.IsEnabled && !needsInstall)
+            ShowPage(2);
+    }
+
+    static double SizeMb(string text)
+    {
+        var m = Regex.Match(text, @"([\d.]+)\s*(MB|GB)", RegexOptions.IgnoreCase);
+        if (!m.Success)
+            return 0;
+        var v = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+        return m.Groups[2].Value.Equals("GB", StringComparison.OrdinalIgnoreCase) ? v * 1000 : v;
+    }
+
+    UIElement ToolRow(string name, string status, string size, bool header, bool? missing, string detail = "")
+    {
+        var grid = new Grid { Margin = new Thickness(18, header ? 12 : 14, 18, header ? 12 : 14) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1.6, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        var nameBlock = new StackPanel();
+        nameBlock.Children.Add(new TextBlock { Text = name, FontSize = header ? 12 : 14, FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal, Foreground = header ? (Brush)FindResource("Faint") : (Brush)FindResource("Text") });
+        if (detail.Length > 0)
+            nameBlock.Children.Add(new TextBlock { Text = detail, FontSize = 12, Foreground = (Brush)FindResource("Faint") });
+        grid.Children.Add(nameBlock);
+        var statusBlock = new TextBlock
+        {
+            Text = status, FontSize = header ? 12 : 14, FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal,
+            Foreground = header ? (Brush)FindResource("Faint") : missing == true ? new SolidColorBrush(Color.FromRgb(0xF0, 0xC9, 0x87)) : missing == false ? new SolidColorBrush(Color.FromRgb(0x8F, 0xD4, 0xAE)) : (Brush)FindResource("Muted"),
+        };
+        Grid.SetColumn(statusBlock, 1);
+        grid.Children.Add(statusBlock);
+        var sizeBlock = new TextBlock { Text = size, FontSize = header ? 12 : 14, FontWeight = header ? FontWeights.SemiBold : FontWeights.Normal, Foreground = header ? (Brush)FindResource("Faint") : (Brush)FindResource("Muted") };
+        Grid.SetColumn(sizeBlock, 2);
+        grid.Children.Add(sizeBlock);
+        return new Border
+        {
+            Child = grid, Background = header ? (Brush)FindResource("Panel") : Brushes.Transparent,
+            BorderBrush = (Brush)FindResource("Line"), BorderThickness = new Thickness(0, header ? 0 : 1, 0, 0),
+        };
+    }
+
+    void ToolsContinue_Click(object sender, RoutedEventArgs e) => ShowPage(2);
+
+    // --- 3. Options --------------------------------------------------------------------------------
+
+    void Preset_Checked(object sender, RoutedEventArgs e) => UpdatePresetCards();
+
+    void UpdatePresetCards()
+    {
+        // (Checked fires while the window loads, before every card exists)
+        if (PresetOriginalCard == null || PresetEnhancedCard == null || PresetSmoothCard == null ||
+            PresetOriginal == null || PresetEnhanced == null || PresetSmooth == null)
+            return;
+        foreach (var (card, radio) in new[] { (PresetOriginalCard, PresetOriginal), (PresetEnhancedCard, PresetEnhanced), (PresetSmoothCard, PresetSmooth) })
+        {
+            var on = radio.IsChecked == true;
+            card.BorderBrush = on ? (Brush)FindResource("Gold") : (Brush)FindResource("Field");
+            card.Background = new SolidColorBrush(on ? Color.FromRgb(0x1F, 0x1A, 0x10) : Color.FromRgb(0x16, 0x1D, 0x24));
+        }
+    }
+
+    static string HdText() => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any()
+        ? "Installed: used by Enhanced and Smooth."
+        : "Not installed: the game shows its original textures. (Downloading the pack from setup comes in a later version.)";
+
+    // --- 4. Build ----------------------------------------------------------------------------------
+
+    void Build_Click(object sender, RoutedEventArgs e)
+    {
+        var preset = PresetOriginal.IsChecked == true ? SettingsIni.Preset.Original
+            : PresetSmooth.IsChecked == true ? SettingsIni.Preset.Smooth : SettingsIni.Preset.Enhanced;
+        try
+        {
+            SettingsIni.Apply(preset);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "The picture settings could not be saved: " + ex.Message, "Falena Reborn Setup");
+        }
+        ShowPage(3);
+        _ = RunBuild();
+    }
+
+    async Task RunBuild()
+    {
+        var gentle = Gentle.IsChecked == true;
+        var jobs = Math.Max(1, (Environment.ProcessorCount - 2) / (gentle ? 2 : 1));
+        var buildFactor = gentle ? 2.0 : 1.0;
+        phases = new List<Phase>
+        {
+            new() { Label = needsInstall ? "Installing the build tools" : "Checking the build tools", Ids = new[] { "tools-check", "install", "venv" }, Seconds = needsInstall ? 900 : 10 },
+            new() { Label = "Fetching the recompiler and the GPU renderer", Ids = new[] { "fetch" }, Seconds = 160 },
+            new() { Label = "Building the recompiler", Ids = new[] { "recompiler" }, Seconds = 80 * buildFactor },
+            new() { Label = "Checking and reading your disc", Ids = new[] { "disc", "overlays" }, Seconds = 62 },
+            new() { Label = "Recompiling the game's code", Ids = new[] { "recompile", "overlay", "cddriver" }, Seconds = 108 },
+            new() { Label = "Compiling the game", Ids = new[] { "build" }, Seconds = 1300 * buildFactor },
+        };
+        BuildSteps.Children.Clear();
+        foreach (var phase in phases)
+            BuildSteps.Children.Add(PhaseRow(phase));
+        BuildLog.Clear();
+        BuildError.Text = "";
+        BuildRetry.Visibility = Visibility.Collapsed;
+        BuildStop.Visibility = Visibility.Visible;
+        BuildBar.Value = 0;
+        current = null;
+        currentFraction = 0;
+        stopping = false;
+        buildStarted = DateTime.Now;
+        clock.Start();
+        var args = new List<string> { "-Iso", isoPath, "-Jobs", jobs.ToString() };
+        if (needsInstall)
+            args.Add("-InstallPrerequisites");
+        string? failure = null;
+        var (code, _) = await RunScript(args, line =>
+        {
+            if (line.StartsWith("@@STEP ", StringComparison.Ordinal))
+                StartPhase(line[7..].Trim());
+            else if (line.StartsWith("@@FAIL ", StringComparison.Ordinal))
+                failure = line[7..].Trim();
+            else
+            {
+                var m = Regex.Match(line, @"^\[(\d+)/(\d+)\]");
+                if (m.Success && current != null)
+                    currentFraction = double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value));
+                AppendLog(line);
+            }
+            UpdateProgress();
+        });
+        clock.Stop();
+        setup = null;
+        if (code == 0 && current?.Ids.Contains("build") == true)
+        {
+            foreach (var phase in phases)
+                MarkDone(phase);
+            ReadyNote.Text = $"Built in {(DateTime.Now - buildStarted):m\\:ss}. Full screen and the other PC settings: R1 on the game's Options screen.";
+            ShowPage(4);
+            return;
+        }
+        BuildStop.Visibility = Visibility.Collapsed;
+        BuildRetry.Visibility = Visibility.Visible;
+        BuildError.Text = stopping ? "Stopped. Setup carries on where it stopped next time."
+            : failure ?? $"Setup stopped with an error (exit code {code}). The details are above.";
+        Shot("4-build-error");
+    }
+
+    UIElement PhaseRow(Phase phase)
+    {
+        var grid = new Grid { Margin = new Thickness(0, 5, 0, 5) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        phase.Icon = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(2), BorderBrush = (Brush)FindResource("Field"), HorizontalAlignment = HorizontalAlignment.Left };
+        grid.Children.Add(phase.Icon);
+        phase.Text = new TextBlock { Text = phase.Label, Foreground = (Brush)FindResource("Faint") };
+        Grid.SetColumn(phase.Text, 1);
+        grid.Children.Add(phase.Text);
+        phase.Time = new TextBlock { Text = "waiting", FontSize = 12, Foreground = new SolidColorBrush(Color.FromRgb(0x8D, 0x98, 0xA1)) };
+        Grid.SetColumn(phase.Time, 2);
+        grid.Children.Add(phase.Time);
+        return grid;
+    }
+
+    void StartPhase(string id)
+    {
+        var next = phases.FirstOrDefault(p => p.Ids.Contains(id));
+        if (next == null)
+            return;
+        if (next == current)
+            return; // (an overlay after another one: same phase)
+        // Steps before it are done (setup.ps1 skips finished ones without a line).
+        foreach (var phase in phases.TakeWhile(p => p != next))
+            MarkDone(phase);
+        current = next;
+        currentFraction = 0;
+        next.Started = DateTime.Now;
+        next.Icon!.BorderBrush = (Brush)FindResource("Gold");
+        next.Text!.Foreground = (Brush)FindResource("Bright");
+        next.Text.FontWeight = FontWeights.SemiBold;
+        BuildCurrent.Text = next.Label;
+        if (id == "done")
+            return;
+    }
+
+    void MarkDone(Phase phase)
+    {
+        if (phase.Done)
+            return;
+        phase.Done = true;
+        var grid = (Grid)phase.Icon!.Parent;
+        grid.Children.Remove(phase.Icon);
+        var tick = Tick(18, (Brush)FindResource("Good"));
+        grid.Children.Add(tick);
+        phase.Text!.Foreground = (Brush)FindResource("Muted");
+        phase.Text.FontWeight = FontWeights.Normal;
+        phase.Time!.Text = phase.Started is { } s ? $"{(DateTime.Now - s):m\\:ss}" : "already done";
+    }
+
+    void UpdateProgress()
+    {
+        if (current == null)
+            return;
+        double total = phases.Sum(p => p.Seconds), done = 0;
+        foreach (var phase in phases)
+        {
+            if (phase == current)
+            {
+                done += phase.Seconds * Math.Clamp(currentFraction, 0, 1);
+                break;
+            }
+            done += phase.Seconds;
+        }
+        BuildBar.Value = 100 * done / total;
+        var left = Math.Max(1, (total - done) / 60);
+        BuildLeft.Text = $"about {left:0} minute{(left >= 1.5 ? "s" : "")} left";
+    }
+
+    void UpdateBuildTimes()
+    {
+        if (current is { Started: { } started, Done: false })
+            current.Time!.Text = $"{(DateTime.Now - started):m\\:ss}";
+    }
+
+    readonly Queue<string> logLines = new();
+    void AppendLog(string line)
+    {
+        if (string.IsNullOrWhiteSpace(line))
+            return;
+        logLines.Enqueue(line);
+        while (logLines.Count > 200)
+            logLines.Dequeue();
+        BuildLog.Text = string.Join(Environment.NewLine, logLines);
+        BuildLog.ScrollToEnd();
+    }
+
+    void Stop_Click(object sender, RoutedEventArgs e)
+    {
+        stopping = true;
+        try
+        {
+            setup?.Kill(entireProcessTree: true);
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (setup is { HasExited: false })
+        {
+            if (MessageBox.Show(this, "Stop the build? Setup carries on where it stopped next time.", "Falena Reborn Setup",
+                                MessageBoxButton.YesNo) != MessageBoxResult.Yes)
+            {
+                e.Cancel = true;
+                return;
+            }
+            Stop_Click(this, new RoutedEventArgs());
+        }
+        base.OnClosing(e);
+    }
+
+    // setup.ps1 with FALENA_SETUP_MACHINE=1; every output line goes to onLine on the UI thread.
+    async Task<(int Code, string Output)> RunScript(IEnumerable<string> args, Action<string> onLine)
+    {
+        var info = new ProcessStartInfo("powershell.exe")
+        {
+            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Paths.Root,
+        };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.SetupScript }.Concat(args))
+            info.ArgumentList.Add(a);
+        info.Environment["FALENA_SETUP_MACHINE"] = "1";
+        var process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        void Forward(string? text)
+        {
+            if (text != null)
+                Dispatcher.Invoke(() => onLine(text));
+        }
+        process.OutputDataReceived += (_, e) => Forward(e.Data);
+        process.ErrorDataReceived += (_, e) => Forward(e.Data);
+        try
+        {
+            process.Start();
+        }
+        catch (Exception ex)
+        {
+            onLine("@@FAIL Windows PowerShell could not be started: " + ex.Message);
+            return (-1, "");
+        }
+        if (args.Contains("-Iso"))
+            setup = process;
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        await process.WaitForExitAsync();
+        return (process.ExitCode, "");
+    }
+
+    // --- 5. Ready ----------------------------------------------------------------------------------
+
+    void Play_Click(object sender, RoutedEventArgs e)
+    {
+        var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Paths.Root };
+        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.PlayScript })
+            info.ArgumentList.Add(a);
+        Process.Start(info);
+        WindowState = WindowState.Minimized;
+    }
+
+    void Saves_Click(object sender, RoutedEventArgs e)
+    {
+        Directory.CreateDirectory(Paths.SavesFolder);
+        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Paths.SavesFolder}\"") { UseShellExecute = true });
+    }
+
+    void ChangeDisc_Click(object sender, RoutedEventArgs e) => ShowPage(0);
+
+    void Rebuild_Click(object sender, RoutedEventArgs e) => ShowPage(1);
+}

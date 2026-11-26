@@ -1,0 +1,48 @@
+using System.IO;
+using System.Text.Json;
+
+namespace FalenaSetup;
+
+/// <summary>Where the project and its outputs are, and the state setup.ps1 keeps (.setup.json).</summary>
+public static class Paths
+{
+    // The project folder: the first folder above the exe that holds setup.ps1 (the exe sits in it
+    // when released, under launcher\FalenaSetup\bin\... while developing).
+    public static readonly string Root = FindRoot();
+
+    public static string SetupScript => Path.Combine(Root, "setup.ps1");
+    public static string StateFile => Path.Combine(Root, ".setup.json");
+    public static string GameExe => Path.Combine(Root, @"build\windows-runtime\ps2xRuntime\Suikoden5.exe");
+    public static string PlayScript => Path.Combine(Root, @"tools\play.ps1");
+    public static string SavesFolder => Path.Combine(Root, @"private\game\mc0");
+    public static string LocalData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Suikoden5-PC");
+    // The game's settings.ini (runtime/suikoden5_settings.cpp); SUIKODEN_SETTINGS points elsewhere (tests).
+    public static string SettingsFile => Environment.GetEnvironmentVariable("SUIKODEN_SETTINGS") is { Length: > 0 } s && s != "0"
+        ? s : Path.Combine(LocalData, "settings.ini");
+    public static string HdTextures => Path.Combine(LocalData, @"textures\SLUS-21291\replacements");
+
+    public static bool GameBuilt => File.Exists(GameExe) && File.Exists(Path.Combine(Root, @"private\game\SLUS_212.91"));
+
+    public static string? SavedIso()
+    {
+        try
+        {
+            if (!File.Exists(StateFile))
+                return null;
+            using var doc = JsonDocument.Parse(File.ReadAllText(StateFile));
+            return doc.RootElement.TryGetProperty("iso", out var iso) ? iso.GetString() : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    static string FindRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
+            if (File.Exists(Path.Combine(dir.FullName, "setup.ps1")))
+                return dir.FullName;
+        return AppContext.BaseDirectory;
+    }
+}

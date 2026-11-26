@@ -6,3 +6,5 @@ __pycache__/
 *.pyc
 /resources/
 /.setup.json
+/launcher/*/bin/
+/launcher/*/obj/

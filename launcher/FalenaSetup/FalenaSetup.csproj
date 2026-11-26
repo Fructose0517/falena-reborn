@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The setup window (README "Setup window"): a front end over setup.ps1. It holds no game
+       code or data. Built with the .NET SDK; to be retargeted to net8.0-windows when CI builds it. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net6.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>FalenaRebornSetup</AssemblyName>
+    <RootNamespace>FalenaSetup</RootNamespace>
+    <Product>Falena Reborn Setup</Product>
+    <Version>0.1.0</Version>
+  </PropertyGroup>
+</Project>

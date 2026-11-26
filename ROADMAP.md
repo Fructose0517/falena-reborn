@@ -149,7 +149,7 @@ player's machine from their own ISO.
 
 | Item | Notes | Status |
 | --- | --- | --- |
-| Launcher (Windows) | `setup.ps1` builds the game from the player's disc (prerequisite check and winget install on consent, resumable steps, ELF check) and `Play.bat` starts it: tested on a fresh folder, 27 min first run, 75 s rerun (README "Setup for players"). Model: transformers-armada-recomp's `tfa-setup.exe` + `recomplauncher.json`. Open: a small setup exe, the recomplauncher manifest (needs the public repo name), the winget path on a bare PC | in progress |
+| Launcher (Windows) | `FalenaRebornSetup.exe` (`launcher/FalenaSetup/`, WPF, stage 1: disc check, tools with winget on consent, picture preset, build progress, Play; README "Setup window") over `setup.ps1` (resumable build) and `Play.bat`; tested end to end on a fresh folder. Stage 2: HD pack download (needs the author's OK), PCSX2 save import, update check, log collection, GPU check; CI build of the exe (.NET 8); recomplauncher manifest (needs the public repo) | in progress |
 | Local toolchain | Proposal (as transformers-armada-recomp): the setup lists prerequisites with sizes and installs the missing ones with winget on the player's consent: Visual Studio Build Tools, Python, CMake, Git. Alternatives: bundled clang/LLVM, or a prebuilt runtime | to decide |
 | Recovered address lists | Shipped in `address-lists/` (user decision 2026-11-26: only because the recompile needs them; addresses and generic names only). A clean tree with the ISO and these lists recompiles byte-identical code on Linux and Windows (README "Building from the ISO alone") | done |
 | ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | todo |

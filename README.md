@@ -6344,3 +6344,33 @@ needs them; 868 KB, function names are all generic `code_<address>`, no game sym
 section 4): a recomplauncher manifest needs the public repository's name and a published
 setup; the winget install path is not tested on a PC without the tools.
 
+## Setup window: FalenaRebornSetup.exe (2026-11-26)
+
+Stage 1 of the setup window from the mock-up (design canvas "Falena Reborn Setup"): a C#/WPF app in
+`launcher/FalenaSetup/` (.NET 6 SDK on this PC; to be retargeted to .NET 8 when CI builds it), a front
+end over `setup.ps1`, which still does all the work. Published framework-dependent as one 205 KB
+`FalenaRebornSetup.exe` next to `setup.ps1` (it finds the project folder by looking for `setup.ps1`
+above itself).
+- Your disc: checks the image natively, before Python exists (ISO 9660 root directory, SYSTEM.CNF's
+  BOOT2 = SLUS_212.91, SHA-256 of the boot ELF = `KNOWN_ELF_SHA256`); clear messages for another
+  file, game, region or revision.
+- Build tools: `setup.ps1 -CheckOnly` with `FALENA_SETUP_MACHINE=1` (new: `@@MISSING name|size`
+  lines, exit 2 when something is missing); sizes, free space; "Install and continue" passes
+  `-InstallPrerequisites`.
+- Options: picture preset written to settings.ini (Original: `SUIKODEN_WIDESCREEN=0`,
+  `SUIKODEN_PGS_4X=0`, `SUIKODEN_HD_TEXTURES=0`; Enhanced: the defaults; Smooth: `SUIKODEN_FPS60=1`;
+  only those keys change), HD pack status, "Go easy on my PC" (half the `-Jobs`).
+- Build: runs `setup.ps1`; `@@STEP <id>` lines (new) mark six phases, weighted by the measured times,
+  and the `[n/total]` lines of the long compiles move the bar inside a phase; times per phase, a log,
+  Stop (kills the process tree; setup resumes), errors with Try again.
+- Ready: Play (`tools/play.ps1`), saves folder, change the disc, run setup again.
+- Test switches: `FALENA_SETUP_SHOT=<dir>` (PNG of every page and of each minute of the build),
+  `FALENA_SETUP_AUTO=<iso>` (goes through the pages by itself), `FALENA_SETUP_AUTO_EXIT=1`.
+
+Tested on a fresh copy (tracked files, `address-lists/`, the exe): an automatic run built the game in
+about 20 minutes and reached Ready; the resumed run took 55 s; the captures of every page match the
+mock-up; a wrong file is refused on the disc page. Two bugs found on the way: the preselected preset
+fired its event before the other cards existed (crash at start), and WPF does not run with .NET's
+invariant globalization. Not in stage 1: the GPU line, the HD pack download, PCSX2 save import, update
+check, log collection (ROADMAP).
+
