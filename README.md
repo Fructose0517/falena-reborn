@@ -1,5 +1,10 @@
 # Suikoden V - Windows x64 recompilation experiment
 
+**Licence:** this project's own code is free software under the GNU General Public License,
+version 3 or (at your option) any later version (GPL-3.0-or-later; text in `LICENSE`). It builds on
+PS2Recomp (GPL-3.0) and other components listed in `THIRD_PARTY_NOTICES.md`; Suikoden V itself is
+Konami's and is not part of this project.
+
 **Development bring-up, not a finished or verified playable PC port.**
 This project prepares a locally supplied disc, analyzes its R5900 code with
 Ghidra, translates it with PS2Recomp, and builds a native Windows x64 runtime.
@@ -6373,4 +6378,23 @@ mock-up; a wrong file is refused on the disc page. Two bugs found on the way: th
 fired its event before the other cards existed (crash at start), and WPF does not run with .NET's
 invariant globalization. Not in stage 1: the GPU line, the HD pack download, PCSX2 save import, update
 check, log collection (ROADMAP).
+
+## Licence audit (2026-11-26)
+
+`THIRD_PARTY_NOTICES.md` lists every third-party component, its version, licence and use, from the
+licence files themselves and the game's actual link line (`build.ninja`). Findings:
+- PS2Recomp, whose runtime and IOP the game executable links and patches, is GPL-3.0 (its LICENSE
+  is the GPL v3 text, no "or later" statement, no per-file headers). So is the transformers-
+  armada-recomp code we vendor (VU1 JIT, SPU2 model). The game executable is therefore a GPL-3.0
+  work; this project's own code must be under a GPL-3.0-compatible licence, and the transformers
+  patch adds no new constraint.
+- Everything else in the executable is compatible: paraLLEl-GS LGPL-3.0-or-later (our 4x scanout
+  shader derives from it), Granite and volk MIT, raylib and rlImGui zlib, ImGui MIT, xbyak BSD-3,
+  xxHash BSD-2, FSR 1 MIT, FFmpeg LGPL (prebuilt LGPL shared DLLs, dynamically linked). Granite's
+  glslang and SPIRV-Cross are not linked. Build-only tools (never shipped): ELFIO, fmt, rabbitizer,
+  toml11, nlohmann/json MIT; libdwarf LGPL-2.1; pycdlib LGPL-2.
+- The repository had no licence file (until it has one, nobody may reuse or redistribute it). User
+  decision: GPL-3.0-or-later; `LICENSE` holds the GPL v3 text (gnu.org), the README states "or later". GPL
+  obligations apply on distribution; the game binary is only ever built on the player's PC from their
+  disc, and this project distributes source (and later the setup exe, our own code).
 
