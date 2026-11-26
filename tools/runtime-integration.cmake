@@ -56,6 +56,13 @@ function(suikoden_attach_generated_code)
     # C++ call chain with guest frames still live. Do not mistake that resume PC
     # for an implicit stub return when the guest stack or return address changed.
     file(READ "${patched_source}" runtime)
+    # Battle speed (runtime/suikoden5_turbo.cpp, README "Battle speed"): the IOP (sound drivers,
+    # SPU2, music streaming) runs at real time while the game runs 2-3x faster, so music, effects
+    # and voices keep their normal speed: it gets EE cycles divided by the speed actually reached
+    # (measured against host time; dividing by the nominal x3 starved the sound at ~2.35x).
+    suikoden_replace_once(runtime
+        "    m_iopSubsystem->runEeCycles(eeCycles);\n"
+        "    {\n        uint64_t suikodenIopCycleDivisorQ16(uint64_t eeCycles); // runtime/suikoden5_turbo.cpp\n        static uint64_t carry = 0u;\n        const uint64_t divisor = suikodenIopCycleDivisorQ16(eeCycles);\n        if (divisor <= 65536u)\n        {\n            carry = 0u;\n            m_iopSubsystem->runEeCycles(eeCycles);\n        }\n        else\n        {\n            const uint64_t total = carry + (eeCycles << 16);\n            carry = total % divisor;\n            if (total >= divisor)\n                m_iopSubsystem->runEeCycles(total / divisor);\n        }\n    }\n")
     suikoden_replace_once(runtime
         "    RecompiledFunction targetFn = lookupFunction(targetPc);\n    const uint32_t entryPc = ctx->pc;\n    targetFn(rdram, ctx, this);"
         "    RecompiledFunction targetFn = lookupFunction(targetPc);\n    const uint32_t entryPc = ctx->pc;\n    const uint32_t entrySp = getRegU32(ctx, 29);\n    const uint32_t entryRa = getRegU32(ctx, 31);\n    targetFn(rdram, ctx, this);")
@@ -207,7 +214,8 @@ function(suikoden_attach_generated_code)
                     DrawRing(centre, radius * 0.62f, radius, -90.0f, -90.0f + 360.0f * hold, 48, Color{255, 255, 255, 230});
                     DrawText("Skip", x + 22 + static_cast<int>(radius * 2.0f), y + 8, size, Color{255, 255, 255, 255});
                 }
-                const char *label = suikodenSkipActive() ? "Skipping >>>" : (suikodenFastForwarding() ? "Fast-forward >>" : nullptr);
+                const char *suikodenBattleSpeedLabel(); // runtime/suikoden5_turbo.cpp
+                const char *label = suikodenSkipActive() ? "Skipping >>>" : (suikodenFastForwarding() ? "Fast-forward >>" : suikodenBattleSpeedLabel());
                 if (label)
                 {
                     const int size = std::max(16, static_cast<int>(screenHeight / 24.0f)); // screenHeight: window height
@@ -232,6 +240,9 @@ function(suikoden_attach_generated_code)
                 DrawRectangle(6, 6, width + 12, fontSize + 8, Color{0, 0, 0, 160});
                 DrawText(text, 12, 10, fontSize, Color{255, 255, 120, 255});
             }
+            // Battle speed hint (runtime/suikoden5_turbo.cpp), on the game picture.
+            void suikodenBattleHintDraw(float x, float y, float width, float height);
+            suikodenBattleHintDraw(dstRect.x, dstRect.y, dstRect.width, dstRect.height);
             // In-game options menu (runtime/suikoden5_menu.cpp): F1 or L3+R3, drawn on top.
             void suikodenMenuFrame(int width, int height);
             suikodenMenuFrame(static_cast<int>(screenWidth), static_cast<int>(screenHeight));
@@ -943,28 +954,42 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${patched_rpc}")
     target_include_directories(ps2_runtime PRIVATE "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib")
 
+    # Test and tool executables: the game-side hooks of ps2_runtime as no-ops
+    # (tests/runtime-hook-stubs.cpp; the game links runtime/suikoden5_*.cpp).
+    set(suikoden_hook_stubs "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/runtime-hook-stubs.cpp")
     add_executable(suikoden_priority_test EXCLUDE_FROM_ALL
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/ee-priority.cpp"
-        "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/runner/register_functions.cpp")
+        "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/runner/register_functions.cpp" "${suikoden_hook_stubs}")
     target_link_libraries(suikoden_priority_test PRIVATE ps2_runtime)
     set_target_properties(suikoden_priority_test PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
 
     add_executable(suikoden_vu1_replay EXCLUDE_FROM_ALL
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/vu1-replay.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/vu1-replay.cpp" "${suikoden_hook_stubs}")
+    if(SUIKODEN_VU1_JIT)
+        target_sources(suikoden_vu1_replay PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/vu1-replay-jit-stubs.cpp")
+    endif()
     target_link_libraries(suikoden_vu1_replay PRIVATE ps2_runtime)
     target_include_directories(suikoden_vu1_replay PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime")
     set_target_properties(suikoden_vu1_replay PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
 
     add_executable(suikoden_gs_replay EXCLUDE_FROM_ALL
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/gs-replay.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/gs-replay.cpp" "${suikoden_hook_stubs}")
     target_link_libraries(suikoden_gs_replay PRIVATE ps2_runtime)
     set_target_properties(suikoden_gs_replay PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
 
+    # Title subtitle rewrite on its own (runtime/suikoden5_title_logo.cpp, README "Title subtitle").
+    add_executable(suikoden_title_logo EXCLUDE_FROM_ALL
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/title-logo-tool.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_title_logo.cpp")
+    target_link_libraries(suikoden_title_logo PRIVATE ps2_runtime)
+    set_target_properties(suikoden_title_logo PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
+
     add_executable(suikoden_gs_rasterization_test EXCLUDE_FROM_ALL
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/gs-rasterization.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/gs-rasterization.cpp" "${suikoden_hook_stubs}")
     target_link_libraries(suikoden_gs_rasterization_test PRIVATE ps2_runtime)
     set_target_properties(suikoden_gs_rasterization_test PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
@@ -978,7 +1003,9 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_diagnostics.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_profiler.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_overlays.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_options_page.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_options_page.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_battle_hint.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../runtime/suikoden5_title_logo.cpp")
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Translated overlays (tools/project.py recompile-overlay), one directory each;
     # overlay_tables.inc lists them for runtime/suikoden5_overlays.cpp.

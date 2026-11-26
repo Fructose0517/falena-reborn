@@ -90,6 +90,9 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
+# Development runs: fast-forward (F4/Space) and the F1 options overlay are debugging tools,
+# enabled by SUIKODEN_DEBUG=1 (runtime/suikoden5_turbo.cpp, runtime/suikoden5_menu.cpp).
+export SUIKODEN_DEBUG="${SUIKODEN_DEBUG:-1}"; export WSLENV="SUIKODEN_DEBUG:${WSLENV:-}"
 while (($#)); do
     case "$1" in
         -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;s/^#$//;p}' "$0"; exit 0 ;;

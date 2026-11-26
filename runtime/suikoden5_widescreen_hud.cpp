@@ -49,10 +49,28 @@ namespace
     // boundaries, so a 12-texel glyph is always 9 pixels wide with the same texel columns
     // dropped, and every copy of a letter looks alike (unsnapped, each copy started at a
     // different fraction of a pixel and lost different columns: uneven text, user report).
-    int32_t snapPixel(int32_t x)
+    bool snapEnabled()
     {
         static const bool snap = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN_SNAP"); return !(v && v[0] == '0'); }();
-        return snap ? ((x + 8) >> 4) << 4 : x;
+        return snap;
+    }
+
+    int32_t snapPixel(int32_t x)
+    {
+        return snapEnabled() ? ((x + 8) >> 4) << 4 : x;
+    }
+
+    // Narrowed X of a 2D vertex (1/16 pixel units). With snapping, the original X is first
+    // rounded up to the pixel, which is where the GS starts covering (a pixel is drawn when its
+    // centre column lies in [ceil(x0), ceil(x1))). Pieces the game places a fraction of a pixel
+    // apart (the field menu's row strips end at ~1841.94, their brackets start at 1842) then share
+    // one edge; snapped separately, the 1/16-pixel gap became a whole-pixel line across the
+    // menu (user report 2026-11-26, fmenu-1594).
+    int32_t narrowX(int32_t x)
+    {
+        if (snapEnabled())
+            x = ((x + 15) >> 4) << 4;
+        return snapPixel(kCentre + (x - kCentre) * 3 / 4);
     }
 
     // Length of the side fades in frame pixels (SUIKODEN_WIDESCREEN_FADE_LEN, default 24):
@@ -393,7 +411,7 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
                 uint64_t a;
                 std::memcpy(&a, data + at, 8);
                 const int32_t x = static_cast<int32_t>(a & 0xFFFFu);
-                const int32_t narrowed = snapPixel(kCentre + (x - kCentre) * 3 / 4);
+                const int32_t narrowed = narrowX(x);
                 a = (a & ~0xFFFFull) | static_cast<uint64_t>(narrowed & 0xFFFF);
                 std::memcpy(data + at, &a, 8);
                 EdgeVertex v = current;
@@ -927,3 +945,12 @@ const std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBy
     hdDetailPass(data, sizeBytes);
     return extra;
 }
+
+// X of a 2D layout position (640-wide frame) where it is drawn: narrowed into the centred 4:3
+// layer like the game's 2D when the pass is on (window overlays aligned with game 2D, e.g. the
+// battle speed hint's button icon in runtime/suikoden5_turbo.cpp).
+float suikodenHudLayoutX(float x)
+{
+    return hudPassEnabled() ? 320.0f + (x - 320.0f) * 0.75f : x;
+}
+

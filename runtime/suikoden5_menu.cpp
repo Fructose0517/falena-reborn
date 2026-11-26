@@ -29,6 +29,9 @@ void suikodenFramegenSetEnabled(bool on);
 bool suikodenUpscaleFsr();                  // runtime/suikoden5_upscale.cpp
 void suikodenUpscaleSetFsr(bool on);
 bool &suikodenShowFps();                    // below (F3 and the menu)
+int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
+void suikodenSetBattleSpeed(int speed);
+void suikodenSetPromptStyle(int style);
 
 namespace
 {
@@ -113,6 +116,8 @@ namespace
         ShowFps,
         Interpolation,
         Volume,
+        BattleSpeed,
+        Prompts,
     };
 
     struct Item
@@ -152,6 +157,9 @@ namespace
     void buildItems()
     {
         g_items = {
+            {"Gameplay", "Battle speed", "SUIKODEN_BATTLE_SPEED", {{"Normal", ""}, {"x2", "2"}, {"x3", "3"}}, Live::BattleSpeed},
+            {"Gameplay", "Button prompts", "SUIKODEN_BUTTON_PROMPTS",
+             {{"Auto", ""}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}, {"Keyboard", "keyboard"}}, Live::Prompts},
             {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
             {"Display", "Window size", "SUIKODEN_WINDOW_SIZE",
              {{"Default", ""}, {"1280 x 720", "1280x720"}, {"1600 x 900", "1600x900"}, {"1920 x 1080", "1920x1080"}, {"2560 x 1440", "2560x1440"}},
@@ -179,6 +187,8 @@ namespace
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
             else if (item.live == Live::Volume)
                 item.current = int(std::lround(volumeFromEnv() * 10.0f));
+            else if (item.live == Live::BattleSpeed)
+                item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1;
         }
     }
 
@@ -220,6 +230,12 @@ namespace
             break;
         case Live::Volume:
             SetMasterVolume(float(item.current) / 10.0f);
+            break;
+        case Live::BattleSpeed:
+            suikodenSetBattleSpeed(item.current + 1);
+            break;
+        case Live::Prompts:
+            suikodenSetPromptStyle(item.current == 0 ? -1 : (item.current == 1 ? 1 : (item.current == 2 ? 2 : 0)));
             break;
         case Live::Restart:
             break;
@@ -392,7 +408,11 @@ void suikodenMenuFrame(int width, int height)
     }
     // A debugging tool since 2026-11-25 (user decision): players change these settings on the
     // game's own Options screen (README "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
-    static const bool debugMenu = [] { const char *v = std::getenv("SUIKODEN_DEBUG_MENU"); return v && v[0] == '1'; }();
+    static const bool debugMenu = [] {
+        const char *v = std::getenv("SUIKODEN_DEBUG_MENU");
+        const char *d = std::getenv("SUIKODEN_DEBUG");
+        return (v && v[0] == '1') || (d && d[0] == '1');
+    }();
     if (!debugMenu)
         return;
     const bool open = g_open.load(std::memory_order_acquire);
@@ -455,7 +475,9 @@ std::string suikodenSettingValueLabel(int i)
     ensureItems();
     if (i < 0 || size_t(i) >= g_items.size())
         return {};
-    const Item &item = g_items[size_t(i)];
+    Item &item = g_items[size_t(i)];
+    if (item.live == Live::BattleSpeed)
+        item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1; // L2 in battle changes it too
     return item.choices[size_t(item.current)].label;
 }
 // True when the option only takes effect at the next start and differs from what the game started with.
@@ -492,4 +514,11 @@ void suikodenSettingChange(int i, int step)
     else
         item.current = (item.current + step + n) % n;
     apply(item, false);
+}
+
+// One NAME=value line in the settings file ("" removes it), for settings outside the model
+// (the battle speed, runtime/suikoden5_turbo.cpp).
+bool suikodenWriteSettingValue(const char *name, const char *value)
+{
+    return writeSetting(name, value ? value : "");
 }

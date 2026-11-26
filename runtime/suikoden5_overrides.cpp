@@ -312,6 +312,8 @@ namespace
     {
         void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
         suikoden5OptionsPageApply(runtime);
+        void suikoden5BattleHintApply(PS2Runtime &runtime); // runtime/suikoden5_battle_hint.cpp
+        suikoden5BattleHintApply(runtime);
         if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')
             runtime.replaceFunction(kFrustumTest, &frustumTestOverride);
         g_suikodenFps60 = fps60Enabled() ? 1 : 0;

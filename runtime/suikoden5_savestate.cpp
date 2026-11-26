@@ -37,6 +37,7 @@
 #include <vector>
 
 void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/runtime-integration.cmake)
+void suikodenBattleHintReset(); // runtime/suikoden5_battle_hint.cpp
 
 // Defined in the appendices and our own files.
 void suikodenIopSubsystemSave(ps2x::iop::IopSubsystem &subsystem, ps2x::StateWriter &out);
@@ -1019,7 +1020,10 @@ struct PS2StateAccess
             const auto start = std::chrono::steady_clock::now();
             const bool ok = load(runtime, scheduler, loadPath, reason);
             if (ok)
+            {
                 suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (README "Save states")
+                suikodenBattleHintReset();
+            }
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] load %s: %s (%lld ms, VBlank %llu, frame %llu)\n", loadPath.c_str(), ok ? "ok" : reason.c_str(),
                          static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
@@ -1062,7 +1066,10 @@ struct PS2StateAccess
             }
             const bool ok = load(runtime, scheduler, path, reason);
             if (ok)
+            {
                 suikodenRpcMarkIopPlaceholders(&runtime);
+                suikodenBattleHintReset();
+            }
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] hotkey load %s: %s (frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),
                          static_cast<unsigned long long>(g_suikodenFlipCount.load()));

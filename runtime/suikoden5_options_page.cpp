@@ -62,9 +62,12 @@ namespace
     constexpr uint32_t kAutoBattleValue = 0x00A49188u;
 
     // The options on the page, top to bottom (settings variables, runtime/suikoden5_menu.cpp).
-    constexpr std::array<const char *, 9> kSettings{
-        "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE", "SUIKODEN_PGS_4X",
-        "SUIKODEN_HD_TEXTURES", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN", "SUIKODEN_VOICE_FILTER"};
+    constexpr std::array<const char *, 11> kSettings{
+        "SUIKODEN_BATTLE_SPEED", "SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE",
+        "SUIKODEN_PGS_4X", "SUIKODEN_HD_TEXTURES", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN", "SUIKODEN_VOICE_FILTER"};
+    // Entries: the options, then "Back". More than the screen's rows (10, or 9 in the in-game
+    // variant): the list scrolls (g_page.top = the entry on the first row).
+    constexpr int kEntries = int(kSettings.size()) + 1;
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
 
@@ -72,7 +75,8 @@ namespace
     {
         bool shown = false;
         bool tagged = false; // "R1: PC Settings" added to the game's title
-        int cursor = 0;
+        int cursor = 0; // entry
+        int top = 0;    // entry shown on the first row
         uint32_t savedCursor = 0;
         uint32_t strings = 0; // guest buffer for our texts
         uint32_t nextString = 0;
@@ -194,12 +198,12 @@ namespace
     // same length: the label, a gap, then the value right-aligned in a fixed width. The label then ends
     // where the game's labels end (x 210 from the label node) and the value starts at x 270, inside
     // the row's value box, whatever their lengths.
-    std::string rowText(Guest &g, uint32_t obj, int row)
+    std::string rowText(Guest &g, uint32_t obj, int entry)
     {
         std::string label = "Back", value;
-        if (row < int(kSettings.size()))
+        if (entry < int(kSettings.size()))
         {
-            const int index = suikodenSettingIndex(kSettings[size_t(row)]);
+            const int index = suikodenSettingIndex(kSettings[size_t(entry)]);
             label = suikodenSettingLabel(index);
             value = suikodenSettingValueLabel(index);
             if (suikodenSettingPendingRestart(index))
@@ -219,6 +223,7 @@ namespace
     }
 
     void bars(Guest &g, bool show);
+    void rowBox(Guest &g, int which, bool create);
 
     void drawPage(Guest &g)
     {
@@ -238,13 +243,14 @@ namespace
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
         const uint32_t language = g.call(kLanguage) & 0xFFu;
-        const uint32_t helpSlot = kHelpTable + (language * 10u + uint32_t(g_page.cursor)) * 4u;
+        const int markerRow = g_page.cursor - g_page.top;
+        const uint32_t helpSlot = kHelpTable + (language * 10u + uint32_t(markerRow)) * 4u;
         const uint32_t autoSlot = kAutoBattleHelp + language * 12u + (read32(rdram, kAutoBattleValue) % 3u) * 4u;
         const uint32_t savedHelp = read32(rdram, helpSlot), savedAuto = read32(rdram, autoSlot);
         const uint32_t helpString = guestString(g, help);
         write32(rdram, helpSlot, helpString);
         write32(rdram, autoSlot, helpString);
-        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, uint32_t(g_page.cursor));
+        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, uint32_t(markerRow));
         g.call(kRedraw);
         write32(rdram, helpSlot, savedHelp);
         write32(rdram, autoSlot, savedAuto);
@@ -259,14 +265,17 @@ namespace
             const uint32_t obj = text(rdram, kLabels[size_t(row)]);
             if (!obj)
                 continue;
-            const bool back = row >= int(kSettings.size());
+            const int entry = g_page.top + row;
+            const bool back = entry >= int(kSettings.size());
             writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
-            setText(g, obj, back ? std::string("Back") : rowText(g, obj, row));
-            g.call(kTextColour, obj, row == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
+            setText(g, obj, back ? std::string("Back") : rowText(g, obj, entry));
+            g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
         }
         for (const int v : kValues)
             setText(g, text(rdram, v), "");
         bars(g, false);
+        if (rows == 10)
+            rowBox(g, 1, g_page.top + 9 < int(kSettings.size()));
     }
 
     // The volume bars (sprites 0x2F..0x34 of the widget table: track, fill per bar). Neither
@@ -296,15 +305,19 @@ namespace
     constexpr uint32_t kNewSprite = 0x002280C0u, kTextureHandle = 0x0023CB10u, kShowSprite = 0x00228720u;
     constexpr uint32_t kFreeSprite = 0x00228180u, kAttachSprite = 0x00263D50u, kDetachSprite = 0x00263DA0u;
     constexpr uint32_t kValueBoxName = 0x006E2560u;
-    std::array<uint32_t, 3> g_row8Box{};
-    void row8Box(Guest &g, bool create)
+    // Rows 8 and 9 (the game's "Start game" row: with the list scrolling it can show an option).
+    std::array<std::array<uint32_t, 3>, 2> g_rowBoxes{};
+    void rowBox(Guest &g, int which, bool create)
     {
-        const uint32_t parent = node(g.rdram, 17);
+        std::array<uint32_t, 3> &box = g_rowBoxes[size_t(which)];
+        const uint32_t parent = node(g.rdram, which == 0 ? 17 : 19);
         if (!parent)
             return;
+        if (create && box[0] != 0u)
+            return; // already built
         if (!create)
         {
-            for (uint32_t &sprite : g_row8Box)
+            for (uint32_t &sprite : box)
                 if (sprite)
                 {
                     g.call(kDetachSprite, parent, sprite);
@@ -325,8 +338,15 @@ namespace
             g.call(kShowSprite, sprite, 1u);
             g.call(kAttachSprite, parent, sprite);
             writeFloat(g.rdram, sprite + 0x6Cu, pieces[i].x);
-            g_row8Box[i] = sprite;
+            box[i] = sprite;
         }
+    }
+
+    void row8Box(Guest &g, bool create)
+    {
+        rowBox(g, 0, create);
+        if (!create)
+            rowBox(g, 1, false);
     }
 
     void enterPage(Guest &g)
@@ -334,6 +354,7 @@ namespace
         g_page.shown = true;
         g_page.savedCursor = read32(g.rdram, getRegU32(g.ctx, 28) + 0x474Cu);
         g_page.cursor = 0;
+        g_page.top = 0;
         bars(g, false);
         row8Box(g, true);
         g.call(kSound, 0x15u);
@@ -441,16 +462,21 @@ namespace
         bool redraw = false;
         if (pressed & kUp)
         {
-            g_page.cursor = (g_page.cursor + rows - 1) % rows;
+            g_page.cursor = (g_page.cursor + kEntries - 1) % kEntries;
             g.call(kCursorSound, 0u);
             redraw = true;
         }
         if (pressed & kDown)
         {
-            g_page.cursor = (g_page.cursor + 1) % rows;
+            g_page.cursor = (g_page.cursor + 1) % kEntries;
             g.call(kCursorSound, 0u);
             redraw = true;
         }
+        // Keep the cursor on screen.
+        if (g_page.cursor < g_page.top)
+            g_page.top = g_page.cursor;
+        if (g_page.cursor >= g_page.top + rows)
+            g_page.top = g_page.cursor - rows + 1;
         const bool onOption = g_page.cursor < int(kSettings.size());
         const int index = onOption ? suikodenSettingIndex(kSettings[size_t(g_page.cursor)]) : -1;
         int step = 0;

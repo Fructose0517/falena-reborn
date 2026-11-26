@@ -18,15 +18,27 @@
 
 #include <atomic>
 #include <algorithm>
+#include <cstring>
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cctype>
+#include <cmath>
 #include <cstdlib>
+#include <mutex>
+#include <string>
+#include <vector>
 #include <utility>
 
 #include "raylib.h"
+#include "rlgl.h"
 
 extern std::atomic<uint64_t> g_suikodenFlipCount;
+extern std::atomic<uint64_t> g_suikodenBattleFlip; // runtime/suikoden5_overlays.cpp
+extern std::mutex g_suikodenToastMutex;
+extern std::string g_suikodenToast;
+extern std::atomic<int64_t> g_suikodenToastUntilMs;
+bool suikodenWriteSettingValue(const char *name, const char *value); // runtime/suikoden5_menu.cpp
 
 namespace
 {
@@ -43,6 +55,38 @@ namespace
         const char *v = std::getenv(name);
         const long value = v && v[0] ? std::strtol(v, nullptr, 10) : fallback;
         return static_cast<int>(value < lo ? lo : (value > hi ? hi : value));
+    }
+
+    // Fast-forward (F4, Space) is a debugging tool (user decision 2026-11-25): SUIKODEN_DEBUG=1,
+    // which tools/probe.sh sets; SUIKODEN_FAST_FORWARD=1 (probes) still starts with it on.
+    bool debugKeys()
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_DEBUG"); return v && v[0] == '1'; }();
+        return on;
+    }
+
+    // Battle speed (README "Battle speed"): x1, x2 or x3 in battles, changed with L2 there,
+    // remembered in settings.ini (SUIKODEN_BATTLE_SPEED). Sound keeps its pitch; the audio output
+    // drops what it cannot play (user decision).
+    std::atomic<int> g_battleSpeed{[] {
+        const char *v = std::getenv("SUIKODEN_BATTLE_SPEED");
+        const int n = v && v[0] ? std::atoi(v) : 1;
+        return n < 1 ? 1 : (n > 3 ? 3 : n);
+    }()};
+    bool inBattle()
+    {
+        const uint64_t seen = g_suikodenBattleFlip.load(std::memory_order_relaxed);
+        return seen != 0u && g_suikodenFlipCount.load(std::memory_order_relaxed) < seen + 30u;
+    }
+    void toast(const std::string &text)
+    {
+        {
+            std::lock_guard<std::mutex> lock(g_suikodenToastMutex);
+            g_suikodenToast = text;
+        }
+        g_suikodenToastUntilMs.store(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch()).count() + 2000,
+                                     std::memory_order_release);
     }
 
     int baseSpeed()
@@ -82,12 +126,16 @@ namespace
         int speed = baseSpeed();
         if (IsWindowReady())
         {
-            if (g_toggle || IsKeyDown(KEY_SPACE))
+            if (g_toggle || (debugKeys() && IsKeyDown(KEY_SPACE)))
             {
                 fast = true;
                 speed = speed > turbo ? speed : turbo;
             }
         }
+        // Battle speed: not "fast" (the sound is not muted).
+        const int battle = g_battleSpeed.load(std::memory_order_relaxed);
+        if (battle > 1 && inBattle())
+            speed = speed > battle ? speed : battle;
         if (g_skip.skipping)
         {
             fast = true;
@@ -133,7 +181,7 @@ bool suikodenFastForwarding()
 // Window thread, once per drawn frame: hotkeys (IsKeyPressed needs the thread that polls).
 void suikodenTurboPoll()
 {
-    if (IsWindowReady() && IsKeyPressed(KEY_F4))
+    if (debugKeys() && IsWindowReady() && IsKeyPressed(KEY_F4))
     {
         g_toggle = !g_toggle;
         std::fprintf(stderr, "[TURBO] fast-forward %s (F4)\n", g_toggle ? "on" : "off");
@@ -157,6 +205,33 @@ void suikodenTurboPoll()
 // active-high in libpad2 bit order (START 0x0008, CROSS 0x4000). Returns what the game sees.
 uint16_t suikodenSkipFilter(uint16_t buttons)
 {
+    // Battle speed: L2 (0x0100) cycles x1, x2, x3 in battles and does not reach the game there.
+    {
+        constexpr uint16_t kL2 = 0x0100u;
+        static bool l2Down = false;
+        const bool l2 = (buttons & kL2) != 0u;
+        if (inBattle())
+        {
+            if (l2 && !l2Down)
+            {
+                const int next = g_battleSpeed.load(std::memory_order_relaxed) % 3 + 1;
+                g_battleSpeed.store(next, std::memory_order_relaxed);
+                // The battle menu's own row shows the speed (runtime/suikoden5_battle_hint.cpp); the
+                // window message (the user took it for a debug message) only without that row.
+                static const bool rowOn = [] {
+                    const char *v = std::getenv("SUIKODEN_BATTLE_HINT");
+                    return !(v && (v[0] == '0' || v[0] == 'w'));
+                }();
+                if (!rowOn)
+                    toast(next == 1 ? "Battle speed: normal" : (next == 2 ? "Battle speed: x2" : "Battle speed: x3"));
+                std::fprintf(stderr, "[BATTLE] speed x%d (buttons %04x)\n", next, unsigned(buttons));
+                const char value[2] = {char('0' + next), 0};
+                suikodenWriteSettingValue("SUIKODEN_BATTLE_SPEED", next == 1 ? "" : value);
+            }
+            buttons = static_cast<uint16_t>(buttons & ~kL2);
+        }
+        l2Down = l2;
+    }
     // Off by default since 2026-11-24 (user decision: an instant per-command skip is a later
     // item, ROADMAP); Start then reaches the game directly. SUIKODEN_SKIP=1 (or a
     // SUIKODEN_SKIP_TEST) turns the hold-Start skip on.
@@ -232,6 +307,259 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
                             ? std::chrono::duration_cast<std::chrono::nanoseconds>(g_skip.since.time_since_epoch()).count()
                             : 0,
                         std::memory_order_relaxed);
+    // Last input device, for the battle hint's button name (runtime/suikoden5_battle_hint.cpp).
+    {
+        extern std::atomic<int> g_suikodenInputDevice;
+        if (GetKeyPressed() != 0)
+            g_suikodenInputDevice.store(0, std::memory_order_relaxed);
+        if (IsGamepadAvailable(0))
+        {
+            bool used = GetGamepadButtonPressed() != GAMEPAD_BUTTON_UNKNOWN;
+            for (int axis = 0; axis < 4 && !used; ++axis)
+                used = std::fabs(GetGamepadAxisMovement(0, axis)) > 0.5f;
+            if (used)
+            {
+                std::string name = GetGamepadName(0) ? GetGamepadName(0) : "";
+                for (char &c : name)
+                    c = char(std::tolower(static_cast<unsigned char>(c)));
+                const bool playstation = name.find("dualsense") != std::string::npos || name.find("dualshock") != std::string::npos ||
+                                         name.find("ps4") != std::string::npos || name.find("ps5") != std::string::npos ||
+                                         name.find("playstation") != std::string::npos || name.find("sony") != std::string::npos ||
+                                         name.find("wireless controller") != std::string::npos;
+                g_suikodenInputDevice.store(playstation ? 2 : 1, std::memory_order_relaxed);
+            }
+        }
+    }
     updateSpeed();
     return buttons;
+}
+
+// The top-right speed label (runtime-integration.cmake): none for the battle speed, which has
+// its own hint box (suikodenBattleHintDraw).
+const char *suikodenBattleSpeedLabel()
+{
+    return nullptr;
+}
+
+// Battle hint (user request): in battles, a small box showing "L2  Speed x1" (x2, x3). Placed
+// at the right edge of the game's 4:3 UI layer (centred in widescreen), just above the bottom
+// message bar: the command menu is top left, the party top right, the enemies bottom left, and the
+// victory screen's message bar runs along the bottom (play-battle-1509 recording: the first version
+// sat on that bar). Drawn like the game's windows: translucent brown with a vertical gradient, a
+// dark outline and a gold double frame. dst is the game picture's rectangle in the window.
+// SUIKODEN_BATTLE_HINT=0 hides it.
+// Battle speed hint icon (user mockup, 2026-11-26): the hint box is a row of the battle's own
+// menu (runtime/suikoden5_battle_hint.cpp), which publishes its position in the game's 4:3 layout
+// every frame it is updated; the window draws the device's button glyph (Kenney Input Prompts,
+// CC0, runtime/suikoden5_prompt_icons.inc) on the box's left part, mapped like the 2D layer
+// (narrowed in widescreen, suikodenHudLayoutX). Hidden when no update came for 3 game frames.
+std::atomic<uint32_t> g_suikodenHintIconX{0}, g_suikodenHintIconY{0}; // float bits, layout coords
+std::atomic<uint64_t> g_suikodenHintIconFlip{0};                       // frame of the last update
+
+namespace
+{
+#include "suikoden5_prompt_icons.inc"
+}
+
+float suikodenHudLayoutX(float x); // runtime/suikoden5_widescreen_hud.cpp
+int suikodenPromptDevice();
+
+namespace
+{
+    void drawHintIcon(float x, float y, float width, float height)
+    {
+        const uint64_t last = g_suikodenHintIconFlip.load(std::memory_order_relaxed);
+        if (last == 0u || g_suikodenFlipCount.load(std::memory_order_relaxed) > last + 3u || width <= 0.0f || height <= 0.0f)
+            return;
+        // Icons cropped to their visible pixels (the glyphs sit in padded 128x128 canvases).
+        static Texture2D icons[3] = {};
+        static Rectangle crops[3] = {};
+        static bool loaded = false;
+        if (!loaded)
+        {
+            loaded = true;
+            const struct
+            {
+                const unsigned char *data;
+                int size;
+            } files[3] = {{kPromptKeyboardShift, int(sizeof(kPromptKeyboardShift))},
+                          {kPromptXboxLt, int(sizeof(kPromptXboxLt))},
+                          {kPromptPlayStationL2, int(sizeof(kPromptPlayStationL2))}};
+            for (int i = 0; i < 3; ++i)
+            {
+                Image image = LoadImageFromMemory(".png", files[i].data, files[i].size);
+                if (!image.data)
+                    continue;
+                ImageFormat(&image, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+                const auto *px = static_cast<const unsigned char *>(image.data);
+                int x0 = image.width, y0 = image.height, x1 = -1, y1 = -1;
+                for (int py = 0; py < image.height; ++py)
+                    for (int qx = 0; qx < image.width; ++qx)
+                        if (px[(py * image.width + qx) * 4 + 3] > 8)
+                            x0 = std::min(x0, qx), y0 = std::min(y0, py), x1 = std::max(x1, qx), y1 = std::max(y1, py);
+                crops[i] = x1 >= x0 ? Rectangle{float(x0), float(y0), float(x1 - x0 + 1), float(y1 - y0 + 1)}
+                                    : Rectangle{0, 0, float(image.width), float(image.height)};
+                icons[i] = LoadTextureFromImage(image);
+                GenTextureMipmaps(&icons[i]);
+                SetTextureFilter(icons[i], TEXTURE_FILTER_TRILINEAR);
+                UnloadImage(image);
+            }
+        }
+        const int device = std::clamp(suikodenPromptDevice(), 0, 2);
+        const Texture2D &icon = icons[device];
+        if (icon.id == 0)
+            return;
+        float lx, ly;
+        const uint32_t bx = g_suikodenHintIconX.load(std::memory_order_relaxed), by = g_suikodenHintIconY.load(std::memory_order_relaxed);
+        std::memcpy(&lx, &bx, 4);
+        std::memcpy(&ly, &by, 4);
+        // Box: 32 layout lines high, text from x 54 (runtime/suikoden5_battle_hint.cpp). The
+        // glyph ends 5 before the text, centred on the box; the wide Shift key a little lower
+        // than the pad triggers (SUIKODEN_HINT_ICON=RIGHT,H overrides both for tuning).
+        float iconRight = 49.0f, h = device == 0 ? 15.0f : 19.0f;
+        if (const char *v = std::getenv("SUIKODEN_HINT_ICON"))
+            std::sscanf(v, "%f,%f", &iconRight, &h);
+        const Rectangle &src = crops[device];
+        const float w = h * src.width / src.height;
+        const float sx = width / 640.0f, sy = height / 448.0f;
+        const float left = suikodenHudLayoutX(lx + iconRight - w), right = suikodenHudLayoutX(lx + iconRight);
+        const Rectangle dst{x + left * sx, y + (ly + 16.0f - h * 0.5f) * sy, (right - left) * sx, h * sy};
+        DrawTexturePro(icon, src, dst, Vector2{0, 0}, 0.0f, WHITE);
+    }
+
+    // SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window
+    // overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the
+    // game's picture; PrintWindow cannot read the OpenGL window).
+    void windowShot()
+    {
+        static std::vector<uint64_t> flips = [] {
+            std::vector<uint64_t> out;
+            if (const char *v = std::getenv("SUIKODEN_WINDOW_SHOT"))
+                for (const char *p = v; *p;)
+                {
+                    out.push_back(std::strtoull(p, nullptr, 10));
+                    while (*p && *p != ':')
+                        ++p;
+                    if (*p == ':')
+                        ++p;
+                }
+            return out;
+        }();
+        if (flips.empty())
+            return;
+        const uint64_t now = g_suikodenFlipCount.load(std::memory_order_relaxed);
+        if (now < flips.front())
+            return;
+        const uint64_t at = flips.front();
+        flips.erase(flips.begin());
+        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const std::string path = std::string(dir && *dir ? dir : ".") + "/window-" + std::to_string(at) + ".png";
+        rlDrawRenderBatchActive(); // queued draws reach the back buffer first (black otherwise)
+        Image image = LoadImageFromScreen();
+        ExportImage(image, path.c_str());
+        UnloadImage(image);
+        std::fprintf(stderr, "[WINDOWSHOT] frame %llu -> %s\n", static_cast<unsigned long long>(now), path.c_str());
+    }
+}
+
+void suikodenBattleHintDraw(float x, float y, float width, float height)
+{
+    drawHintIcon(x, y, width, height);
+    windowShot();
+}
+
+// Divisor (16.16 fixed point) of the EE cycles given to the IOP (tools/runtime-integration.cmake,
+// PS2Runtime::advanceIopEeCycles; EE thread): while the battle speed is raised in a battle, the
+// emulated speed actually reached (EE cycles per host second against the EE clock, measured over
+// ~0.1 s windows), so the sound side runs at real time; 1.0 otherwise.
+// SUIKODEN_BATTLE_SOUND_SYNC=1 keeps it on the game clock (the first behaviour).
+uint64_t suikodenIopCycleDivisorQ16(uint64_t eeCycles)
+{
+    constexpr uint64_t kOne = 65536u;
+    static const bool keep = [] { const char *v = std::getenv("SUIKODEN_BATTLE_SOUND_SYNC"); return v && v[0] == '1'; }();
+    static uint64_t divisor = kOne, windowCycles = 0u, checkEvery = 0u;
+    static std::chrono::steady_clock::time_point windowStart{};
+    const int battle = g_battleSpeed.load(std::memory_order_relaxed);
+    if (keep || battle <= 1 || !inBattle())
+    {
+        divisor = kOne;
+        windowCycles = 0u;
+        return kOne;
+    }
+    windowCycles += eeCycles;
+    checkEvery += eeCycles;
+    if (checkEvery < (1u << 20)) // read the clock about every million EE cycles
+        return divisor;
+    checkEvery = 0u;
+    const auto now = std::chrono::steady_clock::now();
+    if (windowStart.time_since_epoch().count() == 0 || windowCycles == 0u)
+    {
+        windowStart = now;
+        windowCycles = 0u;
+        return divisor;
+    }
+    const double seconds = std::chrono::duration<double>(now - windowStart).count();
+    if (seconds < 0.1)
+        return divisor;
+    constexpr double kEeHz = 294912000.0;
+    const double reached = std::clamp(double(windowCycles) / seconds / kEeHz, 1.0, double(battle));
+    // Smoothed, so the sound's speed does not wobble between windows.
+    const double next = 0.7 * double(divisor) / double(kOne) + 0.3 * reached;
+    divisor = uint64_t(next * double(kOne));
+    windowStart = now;
+    windowCycles = 0u;
+    return divisor;
+}
+
+// Settings model (runtime/suikoden5_menu.cpp: the PC Settings page and the debug overlay).
+int suikodenBattleSpeed()
+{
+    return g_battleSpeed.load(std::memory_order_relaxed);
+}
+void suikodenSetBattleSpeed(int speed)
+{
+    g_battleSpeed.store(speed < 1 ? 1 : (speed > 3 ? 3 : speed), std::memory_order_relaxed);
+}
+
+// Input device last used: 0 keyboard, 1 gamepad (Xbox-style names), 2 PlayStation gamepad. Before
+// any input: a connected gamepad counts as used (its type by name), else the keyboard.
+std::atomic<int> g_suikodenInputDevice{-1};
+std::atomic<int> g_suikodenPromptStyle{[] {
+    const char *v = std::getenv("SUIKODEN_BUTTON_PROMPTS");
+    if (!v || !v[0])
+        return -1;
+    return v[0] == 'k' ? 0 : (v[0] == 'p' ? 2 : (v[0] == 'x' ? 1 : -1));
+}()};
+void suikodenSetPromptStyle(int style)
+{
+    g_suikodenPromptStyle.store(style, std::memory_order_relaxed);
+}
+// The device whose button names and icons are shown: 0 keyboard, 1 Xbox/other pad, 2
+// PlayStation pad. SUIKODEN_BUTTON_PROMPTS (PC Settings "Button prompts"): xbox, playstation or
+// keyboard forces it; empty (Auto) follows the last device used, else the first pad's name.
+int suikodenPromptDevice()
+{
+    const int forced = g_suikodenPromptStyle.load(std::memory_order_relaxed);
+    int device = forced >= 0 ? forced : g_suikodenInputDevice.load(std::memory_order_relaxed);
+    if (device < 0)
+    {
+        device = 0;
+        if (IsWindowReady() && IsGamepadAvailable(0))
+        {
+            std::string name = GetGamepadName(0) ? GetGamepadName(0) : "";
+            for (char &c : name)
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            device = name.find("dualsense") != std::string::npos || name.find("dualshock") != std::string::npos ||
+                             name.find("wireless controller") != std::string::npos || name.find("sony") != std::string::npos
+                         ? 2
+                         : 1;
+        }
+    }
+    return device;
+}
+
+const char *suikodenL2Name()
+{
+    const int device = suikodenPromptDevice();
+    return device == 2 ? "L2" : (device == 1 ? "LT" : "Shift");
 }

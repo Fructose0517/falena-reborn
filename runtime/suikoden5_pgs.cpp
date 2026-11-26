@@ -45,6 +45,8 @@ extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.c
 #include "suikoden5_interp.h"
 bool suikodenMovieHdActive(); // runtime/suikoden5_movie_hd.cpp
 bool suikodenMpegPlaying();     // runtime/suikoden5_movie_hd.cpp
+// Title subtitle rewrite (runtime/suikoden5_title_logo.cpp).
+bool suikodenTitleLogoImage(const std::filesystem::path &path, std::vector<uint8_t> &bgra, uint32_t &width, uint32_t &height);
 #include <condition_variable>
 #include <deque>
 #include <thread>
@@ -1912,7 +1914,18 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
             markReplacedTbp(uint32_t(t.TBP0), false);
             return {};
         }
-        Vulkan::ImageHandle image = hdLoadDds(device, file->second);
+        // The pack's title logo gets the edition subtitle (runtime/suikoden5_title_logo.cpp).
+        Vulkan::ImageHandle image;
+        std::vector<uint8_t> titleLogo;
+        uint32_t titleW = 0, titleH = 0;
+        if (suikodenTitleLogoImage(file->second, titleLogo, titleW, titleH))
+        {
+            Vulkan::ImageCreateInfo info = Vulkan::ImageCreateInfo::immutable_2d_image(titleW, titleH, VK_FORMAT_B8G8R8A8_UNORM);
+            Vulkan::ImageInitialData initial = {titleLogo.data(), 0, 0};
+            image = device.create_image(info, &initial);
+        }
+        else
+            image = hdLoadDds(device, file->second);
         if (image && file->second.string().find("Widescreen_portraits") != std::string::npos)
         {
             Vulkan::ImageHandle wide = hdUnsqueeze(device, image);

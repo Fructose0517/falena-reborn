@@ -6025,3 +6025,204 @@ Live changes requested on the game thread (window mode and size, upscaling, inte
 applied by the window thread (`runtime/suikoden5_menu.cpp`, the shared settings model). The
 F1 / L3+R3 overlay with the same options is now a debugging tool, off unless
 `SUIKODEN_DEBUG_MENU=1` (user decision).
+
+## Battle speed: x2 / x3 on L2 (2026-11-25, user request)
+
+For players, speed-up is for battles only (user decision): in a battle, L2 cycles normal, x2 and
+x3 (`runtime/suikoden5_turbo.cpp`). The choice is shown briefly ("Battle speed: x2"); a hint
+box sits during battles at the right edge of the game's 4:3 UI layer, just above the bottom
+message bar ("L2  Speed x1/x2/x3", `suikodenBattleHintDraw`; the command menu is top left, the
+party top right, the enemies bottom left, `battleui-1507`; the first version, in the picture's
+bottom-right corner, sat on the victory screen's message bar in the user's recording), drawn like
+the game's windows (translucent brown gradient, dark outline, gold double frame;
+`SUIKODEN_BATTLE_HINT=0` hides it). Measured at x3 (`battlesound-1511`, `SUIKODEN_AUDIO_STATS=1`):
+the output keeps its pitch, but the game's sound advances 2.2x faster (music, effects and voices
+run on the game clock) and about 55% of it is dropped in ~0.1 s cuts, which sounds like
+fast-forward. The user wants sound as at x1.
+
+**Sound on real time (default):** the IOP (sound drivers, SPU2 model, music streaming) runs in
+lockstep with the EE, one IOP cycle per 8 EE cycles (`EeScheduler::accountCycles` →
+`PS2Runtime::advanceIopEeCycles`). While the battle speed is raised in a battle, it now gets the
+EE cycles divided by the speed actually reached, measured against host time over ~0.1 s windows
+and smoothed (`suikodenIopCycleDivisorQ16` in `runtime/suikoden5_turbo.cpp`, patch in
+`tools/runtime-integration.cmake`). Dividing by the nominal 3 starved the sound (x3 reaches only
+~2.35x here: 37,000 samples/s, underruns every second, `battlesound-1513`); with the measured
+divisor the SPU2 produces ~48,000 samples/s, nothing is dropped, and underruns are rare
+(`battlesound-1514`, `-1515`: 2 of ~35 seconds, at battle start). Music and the sound driver's
+timing run at normal speed; sound effects and voices start when the game triggers them, so at x3
+they can overlap. The battle still plays through rounds at ~2.3x (`battlesound-1515`, captures
+mid and after). Visual effects are drawn by the game's own logic on the game clock and cannot be
+decoupled. `SUIKODEN_BATTLE_SOUND_SYNC=1` keeps the sound on the game clock (the first
+behaviour). Nobody has listened yet. The
+choice is remembered in `settings.ini`
+(`SUIKODEN_BATTLE_SPEED`), and L2 does not reach the game during battles. "In battle" means the
+battle overlay ("batle", id 0x11) was called into from the main program within the last 30 game
+frames (`g_suikodenBattleFlip`, `runtime/suikoden5_overlays.cpp`); the speed returns to normal
+after the battle. Sound keeps its pitch and the audio output drops what it cannot play (user
+decision: "normal pitch, choppy"). Measured in a forest battle from `forest-before-battle`
+(`battlespeed-1504`, the user's own L2 presses during the run): 130-150 emulated VBlanks per
+second at x2/x3 against 60 in the field and after the battle; x3 is limited by the host
+(about 2.5x). `SUIKODEN_FPS=1` shows the rate.
+
+Fast-forward (F4, Space) and the F1 options overlay are debugging tools now, enabled by
+`SUIKODEN_DEBUG=1`, which `tools/probe.sh` sets for development runs; `SUIKODEN_FAST_FORWARD=1`
+still starts a probe with fast-forward on.
+
+**Battle speed on the PC Settings page (user request):** "Battle speed" (Normal, x2, x3) is the
+first row of the PC Settings page; it reads the live value (L2 in battle changes it too). With 10
+options plus Back the list now scrolls (the screen has 10 rows, 9 in the in-game variant); row 9
+(the game's "Start game" row) gets a value box while it shows an option (`optpage-1517`).
+
+**Hint inside the battle UI:** the user found the window-drawn hint out of place (it appeared
+before the battle windows slid in and looked different). It is now a sixth row of the battle's own
+command menu, "L2 Speed x1/x2/x3" under Auto, built like the other rows and never selectable
+(`runtime/suikoden5_battle_hint.cpp`; notes in `private/notes/options/README.md`, "Battle UI").
+- The command strings are a per-language table of six (Fight, Formation, Retreat or Release,
+  Bribe, Auto, a hidden "DB Stat") at 0xAE1400/0xAE14B0 in the battle overlay; `0xAA3A10(cmd)` is
+  the menu's controller (menu record `*(gp+0x4CF4)+0x38`: +6 count, +8 row windows, +0x1C
+  highlight windows). Commands, by its jump table at 0xAE3200: 1 build (each row: window
+  `0xA58CD0(6)`, templates `0xA59730(0,0xE)`, sprites `0xA59290`, text `0xA59580(w, text, 1)`,
+  slide `0xA59020(w, -150, y, -20, y)` with y = 20 + 32 i), 2 destroy `0xA5B100`, 3 per-frame
+  `0xA5B050`, 4/5 slide in/out, 6-9 highlight, 10 done, 11 close.
+- Overlay addresses are outside the replaceable function table (it ends at 0x6D2070), so the
+  overlay lookup (`runtime/suikoden5_overlays.cpp`) returns a wrapper for 0xAA3A10 while the
+  battle overlay is loaded. The wrapper runs the original to its return (it ends in its jump
+  table, whose blocks are separate translated pieces), then the same helper over our row (count
+  1). The row has no highlight window: with one, its gold box stayed visible
+  (`battlehint-1524`/`-1525`); the helpers accept an empty slot (`battlehint-1526`). Row enabled
+  flag 0 (1 greyed the text). The text follows L2 (refreshed at the per-frame command).
+- Checked on the user's battle state `private/states/user-battle.state` (`battlehint-1527`): Auto
+  chosen, the menu and the row slide out, a round plays, the next round's menu returns with the
+  row. Not checked: the text change on L2 (scripted presses are applied after the input filter,
+  so only real L2 presses change the speed). The old window-drawn box: `SUIKODEN_BATTLE_HINT=window`;
+  `SUIKODEN_BATTLE_HINT=0` hides the row.
+- **Bottom right, device-aware (user request):** the row now sits alone at the bottom right
+  (x 432, y 384 in the game's 4:3 layout, sliding in from the right edge) instead of under Auto.
+  Its label names the button for the device in use: "L2" (PlayStation pads, by gamepad name:
+  DualSense, DualShock, "Wireless Controller", ...), "LT" (Xbox and other pads) or "Shift"
+  (keyboard; L2 is Left Shift), switching with the last device used (`suikodenL2Name`). PC
+  Settings has "Button prompts" (Auto/Xbox/PlayStation/Keyboard, `SUIKODEN_BUTTON_PROMPTS`) when
+  detection is wrong.
+- **Row width:** the element template (`0xA59730(0, 0xE)`, gp+0x4C20) says 110 + 16, but the
+  width actually drawn is the third argument of `0xA598A0(elements, 0, width, -1)`: the game
+  passes 0x96 = 150 (fill 134, corner at 134; found by dumping the sprites after the build,
+  `battlehint-1542`). Widening the template did nothing (`battlehint-1532` to `-1540`). Our row
+  passes 196 and uses a copy of the row text descriptor (0xAE18A0) whose text box is 46 wider,
+  so labels right-align like "Fight" and "Shift Speed x1" fits (`battlehint-1544`; "LT Speed
+  x1" `-1545`). With widescreen the row is narrowed with the rest of the 2D (layout x 444 shows at
+  413 = 80 + 0.75 x).
+- **No row in the user's first try (`play-1547`, replayed in `replay-1548`):** the state was saved
+  with the menu up, so its build command (1) had passed; later a cmd 1 stopped at a checkpoint
+  (a thread switch, pc 0x1BFEA8) and the wrapper skipped the build. The wrapper now follows the
+  menu's state from the commands (1 opens, 2 closes; after a state load, a first cmd 3 means it is
+  up) and builds the row at the next cmd 3 or 4 that reaches it; a late build is placed at once
+  (no cmd 4 slide follows; it stayed at the screen edge, `bsub-1553`/`-1554`). Save-state loads
+  reset the row (`suikodenBattleHintReset`). The window message "Battle speed: x2" now appears
+  only when the row is off (`SUIKODEN_BATTLE_HINT=0`/`window`; the user took it for a debug
+  message).
+- **Overlap check (`bsub-1553` to `-1557`, 4:3 layout x 432-628, y 384-416):** the row shows only
+  with the main command menu (Fight/Formation/Retreat/Bribe/Auto), when nothing else is at the
+  bottom right (party HP boxes top right, enemy rows bottom left). It leaves with the menu
+  for the character command menus (Attack/Defend/Rune/Item...), Formation and its description
+  bar, the Bribe prompt, Retreat's message, the round itself and the victory screen ("Items
+  Acquired", Potch and SP bar). L2 still changes the speed while the row is hidden (no on-screen
+  feedback then). Not checked: boss battles with other UI, parties above four, war battles and
+  duels (other overlays, no row).
+- **Gold box with a button icon (user mockup, 2026-11-26):** the hint is now a selected-looking
+  command row at the bottom right under the HP column (layout x 470, y 366), running past the
+  right screen edge like the HP boxes, so 4:3 cuts it at the edge and widescreen continues and
+  fades it like them (`hint6-1588`/`-1589`). How it is built (`runtime/suikoden5_battle_hint.cpp`):
+  - a selected row is two windows: the brown row (template 0, texture 0xE) and its translucent
+    gold highlight (template 5, texture 0xD) drawn over it (the gold alone was see-through,
+    `hint3-1573`). Both are mirrored: their pieces are copied into our own element template
+    (`0xA59720(pieces, count)` installs it), the bracket pieces (x 110) get their U flip toggled
+    (template 0's are flipped already; OR-ing the flag left a thin line), the game's setup
+    `0xA598A0(elements, template, width, -1)` sizes them, then the bracket elements move to x 0
+    and the bodies after them (element +8, float);
+  - draw priority comes from piece field 8 and text descriptor field 4, lower on top: row text 12,
+    gold 13, row 14; the HP name descriptor (0xAE1300) used for left-aligned text (style 0,
+    `0xA59600`) has 17, which put the text under the gold, so our copy uses 12;
+  - the game's select command (cmd 6) would order them but also shifts the row 20 px and hid
+    ours; the hint no longer takes part in commands 6-9, so it also stays during the character
+    command menus (nothing else at the bottom right there; the Item screen's description bar
+    ends at x ~547, y ~410, below the box since it moved up 16 px, `hint7-1592`);
+  - what the HP boxes really use (template 9 frame on 0x14, fills 11/12 on 0x12, built by
+    0xAA1F60, `SUIKODEN_BATTLE_UI_TRACE=1` logs the helpers) drew green and unframed when copied
+    (`hint2-1568`); their red is applied somewhere not found (not the sprite colours).
+- **Button icon:** Kenney "Input Prompts" (CC0, `assets/prompts/`, embedded as
+  `runtime/suikoden5_prompt_icons.inc`): Shift key, Xbox LT, PlayStation L2, by the device in use
+  (`suikodenPromptDevice`; PC Settings "Button prompts"). The window draws it
+  (`suikodenBattleHintDraw` in `runtime/suikoden5_turbo.cpp`) from the box position the per-frame
+  menu command publishes, mapped like the 2D layer (`suikodenHudLayoutX`), cropped to its visible
+  pixels, right-aligned 5 px before the text (text from x 54). Hidden 3 frames after the last
+  update and at once when the menu is destroyed or a state loads. Label: "Speed xN".
+- **Window screenshots:** `SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]` writes `window-FLIP.png` (the whole
+  window, overlays included) into the attempt folder; probe captures only hold the game picture.
+
+## Test executables link again (2026-11-26)
+
+`suikoden_priority_test`, `suikoden_vu1_replay`, `suikoden_gs_replay` and
+`suikoden_gs_rasterization_test` had stopped linking: the patched `ps2_runtime` calls 49
+game-side hooks (paraLLEl-GS, frame generation, upscaling, turbo/battle speed, save states,
+overlays, HD movies, toast and widescreen globals) that live in `runtime/suikoden5_*.cpp`,
+which only the game executable links (they need the generated code and the window).
+`tests/runtime-hook-stubs.cpp` now defines each hook as "feature off" (speed 1, IOP divisor
+65536 = 1.0 in Q16, no overlay code, CPU rasteriser) and the four targets link it. A new hook
+in `ps2_runtime` needs a stub there too.
+
+With the VU1 JIT (`SUIKODEN_VU1_JIT`, default ON) the lean engine of `tools/vu1-lean.cmake`
+is not built, so `tests/vu1-replay-jit-stubs.cpp` defines its four selection globals for
+`suikoden_vu1_replay`; `--engine` then has no effect.
+
+Results: the EE kernel regressions pass (guest-call resume, priority, ResumeThread, INTC,
+DI/EI), the GS shared-edge test passes, `suikoden_gs_replay` replays the street recording
+(`street-gsrec-592`, 22,432 transfers). `suikoden_vu1_replay` on the harbour corpus
+(`vu1-corpus-harbour-352`, recorded with the old interpreter before the JIT) reports 2,775
+data and 3,067 state mismatches in 6,000 calls with equal cycle counts; the ones printed are
+1-ulp differences at the float limit (live `FF7FFFFF`, replay `FF7FFFFE`, e.g. vf17). Whether
+the JIT or the old interpreter matches the hardware there is not checked; a corpus recorded
+with the current engine would separate this from real regressions.
+
+## Title subtitle: "Falena Reborn Edition" (2026-11-26)
+
+User decision (2026-11-25): the title screen's subtitle becomes "Falena Reborn Edition". The
+subtitle is not the game's: it belongs to the HD texture pack's title logo
+(`UI/6a9c4fa580d9dbc8-bbb0f7352f823b2e-00005e53.dds`, 2048x512 BC3), which reads "Suikoden"
+with "HD REMASTER" between two rules (the game's own logo has no subtitle). The pack is not
+ours to ship, so `runtime/suikoden5_title_logo.cpp` rewrites the image when the HD loader
+(`runtime/suikoden5_pgs.cpp`) reads that file, on the player's machine:
+
+- decodes the BC3 image; the subtitle band is the last group of rows with content (y 392-448),
+  split by column gaps into the two rules (short pieces) and the letters (x 774-1250);
+- samples the letters' colours: fill (9, 93, 131), flat from top to bottom, outline white, 3 px
+  wide. The pack keeps the PS2's alpha scale (0x80 = opaque); the first version wrote 255 and
+  sampled nothing above 230, which gave brighter fallback colours;
+- erases the band, draws the text with Candara Bold (`C:\Windows\Fonts\Candarab.ttf`; then
+  Calibri, Segoe UI, Arial Bold) through raylib's CPU font rasteriser (`LoadFontData`, no GL
+  context needed on the GS worker) at the original cap height with 6% tracking, outlined by a
+  disc dilation of the glyph mask;
+- fits the width: the rules keep their outer ends and their gap to the text and at least 45% of
+  their length; the text is condensed (to 0.88) and made smaller as needed (here 69 px, 722 px
+  wide); the rules are rebuilt from their own end caps and middle.
+
+Checked on the title screen (`title-1561`). `SUIKODEN_TITLE_SUBTITLE=TEXT` changes the text, `=0`
+keeps the pack's "HD REMASTER"; `SUIKODEN_TITLE_FONT=PATH` picks the font.
+`suikoden_title_logo IN.dds OUT.png` (build target, `tests/title-logo-tool.cpp`) writes the
+rewritten logo to judge it without starting the game.
+
+## Widescreen: line across the field menu (2026-11-26)
+
+User report: a 1 px vertical line across the field menu's options (left column), about 15
+layout pixels left of the rows' right ends, also between the rows (`fmenu-1594`). It came from
+the widescreen 2D pass's snapping (`SUIKODEN_WIDESCREEN_SNAP=0` removed it, `fmenu-1597`;
+bilinear and HD 2D detail were not involved). The rows' edge and fill strips end at the brackets'
+start, X 1842 in the GS dump (`fmenu-1599`, `--gs-record`), but a fraction of a pixel short of it
+(a faint line shows there in 4:3 at x16 supersampling too). Narrowed (x 0.75) and snapped to whole
+pixels separately, the two edges landed one pixel apart and the background showed through.
+
+The pass now rounds a vertex's original X up to the pixel before narrowing and snapping
+(`narrowX` in `runtime/suikoden5_widescreen_hud.cpp`), which is where the GS starts covering (a
+pixel is drawn when its column lies in [ceil(x0), ceil(x1))), so pieces that meet at the same
+pixel on the PS2 still meet after narrowing. Checked: field menu clean (`fmenu-1602`), dialogue
+box unchanged (`fmenu-1604`).
+

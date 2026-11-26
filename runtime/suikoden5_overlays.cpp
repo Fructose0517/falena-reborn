@@ -35,6 +35,11 @@ namespace
     std::atomic<uint32_t> g_lastReported{0xFFFFFFFFu};
 }
 
+// Battle speed (runtime/suikoden5_turbo.cpp): the game frame at which the battle overlay ("batle",
+// id 0x11) was last called into from the main program (its loop runs through function pointers).
+extern std::atomic<uint64_t> g_suikodenFlipCount;
+std::atomic<uint64_t> g_suikodenBattleFlip{0};
+
 PS2Runtime::RecompiledFunction suikodenOverlayFunction(const uint8_t *rdram, uint32_t address)
 {
     if (address < kOverlayLoad || address >= kOverlayLimit || (address & 3u) != 0u || rdram == nullptr)
@@ -64,13 +69,24 @@ PS2Runtime::RecompiledFunction suikodenOverlayFunction(const uint8_t *rdram, uin
     }
     if (magic != kMagic)
         return nullptr;
+    if (id == 0x11u)
+        g_suikodenBattleFlip.store(g_suikodenFlipCount.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
     for (const SuikodenOverlayTable &overlay : g_suikodenOverlayTables)
     {
         if (overlay.table == nullptr || overlay.id != id)
             continue;
         if (address < *overlay.base || address >= *overlay.end)
             return nullptr;
-        return overlay.table[(address - *overlay.base) / 4u];
+        PS2Runtime::RecompiledFunction fn = overlay.table[(address - *overlay.base) / 4u];
+        // Wrappers of overlay functions (overlay addresses are outside the replaceable table):
+        // the battle command menu (runtime/suikoden5_battle_hint.cpp).
+        if (id == 0x11u && fn != nullptr)
+        {
+            PS2Runtime::RecompiledFunction suikodenBattleMenuWrap(uint32_t address, PS2Runtime::RecompiledFunction original);
+            if (PS2Runtime::RecompiledFunction wrapped = suikodenBattleMenuWrap(address, fn))
+                return wrapped;
+        }
+        return fn;
     }
     return nullptr;
 }
