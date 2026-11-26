@@ -311,7 +311,7 @@ before changing anything. Every claim there is backed by an archived run in
   `runtime/suikoden5_overrides.cpp` (game-override mechanism); opt-in
   diagnostics in `runtime/suikoden5_diagnostics.cpp` and
   `runtime/suikoden5_profiler.cpp`.
-- Setup window: `launcher/FalenaSetup/` (WPF over `setup.ps1`'s `FALENA_SETUP_MACHINE=1` lines; `dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o <project folder>`; test with `FALENA_SETUP_SHOT`/`FALENA_SETUP_AUTO`, README "Setup window").
+- Setup window: `launcher/FalenaSetup/` (WPF over `setup.ps1`'s `FALENA_SETUP_MACHINE=1` lines; `dotnet publish -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:TargetFramework=net6.0-windows -o <project folder>` locally (only the .NET 6 SDK here; CI builds net8 self-contained, `.github/workflows/setup-exe.yml`); test with `FALENA_SETUP_SHOT`/`FALENA_SETUP_AUTO`, README "Setup window").
 - Players: `setup.ps1 -Iso ...` (resumable full build from the disc; reads the committed `address-lists/`: after re-exporting ranges from Ghidra, copy `private/config/instruction-ranges.csv` and `private/overlays/ranges/*.csv` there, `tests/test_address_lists.py` checks) and `Play.bat` (README "Setup for players").
 - The game executable is `FalenaReborn.exe` (was `Suikoden5.exe`; window title "Falena Reborn"); internal names stay `SUIKODEN_*` / `Suikoden5-PC` (README "Rename: Falena Reborn"). Remote: `origin` = github.com/dreadloke/falena-reborn (public); push only when asked.
 - Day to day, `tools/rebuild-windows.ps1` rebuilds the configured build directory

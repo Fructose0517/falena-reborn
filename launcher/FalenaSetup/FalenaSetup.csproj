@@ -1,9 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <!-- The setup window (README "Setup window"): a front end over setup.ps1. It holds no game
-       code or data. Built with the .NET SDK; to be retargeted to net8.0-windows when CI builds it. -->
+       code or data. CI (.github/workflows/setup-exe.yml) publishes it self-contained with the
+       .NET 8 SDK; with only an older SDK, build with -p:TargetFramework=net6.0-windows. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net6.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

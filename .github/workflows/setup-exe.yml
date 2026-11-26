@@ -1,0 +1,58 @@
+# Builds the setup window (launcher/FalenaSetup, FalenaRebornSetup.exe) on GitHub's Windows
+# machines: on every change to it on main (artifact), and as a release asset when a v* tag is pushed.
+# The exe holds no game code or data: on the player's PC it runs setup.ps1, which builds the game
+# from their own disc (README "Setup window", "GitHub Actions").
+name: Setup program
+
+on:
+  push:
+    branches: [main]
+    paths: ["launcher/**", ".github/workflows/setup-exe.yml"]
+    tags: ["v*"]
+  pull_request:
+    paths: ["launcher/**", ".github/workflows/setup-exe.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # (the release on a tag)
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish FalenaRebornSetup.exe (self-contained, one file)
+        shell: pwsh
+        run: |
+          dotnet publish launcher/FalenaSetup/FalenaSetup.csproj -c Release -r win-x64 `
+            --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-Item out/FalenaRebornSetup.exe | Format-Table Name, Length
+
+      - name: Check it starts (the graphics check needs no GPU: it reports none on these machines)
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force out/check
+          $env:FALENA_SETUP_LOGS_TO = $dir.FullName
+          $p = Start-Process out/FalenaRebornSetup.exe -ArgumentList "--check-gpu" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "the exe did not exit" }
+          Get-Content (Join-Path $dir "gpu-check.txt")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FalenaRebornSetup
+          path: out/FalenaRebornSetup.exe
+
+      - name: Release (v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ github.ref_name }}" out/FalenaRebornSetup.exe --title "Falena Reborn ${{ github.ref_name }}" --generate-notes
