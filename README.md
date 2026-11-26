@@ -37,7 +37,8 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
 - **HD textures**: PCSX2-format texture packs are used when present.
 - **60 fps** option, with the game's walking and timing corrected for it, and experimental frame
   interpolation.
-- **Japanese voices** from your own Japanese disc (Gensou Suikoden V), with the English text.
+- **Japanese voices** from your own Japanese disc (Gensou Suikoden V), movies included, with the
+  English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
@@ -115,8 +116,8 @@ it. This project does not host the pack. You can also unpack any PCSX2 pack for 
 **Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
 setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options
 page, or later from the *Japanese voices* card next to Play, without rebuilding). Only its voices
-are used; the text stays English. *PC Settings > Voices* switches the language at the next start.
-Voices inside movies are still English.
+are used, in dialogue and in movies (about 1.4 GB); the text stays English. *PC Settings > Voices*
+switches the language at the next start.
 
 **Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.

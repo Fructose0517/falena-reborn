@@ -19,7 +19,7 @@
     -HdPack <archive|url|default>: installs the PCSX2 HD texture pack into
     %LOCALAPPDATA%\Falena-Reborn\textures (a .7z/.zip you downloaded, a download link, or "default"
     for its author's link in hd-pack.json); skipped when a pack is already there.
-    -JapaneseIso <Japanese disc image>: builds the Japanese voices (Gensou Suikoden V, SLPM-66286)
+    -JapaneseIso <Japanese disc image>: builds the Japanese voices, dialogue and movies (Gensou Suikoden V, SLPM-66286)
     into %LOCALAPPDATA%\Falena-Reborn\voices\ja; PC Settings > Voices switches the language.
 
     Everything made from your disc stays on this PC (private\, build\; both git-ignored). Never share

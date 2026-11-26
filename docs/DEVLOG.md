@@ -6611,5 +6611,34 @@ The builder refuses the US disc as the Japanese one. Not run end to end: a whole
 `-JapaneseIso` (the step only calls the tool).
 
 Not checked: lip movement and text timing against the Japanese voices (the English text stays), and
-battle shouts. Voices inside movies (`MOVIE/*.PSS` PCM tracks, such as the boat scene) are still
-English: the Japanese disc's movies would need the same treatment (their sizes differ).
+battle shouts.
+
+### Japanese voices in movies
+
+The movies (`MOVIE/*.PSS`) carry their voices in the stream's own audio: MPEG-2 program streams with
+48 kHz stereo 16-bit PCM (`SShd`/`SSbd` headers, 512-byte channel interleave) in private stream 1
+packets (sub-stream 0xFF, a 4-byte `ff a0 00 00` header, about 4 KB each, a PTS on every packet).
+Survey of all 32 movies on both discs:
+- 27 have different Japanese audio; 5 (G5DEMO, G5TITLE2, MOV1_02, MOV4_02, MOV6_06) are identical.
+- The tracks have the same format and start PTS (within 4 ms); 23 have exactly the same length,
+  MOV1_01 is 7,168 bytes shorter in Japanese, MOV5_01 6,144 shorter, MOV6_01 and MOV6_05 2,048
+  longer (tens of milliseconds at the end).
+- The pictures are the same apart from re-encoding: MOV1_01's frames differ only at 991-1199
+  (33-40 s), the title logo ("Suikoden" in the US, "幻想水滸伝" in Japan); mean PSNR elsewhere is
+  ~31 dB, the encoders' difference.
+
+So the US movie stays and only its audio changes: `tools/jp_voices.py` writes, per movie, the
+Japanese track trimmed or padded with silence to the US length behind the US headers
+(`voices/ja/movies/NAME.pcm`), a map of the US file's audio payloads (`NAME.map`: file offset,
+length, track offset, u32 each) and `movies.txt` (each movie's US disc sectors). The file size, packet
+layout and timestamps stay the US ones, so nothing about streaming changes, and the US logo stays.
+`disc-voices.h` replaces the payload bytes inside each finished disc read that touches a listed
+movie (binary search over the map; map and track opened on first use, `[VOICES] movie NAME`).
+445 MB for the 27 movies; the whole build (dialogue + movies) takes about 55 s from WSL.
+
+**Verified (`jpmovie-1624`):** from `pre-boat`, X starts MOV1_01. The recording
+(`SUIKODEN_AUDIO_DUMP`) was compared with both tracks in the three 3 s windows where they differ most
+(15, 45 and 53 s into the movie): Japanese correlation 1.000 each time at the same offset (1.87 s,
+the movie's start in the recording), English 0.13-0.17. The movie audio is the Japanese track,
+bit-exact, in sync with the US pictures. Not checked: the other 26 movies in game (same code path),
+lip sync against the Japanese timing (the tracks share the timeline).

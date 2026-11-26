@@ -6,6 +6,8 @@
 // sectors gets the rebuilt archive's sectors instead. The game reads the archive's table of
 // contents from the disc, so it then finds the Japanese clips at their new places.
 // The language is fixed for a run: the game keeps the table of contents it read at boot.
+// Movies (MOVIE/*.PSS) keep the US file; only the bytes of its PCM audio packets are replaced from
+// movies/NAME.pcm, at the places listed in movies/NAME.map (tools/jp_voices.py, "Movies").
 
 #include <cstdint>
 #include <cstdlib>
@@ -14,14 +16,28 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <algorithm>
+#include <memory>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <vector>
 
 namespace suikoden
 {
+    struct DiscVoicesMovie
+    {
+        std::string name;
+        uint32_t firstLbn = 0u, sectors = 0u;
+        std::filesystem::path pcm, map;
+        bool loaded = false;
+        std::vector<uint32_t> segments; // file offset, length, offset in the .pcm (triplets)
+        std::ifstream file;
+    };
+
     struct DiscVoices
     {
+        std::vector<std::unique_ptr<DiscVoicesMovie>> movies;
         bool enabled = false;
         uint32_t firstLbn = 0u;
         uint32_t sectors = 0u;
@@ -96,21 +112,85 @@ namespace suikoden
             }
             v.archive = archive;
             v.enabled = true;
+            const auto movieDir = archive.parent_path() / "movies";
+            std::ifstream list(movieDir / "movies.txt");
+            std::string line;
+            while (std::getline(list, line))
+            {
+                std::istringstream fields(line);
+                auto movie = std::make_unique<DiscVoicesMovie>();
+                if (!(fields >> movie->name >> movie->firstLbn >> movie->sectors))
+                    continue;
+                movie->pcm = movieDir / (movie->name + ".pcm");
+                movie->map = movieDir / (movie->name + ".map");
+                v.movies.push_back(std::move(movie));
+            }
             std::cerr << "[VOICES] Japanese voices from " << archive.string() << " (disc sectors " << v.firstLbn
-                      << "+" << v.sectors << ")" << std::endl;
+                      << "+" << v.sectors << ", " << v.movies.size() << " movies)" << std::endl;
             return true;
         }(voices);
         (void)loaded;
         return voices;
     }
 
-    // Replaces the part of a finished read [lbn, lbn + byteCount) that lies in the voice archive.
+    // Movie audio: the Japanese PCM bytes over the US file's audio payloads in [start, end).
+    inline void discVoicesPatchMovie(DiscVoicesMovie &m, uint64_t start, uint64_t end, uint8_t *dst)
+    {
+        const uint64_t base = uint64_t(m.firstLbn) * 2048u;
+        const uint64_t from = std::max(start, base) - base, to = std::min(end, base + uint64_t(m.sectors) * 2048u) - base;
+        if (!m.loaded)
+        {
+            m.loaded = true;
+            std::ifstream map(m.map, std::ios::binary | std::ios::ate);
+            const auto size = map ? uint64_t(map.tellg()) : 0u;
+            m.segments.resize(size_t(size / 4u));
+            map.seekg(0);
+            map.read(reinterpret_cast<char *>(m.segments.data()), std::streamsize(m.segments.size() * 4u));
+            m.segments.resize(m.segments.size() / 3u * 3u);
+            m.file.open(m.pcm, std::ios::binary);
+            std::cerr << "[VOICES] movie " << m.name << ": " << m.segments.size() / 3u << " audio packets" << std::endl;
+        }
+        const size_t count = m.segments.size() / 3u;
+        // The first payload that ends after `from` (payloads are in file order).
+        size_t lo = 0u, hi = count;
+        while (lo < hi)
+        {
+            const size_t mid = (lo + hi) / 2u;
+            if (uint64_t(m.segments[mid * 3u]) + m.segments[mid * 3u + 1u] <= from)
+                lo = mid + 1u;
+            else
+                hi = mid;
+        }
+        for (size_t i = lo; i < count && m.segments[i * 3u] < to; ++i)
+        {
+            const uint64_t offset = m.segments[i * 3u], length = m.segments[i * 3u + 1u], track = m.segments[i * 3u + 2u];
+            const uint64_t a = std::max(offset, from), b = std::min(offset + length, to);
+            if (a >= b)
+                continue;
+            m.file.clear();
+            if (m.file.seekg(std::streamoff(track + (a - offset))))
+                m.file.read(reinterpret_cast<char *>(dst + (base + a - start)), std::streamsize(b - a));
+        }
+    }
+
+    // Replaces the part of a finished read [lbn, lbn + byteCount) that lies in the voice archive or
+    // in a movie's audio.
     inline void discVoicesPatchRead(uint32_t lbn, uint8_t *dst, size_t byteCount)
     {
         DiscVoices &v = discVoices();
         if (!v.enabled || !dst || byteCount == 0u)
             return;
         const uint64_t start = uint64_t(lbn) * 2048u, end = start + byteCount;
+        for (auto &movie : v.movies)
+        {
+            const uint64_t base = uint64_t(movie->firstLbn) * 2048u;
+            if (start < base + uint64_t(movie->sectors) * 2048u && end > base)
+            {
+                std::lock_guard<std::mutex> lock(v.mutex);
+                discVoicesPatchMovie(*movie, start, end, dst);
+                return;
+            }
+        }
         const uint64_t lo = uint64_t(v.firstLbn) * 2048u, hi = lo + uint64_t(v.sectors) * 2048u;
         const uint64_t from = start > lo ? start : lo, to = end < hi ? end : hi;
         if (from >= to)

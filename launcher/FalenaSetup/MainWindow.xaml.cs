@@ -526,7 +526,7 @@ public partial class MainWindow : Window
         if (HdPackArgument() is { } hdSource)
             phases.Insert(phases.Count - 1, new() { Label = "Installing the HD texture pack", Ids = new[] { "hdpack" }, Seconds = hdSource == "default" ? 180 : 60 });
         if (JapaneseIsoArgument() != null)
-            phases.Insert(phases.Count - 1, new() { Label = "Building the Japanese voices", Ids = new[] { "voices" }, Seconds = 40 });
+            phases.Insert(phases.Count - 1, new() { Label = "Building the Japanese voices", Ids = new[] { "voices" }, Seconds = 90 });
         BuildSteps.Children.Clear();
         foreach (var phase in phases)
             BuildSteps.Children.Add(PhaseRow(phase));
@@ -808,8 +808,8 @@ public partial class MainWindow : Window
         VoicesBuild.IsEnabled = VoicesSwitch.IsEnabled = !voicesBusy;
         VoicesSwitch.Content = VoicesOn ? "Switch to English voices" : "Switch to Japanese voices";
         ReadyVoices.Text = message ?? (!VoicesBuilt
-            ? "From your own Gensou Suikoden V disc image (SLPM-66286). The text stays English."
-            : VoicesOn ? "Installed and on. Movies keep their English voices."
+            ? "From your own Gensou Suikoden V disc image (SLPM-66286): dialogue and movies, about 1.4 GB. The text stays English."
+            : VoicesOn ? "Installed and on, movies included."
                        : "Installed, off: the game speaks English.");
     }
 
@@ -848,8 +848,9 @@ public partial class MainWindow : Window
                     return;
                 last = text.Trim();
                 var progress = System.Text.RegularExpressions.Regex.Match(last, @"^\[(\d+)/(\d+)\]");
+                // "[n/total] what": the movies first, then the dialogue archive.
                 if (progress.Success)
-                    Dispatcher.Invoke(() => ReadyVoices.Text = $"Building the voice archive: {100 * int.Parse(progress.Groups[1].Value) / Math.Max(1, int.Parse(progress.Groups[2].Value))}%");
+                    Dispatcher.Invoke(() => ReadyVoices.Text = $"{last[progress.Length..].Trim()} ({100 * int.Parse(progress.Groups[1].Value) / Math.Max(1, int.Parse(progress.Groups[2].Value))}%)");
             }
             process.OutputDataReceived += (_, ev) => Line(ev.Data);
             process.ErrorDataReceived += (_, ev) => Line(ev.Data);

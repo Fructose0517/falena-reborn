@@ -10,6 +10,8 @@ can stand in for the US one: the runtime (`runtime/suikoden5_voices.cpp`) serves
 place of the US archive's when SUIKODEN_VOICES=ja. Entries are paired by name (the two name tables
 cut names at different lengths); entries without a Japanese counterpart keep the US clip.
 
+The movies' voices (MOVIE/*.PSS PCM tracks) are swapped too: see "Movies" below.
+
 Nothing from either disc leaves the player's PC: the output goes to
 %LOCALAPPDATA%\\Falena-Reborn\\voices\\ja\\GEN5_ADX.AFS with a small JSON description beside it
 (DEVLOG "Japanese voices").
@@ -205,6 +207,103 @@ def build(jp_path: Path, us_path: Path, out: Path, us_pak_lbn: int | None) -> No
     print(f"Japanese voices: {from_jp} of {count} entries from the Japanese disc, {out}", flush=True)
 
 
+# --- Movies --------------------------------------------------------------------------------------
+# MOVIE/*.PSS are MPEG program streams with 48 kHz stereo PCM audio (SShd/SSbd headers, 512-byte
+# channel interleave) in private stream 1 packets (sub-stream 0xFF, a 4-byte "ff a0 00 00" header).
+# The Japanese movies show the same pictures (only the title logo of MOV1_01 differs), so the US
+# file is kept and only its audio payload bytes are replaced while the game streams it: NAME.pcm is
+# the Japanese track cut or padded to the US track's length, NAME.map lists the US file's audio
+# payloads (u32 file offset, u32 length, u32 offset in NAME.pcm), and movies.txt gives each movie's
+# disc sectors (disc-voices.h).
+
+def audio_payloads(data: bytes) -> list[tuple[int, int]]:
+    """(offset, length) of each PCM payload in a PSS file (after the 4-byte sub-stream header)."""
+    out, i, n = [], 0, len(data)
+    while i + 4 <= n:
+        if data[i:i + 3] != b"\0\0\1":
+            i += 1
+            continue
+        sid = data[i + 3]
+        if sid == 0xBA:  # pack header (MPEG-2)
+            i += 14 + (data[i + 13] & 7)
+            continue
+        if sid == 0xB9:
+            i += 4
+            continue
+        length = struct.unpack_from(">H", data, i + 4)[0]
+        body = i + 6
+        if sid == 0xBD:
+            payload = body + 3 + data[body + 2]
+            if data[payload:payload + 4] == b"\xff\xa0\0\0":
+                out.append((payload + 4, body + length - payload - 4))
+        i = body + length
+    return out
+
+
+def movie_track(data: bytes, payloads: list[tuple[int, int]]) -> bytes:
+    return b"".join(data[o:o + n] for o, n in payloads)
+
+
+class Disc:
+    """Files of a disc image, or of the extracted US disc (private/game with disc-manifest.json)."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        if path.is_dir():
+            manifest = json.loads((path / "disc-manifest.json").read_text())
+            self.lba = {f["path"].upper(): f["lba"] for f in manifest["files"]}
+            self.iso = None
+        else:
+            self.iso = pycdlib.PyCdlib()
+            self.iso.open(str(path))
+            self.lba = {}
+            for d, _, names in self.iso.walk(iso_path="/MOVIE"):
+                for name in names:
+                    rec = self.iso.get_record(iso_path=f"/MOVIE/{name}")
+                    self.lba["MOVIE/" + name.split(";")[0].upper()] = rec.extent_location()
+
+    def movies(self) -> list[str]:
+        return sorted(p for p in self.lba if p.startswith("MOVIE/") and p.endswith(".PSS"))
+
+    def read(self, name: str) -> bytes:
+        if self.iso is None:
+            return (self.path / name).read_bytes()
+        out = io.BytesIO()
+        self.iso.get_file_from_iso_fp(out, iso_path=f"/{name};1")
+        return out.getvalue()
+
+
+def build_movies(jp_path: Path, us_dir: Path, out_dir: Path) -> int:
+    us, jp = Disc(us_dir), Disc(jp_path)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lines, names = [], [n for n in us.movies() if n in jp.lba]
+    for k, name in enumerate(names, 1):
+        print(f"[{k}/{len(names)}] Japanese movie voices: {name}", flush=True)
+        us_data, jp_data = us.read(name), jp.read(name)
+        us_payloads, jp_payloads = audio_payloads(us_data), audio_payloads(jp_data)
+        us_track, jp_track = movie_track(us_data, us_payloads), movie_track(jp_data, jp_payloads)
+        if not us_track or us_track == jp_track or us_track[:24] != jp_track[:24]:
+            continue  # no audio, the same audio, or another format
+        if abs(len(jp_track) - len(us_track)) > 48000 * 4:  # more than a second apart: not the same cut
+            print(f"  {name}: the Japanese track is {len(jp_track) - len(us_track)} bytes longer; skipped", flush=True)
+            continue
+        # The US headers (SShd, SSbd with the US length), then the Japanese samples, trimmed or padded
+        # with silence to the US length.
+        track = us_track[:40] + jp_track[40:len(us_track)]
+        track += b"\0" * (len(us_track) - len(track))
+        stem = Path(name).stem
+        (out_dir / f"{stem}.pcm").write_bytes(track)
+        table, at = bytearray(), 0
+        for offset, length in us_payloads:
+            table += struct.pack("<III", offset, length, at)
+            at += length
+        (out_dir / f"{stem}.map").write_bytes(table)
+        lines.append(f"{stem} {us.lba[name]} {(len(us_data) + SECTOR - 1) // SECTOR}")
+    (out_dir / "movies.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Japanese movie voices: {len(lines)} of {len(names)} movies", flush=True)
+    return len(lines)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
@@ -214,12 +313,16 @@ def main() -> None:
                    help="the US disc image or its extracted DATA.PAK (default: private/game/DATA.PAK)")
     b.add_argument("--us-pak-lbn", type=int, help="DATA.PAK's first sector on the US disc (read from disc-manifest.json)")
     b.add_argument("--out", type=Path)
+    b.add_argument("--no-movies", action="store_true", help="only the dialogue voices (not the movies')")
     s = sub.add_parser("status")
     s.add_argument("--out", type=Path)
     args = parser.parse_args()
     out = args.out or default_out()
     if args.command == "build":
-        build(args.jp_iso, args.us, out, args.us_pak_lbn)
+        if not args.no_movies:
+            # The extracted US disc (private/game) or the US disc image.
+            build_movies(args.jp_iso, args.us.parent if args.us.name.upper() == "DATA.PAK" else args.us, out.parent / "movies")
+        build(args.jp_iso, args.us, out, args.us_pak_lbn)  # its .json, written last, marks a finished build
     else:
         meta = out.with_suffix(".json")
         if not meta.is_file():

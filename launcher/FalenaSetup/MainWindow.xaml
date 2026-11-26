@@ -143,7 +143,7 @@
               <TextBox x:Name="JpIsoBox" FontSize="13"/>
             </DockPanel>
             <TextBlock x:Name="JpNote" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"
-                       Text="Gensou Suikoden V (SLPM-66286) disc image. Only its voices are used; PC Settings switches the language."/>
+                       Text="Gensou Suikoden V (SLPM-66286) disc image: its dialogue and movie voices (about 1.4 GB). PC Settings switches the language."/>
           </StackPanel>
         </Border>
         <CheckBox x:Name="Gentle" Margin="0,14,0,0">
