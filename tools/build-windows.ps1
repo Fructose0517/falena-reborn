@@ -17,8 +17,61 @@ if ($LASTEXITCODE -ne 0 -or $actual -ne $revision) {
     throw "Run tools/project.py bootstrap with the pinned revision first."
 }
 $dirty = & git -c "safe.directory=$gitSource" -C $source status --porcelain --untracked-files=no
-if ($LASTEXITCODE -ne 0 -or $dirty) {
-    throw "PS2Recomp tracked source has local changes; review before building."
+if ($LASTEXITCODE -ne 0) { throw "git status failed in $source." }
+if ($Stage -eq "Tools") {
+    # The recompiler tools only build the translator: like tools/project.py's
+    # TRANSLATOR_PATHS check, other local changes (the runtime's) do not block them.
+    $translator = @("CMakeLists.txt", "ps2xAnalyzer/", "ps2xRecomp/", "ps2xRuntime/include/ps2_runtime_calls.h",
+                    "ps2xRuntime/include/ps2_call_list.h", "ps2xRuntime/include/runtime/")
+    $dirty = @($dirty | Where-Object {
+        $path = $_.Substring(3)
+        @($translator | Where-Object { $path -eq $_ -or ($_.EndsWith("/") -and $path.StartsWith($_)) }).Count -gt 0
+    })
+}
+# Only what the build uses (Android/Vita/Studio folders are not built; an IDE may edit them).
+$dirty = @($dirty | Where-Object { $_.Substring(3) -match '^(CMakeLists\.txt$|ps2xAnalyzer/|ps2xRecomp/|ps2xRuntime/|ps2xIOP/)' })
+# Our patch series (patches/ps2recomp, README "PS2Recomp patch series") is the one allowed change:
+# its files must equal the pinned revision plus the patches, byte for byte.
+$patches = @(Get-ChildItem (Join-Path $root "patches\ps2recomp\*.patch") | Sort-Object Name)
+$patched = @($patches | ForEach-Object { Select-String -Path $_.FullName -Pattern '^diff --git a/(\S+) b/' |
+    ForEach-Object { $_.Matches[0].Groups[1].Value } } | Sort-Object -Unique)
+function Test-PatchSeries {
+    $work = Join-Path ([IO.Path]::GetTempPath()) ("ps2recomp-patched-" + [Guid]::NewGuid())
+    New-Item -ItemType Directory $work | Out-Null
+    try {
+        foreach ($path in $patched) {
+            # Pristine file at the pinned revision, byte for byte (cmd's redirect; PowerShell's would
+            # re-encode). A file the series creates has none: its empty placeholder is removed.
+            $target = Join-Path $work $path
+            New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+            & cmd /c "git -c safe.directory=$gitSource -C `"$source`" show ${revision}:$path > `"$target`" 2>nul"
+            if ($LASTEXITCODE -ne 0) { Remove-Item -Force $target }
+        }
+        foreach ($patch in $patches) {
+            Push-Location $work
+            & git apply --whitespace=nowarn $patch.FullName 2>$null
+            $ok = $LASTEXITCODE -eq 0
+            Pop-Location
+            if (-not $ok) { return $false }
+        }
+        foreach ($path in $patched) {
+            $mine = Join-Path $source $path
+            if (-not (Test-Path $mine)) { return $false }
+            if ((Get-FileHash $mine).Hash -ne (Get-FileHash (Join-Path $work $path)).Hash) { return $false }
+        }
+        return $true
+    } finally {
+        Remove-Item -Recurse -Force $work
+    }
+}
+if ($Stage -eq "Runtime" -or @($dirty | Where-Object { $patched -contains $_.Substring(3) }).Count -gt 0) {
+    if (-not (Test-PatchSeries)) {
+        throw "PS2Recomp does not match patches/ps2recomp; run tools/project.py apply-patches on a clean checkout."
+    }
+}
+$dirty = @($dirty | Where-Object { $patched -notcontains $_.Substring(3) })
+if ($dirty) {
+    throw "PS2Recomp tracked source has local changes outside patches/ps2recomp; review before building."
 }
 if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $root "private\generated\provenance.json"))) {
     throw "Run tools/project.py recompile before building the runtime."

@@ -1,0 +1,561 @@
+From: Suikoden5-PC
+Subject: [PATCH] IOP: CDVDFSV search-file RPC (sceCdSearchFile) through the IOP CDVD import
+
+Adds an IOP-side CDVDFSV service (ps2xIOP/src/modules/cdvdfsv.cpp, RPC sid 0x80000597)
+answering sceCdSearchFile packets of the three sizes (0x124, 0x128, 0x12C) from the
+emulated disc's ISO directory, through a new IopCdvd::searchFileInfo /
+IopEmulator::searchCdvdFile API, registered as a core service of the IOP subsystem;
+with compatibility tests. The runtime part only adds <cstdio> to ps2_runtime.h and
+drops two TODO comments and a blank line in Kernel/Stubs/CD.cpp (text the build-time
+patches in tools/*.cmake match). Base: ps2recomp-revision.txt.
+
+diff --git a/ps2xIOP/CMakeLists.txt b/ps2xIOP/CMakeLists.txt
+index f8d3e44..f4677bc 100644
+--- a/ps2xIOP/CMakeLists.txt
++++ b/ps2xIOP/CMakeLists.txt
+@@ -25,6 +25,7 @@ add_library(ps2_iop STATIC
+     src/emulator/imports/iop_sysmem.cpp
+     src/emulator/imports/iop_timrman.cpp
+     src/emulator/imports/iop_vblank.cpp
++    src/modules/cdvdfsv.cpp
+     src/modules/dbcman.cpp
+     src/modules/libsd.cpp
+     src/modules/mcserv.cpp
+diff --git a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
+index ad58fb4..f254cda 100644
+--- a/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
++++ b/ps2xIOP/src/emulator/imports/iop_cdvd.cpp
+@@ -600,20 +600,35 @@ namespace ps2x::iop::detail
+                 return false;
+ 
+             const std::string guestPath = memory.readString(nameAddress, 1024u);
++            std::array<uint8_t, 32u> result{};
++            if (!searchFileInfo(guestPath, 0u, result))
++                return false;
++
++            return memory.writeRam(resultAddress, result.data(), result.size());
++        }
++
++    public:
++        bool searchFileInfo(std::string_view guestPath,
++                            uint32_t layer,
++                            std::array<uint8_t, 32u> &result)
++        {
++            if (layer != 0u)
++                return false;
++
+             IsoNode *node = findVirtualIsoNode(guestPath);
+             if (!node)
+                 return false;
+ 
+-            // sceCdlFILE: lsn, size, name[16], date/flags[8].
+-            std::array<uint8_t, 32u> result{};
++            result.fill(0u);
+             writeLe32(result.data(), node->lsn);
+             writeLe32(result.data() + 4u, node->size);
+             const std::string leaf = normalizedIsoComponent(node->identifier);
+             std::memcpy(result.data() + 8u, leaf.data(), std::min<size_t>(16u, leaf.size()));
+             result[24u] = node->directory ? 2u : 0u;
+-            return memory.writeRam(resultAddress, result.data(), result.size());
++            return true;
+         }
+ 
++    private:
+         IsoNode *fileForSector(uint32_t lsn)
+         {
+             for (IsoNode &node : nodes)
+@@ -744,6 +759,13 @@ namespace ps2x::iop::detail
+         return m_impl->dispatchImport(ordinal, cpu);
+     }
+ 
++    bool IopCdvd::searchFileInfo(std::string_view guestPath,
++                                 uint32_t layer,
++                                 std::array<uint8_t, 32u> &result)
++    {
++        return m_impl->searchFileInfo(guestPath, layer, result);
++    }
++
+     std::optional<IopCdvd::CompletionCallback> IopCdvd::takeCompletionCallback() noexcept
+     {
+         return m_impl->takeCompletionCallback();
+diff --git a/ps2xIOP/src/emulator/imports/iop_cdvd.h b/ps2xIOP/src/emulator/imports/iop_cdvd.h
+index 2ca6048..0bccac4 100644
+--- a/ps2xIOP/src/emulator/imports/iop_cdvd.h
++++ b/ps2xIOP/src/emulator/imports/iop_cdvd.h
+@@ -1,8 +1,10 @@
+ #pragma once
+ 
++#include <array>
+ #include <cstdint>
+ #include <memory>
+ #include <optional>
++#include <string_view>
+ 
+ namespace ps2x::iop
+ {
+@@ -34,6 +36,9 @@ namespace ps2x::iop::detail
+         void reset() noexcept;
+ 
+         [[nodiscard]] bool dispatchImport(uint16_t ordinal, IopCpuState &cpu);
++        [[nodiscard]] bool searchFileInfo(std::string_view guestPath,
++                                          uint32_t layer,
++                                          std::array<uint8_t, 32u> &result);
+         [[nodiscard]] std::optional<CompletionCallback> takeCompletionCallback() noexcept;
+ 
+     private:
+diff --git a/ps2xIOP/src/emulator/iop_emulator.cpp b/ps2xIOP/src/emulator/iop_emulator.cpp
+index e5f63a9..be479c7 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.cpp
++++ b/ps2xIOP/src/emulator/iop_emulator.cpp
+@@ -758,6 +758,13 @@ namespace ps2x::iop::detail
+         return m_impl->rpc.hasServer(sid);
+     }
+ 
++    bool IopEmulator::searchCdvdFile(std::string_view guestPath,
++                                     uint32_t layer,
++                                     std::array<uint8_t, 32u> &fileInfo)
++    {
++        return m_impl->cdvd.searchFileInfo(guestPath, layer, fileInfo);
++    }
++
+     void IopEmulator::onSifTransfer(const SifTransfer &transfer)
+     {
+         m_impl->rpc.onSifTransfer(transfer);
+diff --git a/ps2xIOP/src/emulator/iop_emulator.h b/ps2xIOP/src/emulator/iop_emulator.h
+index 01b48df..2afdd1f 100644
+--- a/ps2xIOP/src/emulator/iop_emulator.h
++++ b/ps2xIOP/src/emulator/iop_emulator.h
+@@ -3,6 +3,7 @@
+ #include "ps2x/iop/iop_host.h"
+ #include "ps2x/iop/iop_types.h"
+ 
++#include <array>
+ #include <cstdint>
+ #include <memory>
+ #include <string>
+@@ -27,6 +28,9 @@ namespace ps2x::iop::detail
+         void runEeCycles(uint64_t eeCycles) noexcept;
+         [[nodiscard]] RpcResult handleRpc(const RpcRequest &request);
+         [[nodiscard]] bool hasRpcServer(uint32_t sid) const noexcept;
++        [[nodiscard]] bool searchCdvdFile(std::string_view guestPath,
++                                          uint32_t layer,
++                                          std::array<uint8_t, 32u> &fileInfo);
+         void onSifTransfer(const SifTransfer &transfer);
+ 
+         [[nodiscard]] uint32_t allocateMemory(uint32_t size, uint32_t alignment = 16u);
+diff --git a/ps2xIOP/src/iop_subsystem.cpp b/ps2xIOP/src/iop_subsystem.cpp
+index b498155..81dda5d 100644
+--- a/ps2xIOP/src/iop_subsystem.cpp
++++ b/ps2xIOP/src/iop_subsystem.cpp
+@@ -20,6 +20,7 @@ namespace ps2x::iop
+             : host(hostRef),
+               emulator(hostRef)
+         {
++            coreServices.emplace_back(detail::createCdvdfsvService(host, emulator));
+             coreServices.emplace_back(detail::createMcservService(host));
+             coreServices.emplace_back(detail::createDbcmanService(host));
+             coreServices.emplace_back(detail::createLibSdService(host));
+diff --git a/ps2xIOP/src/module_factories.h b/ps2xIOP/src/module_factories.h
+index f0da295..cfaa139 100644
+--- a/ps2xIOP/src/module_factories.h
++++ b/ps2xIOP/src/module_factories.h
+@@ -4,6 +4,9 @@
+ 
+ namespace ps2x::iop::detail
+ {
++    class IopEmulator;
++
++    std::unique_ptr<IopService> createCdvdfsvService(IopHost &host, IopEmulator &emulator);
+     std::unique_ptr<IopService> createDbcmanService(IopHost &host);
+     std::unique_ptr<IopService> createLibSdService(IopHost &host);
+     std::unique_ptr<IopService> createMcservService(IopHost &host);
+diff --git a/ps2xIOP/tests/iop_compat_test_support.h b/ps2xIOP/tests/iop_compat_test_support.h
+index 21831fe..7290a46 100644
+--- a/ps2xIOP/tests/iop_compat_test_support.h
++++ b/ps2xIOP/tests/iop_compat_test_support.h
+@@ -62,7 +62,10 @@ namespace iop_test
+         uint32_t allocateGuest(uint32_t, uint32_t) override { return 0u; }
+         void freeGuest(uint32_t) override {}
+         void audioCommand(uint32_t, uint32_t, GuestBuffer, GuestBuffer) override { ++audioCalls; }
+-        std::string hostPath(HostPathKind) const override { return {}; }
++        std::string hostPath(HostPathKind kind) const override
++        {
++            return kind == HostPathKind::CdRoot ? cdRootPath : std::string{};
++        }
+         std::string translateGuestPath(std::string_view path) const override { return std::string(path); }
+         uint64_t openHostFile(std::string_view) override { return file.empty() ? 0u : 1u; }
+         bool hostFileSize(uint64_t handle, uint64_t &size) const override
+@@ -110,6 +113,7 @@ namespace iop_test
+         std::vector<uint8_t> file;
+         std::vector<std::string> logs;
+         std::vector<MemoryCardRequest> cardCalls;
++        std::string cdRootPath;
+         mutable size_t guestReads = 0u;
+         size_t guestWrites = 0u;
+         size_t audioCalls = 0u;
+diff --git a/ps2xIOP/tests/iop_compatibility_tests.cpp b/ps2xIOP/tests/iop_compatibility_tests.cpp
+index 5c3bf40..ff018e7 100644
+--- a/ps2xIOP/tests/iop_compatibility_tests.cpp
++++ b/ps2xIOP/tests/iop_compatibility_tests.cpp
+@@ -1,5 +1,10 @@
+ #include "iop_compat_test_support.h"
+ 
++#include <array>
++#include <chrono>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
+ #include <limits>
+ 
+ namespace
+@@ -8,6 +13,7 @@ namespace
+     constexpr uint32_t dbcSid = 0x80001300u;
+     constexpr uint32_t dbcVersion = 0x80001363u;
+     constexpr uint32_t mcSid = 0x80000400u;
++    constexpr uint32_t cdvdfsvSid = 0x80000597u;
+ 
+     void dbcDefault()
+     {
+@@ -287,6 +293,98 @@ namespace
+         require(iop.handleRpc(request(0x80000701u, 0x8010u)).handled, "LIBSD RPC not handled");
+         require(host.audioCalls == 1u, "DBCMAN option intercepted LIBSD RPC");
+     }
++
++    void cdvdfsvLayerSearch()
++    {
++        const auto suffix = std::to_string(static_cast<unsigned long long>(
++            std::chrono::steady_clock::now().time_since_epoch().count()));
++        const std::filesystem::path root =
++            std::filesystem::temp_directory_path() / ("ps2x-cdvdfsv-search-" + suffix);
++        struct Cleanup
++        {
++            std::filesystem::path path;
++            ~Cleanup()
++            {
++                std::error_code error;
++                std::filesystem::remove_all(path, error);
++            }
++        } cleanup{root};
++
++        std::error_code error;
++        std::filesystem::create_directories(root, error);
++        require(!error, "could not create the temporary CD root");
++        {
++            std::ofstream file(root / "DATA.PAK", std::ios::binary);
++            file.write("PAK!", 4);
++            require(file.good(), "could not create the temporary disc file");
++        }
++
++        Host host;
++        host.cdRootPath = root.string();
++        IopSubsystem iop(host);
++        require(iop.canBindRpc(cdvdfsvSid), "CDVD SearchFile service is not available");
++
++        std::array<uint8_t, 0x12Cu> packet{};
++        constexpr char path[] = "\\DATA.PAK;1";
++        constexpr uint32_t layerAttributes = 0xA1B2C3D4u;
++        std::memcpy(packet.data() + 0x24u, path, sizeof(path));
++        std::memcpy(packet.data() + 0x20u, &layerAttributes, sizeof(layerAttributes));
++        constexpr uint32_t fileInfoAddress = 0x1000u;
++        std::memcpy(packet.data() + 0x124u, &fileInfoAddress, sizeof(fileInfoAddress));
++        require(host.writeGuest(0x600u, packet.data(), packet.size()), "could not write SearchFile request");
++
++        RpcRequest search = request(cdvdfsvSid, 0u, sizeof(uint32_t));
++        search.send = {0x600u, static_cast<uint32_t>(packet.size())};
++        const RpcResult result = iop.handleRpc(search);
++        require(result.handled, "CDVD SearchFile RPC was not handled");
++        require(host.word(0x800u) == 1u, "CDVD SearchFile did not report success");
++        require(host.word(fileInfoAddress) >= 20u, "CDVD SearchFile returned an invalid LSN");
++        require(host.word(fileInfoAddress + 4u) == 4u, "CDVD SearchFile returned the wrong size");
++        require(host.word(fileInfoAddress + 32u) == layerAttributes,
++                "CDVD SearchFile did not preserve the extended result word");
++        require(std::string(reinterpret_cast<const char *>(host.guest.data() + fileInfoAddress + 8u)) == "DATA.PAK",
++                "CDVD SearchFile returned the wrong file name");
++
++        std::array<uint8_t, 0x124u> oldPacket{};
++        std::memcpy(oldPacket.data() + 0x20u, path, sizeof(path));
++        constexpr uint32_t oldFileInfoAddress = 0x1100u;
++        std::memcpy(oldPacket.data() + 0x120u, &oldFileInfoAddress, sizeof(oldFileInfoAddress));
++        host.fill(oldFileInfoAddress, 36u);
++        require(host.writeGuest(0x600u, oldPacket.data(), oldPacket.size()), "could not write legacy request");
++        RpcRequest oldSearch = request(cdvdfsvSid, 0u, sizeof(uint32_t));
++        oldSearch.send = {0x600u, static_cast<uint32_t>(oldPacket.size())};
++        require(iop.handleRpc(oldSearch).handled && host.word(0x800u) == 1u,
++                "legacy CDVD SearchFile packet was not handled");
++        require(host.word(oldFileInfoAddress + 4u) == 4u, "legacy CDVD SearchFile returned the wrong size");
++        require(host.word(oldFileInfoAddress + 32u) == 0xCCCCCCCCu,
++                "legacy CDVD SearchFile wrote the extended result word");
++
++        std::array<uint8_t, 0x128u> attributePacket{};
++        constexpr uint32_t fileAttributes = 0xB1B2C3D4u;
++        std::memcpy(attributePacket.data() + 0x24u, path, sizeof(path));
++        std::memcpy(attributePacket.data() + 0x20u, &fileAttributes, sizeof(fileAttributes));
++        constexpr uint32_t attributeFileInfoAddress = 0x1200u;
++        std::memcpy(attributePacket.data() + 0x124u, &attributeFileInfoAddress, sizeof(attributeFileInfoAddress));
++        require(host.writeGuest(0x600u, attributePacket.data(), attributePacket.size()),
++                "could not write attribute request");
++        RpcRequest attributeSearch = request(cdvdfsvSid, 0u, sizeof(uint32_t));
++        attributeSearch.send = {0x600u, static_cast<uint32_t>(attributePacket.size())};
++        require(iop.handleRpc(attributeSearch).handled && host.word(0x800u) == 1u,
++                "attribute CDVD SearchFile packet was not handled");
++        require(host.word(attributeFileInfoAddress + 4u) == 4u,
++                "attribute CDVD SearchFile returned the wrong size");
++        require(host.word(attributeFileInfoAddress + 32u) == fileAttributes,
++                "attribute CDVD SearchFile did not preserve the extended result word");
++
++        constexpr char missingPath[] = "\\MISSING.BIN;1";
++        std::memset(packet.data() + 0x24u, 0, 256u);
++        std::memcpy(packet.data() + 0x24u, missingPath, sizeof(missingPath));
++        require(host.writeGuest(0x600u, packet.data(), packet.size()), "could not write missing-file request");
++        host.fill(fileInfoAddress, 32u);
++        const RpcResult missing = iop.handleRpc(search);
++        require(missing.handled && host.word(0x800u) == 0u, "missing file did not report failure");
++        require(host.word(fileInfoAddress) == 0xCCCCCCCCu, "missing-file search overwrote the result record");
++    }
+ }
+ 
+ int main()
+@@ -310,6 +408,7 @@ int main()
+         {"HLE repeated loads and alias lifetime", moduleLifetime},
+         {"Loader outcomes are bounded and resettable", loaderDiagnostics},
+         {"LIBSD audio dispatch is unchanged", libsdUnchanged},
++        {"CDVD SearchFile layer RPC uses the disc index", cdvdfsvLayerSearch},
+     };
+     return run(tests);
+ }
+diff --git a/ps2xRuntime/include/ps2_runtime.h b/ps2xRuntime/include/ps2_runtime.h
+index 4b9242c..8412d78 100644
+--- a/ps2xRuntime/include/ps2_runtime.h
++++ b/ps2xRuntime/include/ps2_runtime.h
+@@ -2,6 +2,7 @@
+ #define PS2_RUNTIME_H
+ 
+ #include <cstring>
++#include <cstdio>
+ #include <cstdint>
+ #include <vector>
+ #include <string>
+@@ -252,7 +253,6 @@ inline void ps2TraceGuestWrite(uint8_t *rdram,
+     (void)valueHi;
+     (void)op;
+     (void)ctx;
+-    // TODO we dont need this anymore so on next release it will be deleted
+ }
+ 
+ inline void ps2TraceGuestRangeWrite(uint8_t *rdram,
+@@ -266,7 +266,6 @@ inline void ps2TraceGuestRangeWrite(uint8_t *rdram,
+     (void)size;
+     (void)op;
+     (void)ctx;
+-    // TODO we dont need this anymore so on next release it will be deleted
+ }
+ 
+ class PS2Runtime
+diff --git a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
+index 56a978e..69954f8 100644
+--- a/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
++++ b/ps2xRuntime/src/lib/Kernel/Stubs/CD.cpp
+@@ -209,7 +209,6 @@ namespace ps2_stubs
+         const uint32_t a0 = getRegU32(ctx, 4); // usually lbn
+         const uint32_t a1 = getRegU32(ctx, 5); // usually sector count
+         const uint32_t a2 = getRegU32(ctx, 6); // usually destination buffer
+-
+         struct CdReadArgs
+         {
+             uint32_t lbn = 0;
+diff --git a/ps2xIOP/src/modules/cdvdfsv.cpp b/ps2xIOP/src/modules/cdvdfsv.cpp
+new file mode 100644
+index 0000000..7fbf51d
+--- /dev/null
++++ b/ps2xIOP/src/modules/cdvdfsv.cpp
+@@ -0,0 +1,190 @@
++#include "module_factories.h"
++
++#include "emulator/iop_emulator.h"
++
++#include <algorithm>
++#include <array>
++#include <cstdint>
++#include <cstring>
++#include <memory>
++#include <mutex>
++#include <sstream>
++#include <string>
++
++namespace ps2x::iop::detail
++{
++    namespace
++    {
++        constexpr uint32_t kCdvdSearchFileSid = 0x80000597u;
++        constexpr uint32_t kOldSearchPacketSize = 0x124u;
++        constexpr uint32_t kSearchPacketSize = 0x128u;
++        constexpr uint32_t kLayerSearchPacketSize = 0x12Cu;
++        constexpr uint32_t kPathSize = 256u;
++        constexpr uint32_t kFileInfoSize = 32u;
++        constexpr uint32_t kExtendedFileInfoSize = 36u;
++
++        class CdvdfsvService final : public IopService
++        {
++        public:
++            CdvdfsvService(IopHost &host, IopEmulator &emulator)
++                : m_host(host), m_emulator(emulator)
++            {
++            }
++
++            [[nodiscard]] std::string_view name() const override
++            {
++                return "cdvdfsv";
++            }
++
++            [[nodiscard]] std::span<const uint32_t> sids() const override
++            {
++                return kSids;
++            }
++
++            void reset() override
++            {
++                std::lock_guard<std::mutex> lock(m_mutex);
++                m_loggedFirstSearch = false;
++            }
++
++            [[nodiscard]] RpcResult handleRpc(const RpcRequest &request) override
++            {
++                if (request.sid != kCdvdSearchFileSid)
++                    return {};
++                if (request.function != 0u)
++                {
++                    std::ostringstream message;
++                    message << "[CDVDFSV:HLE] unsupported RPC function=0x"
++                            << std::hex << request.function;
++                    m_host.log(LogLevel::Warning, message.str());
++                    return {};
++                }
++
++                RpcResult result;
++                result.handled = true;
++                result.resultAddress = request.receive.address;
++
++                if (request.receive.address == 0u || request.receive.size < sizeof(uint32_t))
++                {
++                    m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile reply buffer is invalid");
++                    return result;
++                }
++
++                uint32_t searchResult = 0u;
++                uint32_t searchedLayer = 0u;
++                std::string searchedPath;
++                if (request.send.size != kOldSearchPacketSize &&
++                    request.send.size != kSearchPacketSize &&
++                    request.send.size != kLayerSearchPacketSize)
++                {
++                    logInvalidPacket(request.send.size);
++                }
++                else
++                {
++                    std::array<uint8_t, kLayerSearchPacketSize> packet{};
++                    if (!m_host.readGuest(request.send.address, packet.data(), request.send.size))
++                    {
++                        m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile request could not be read");
++                    }
++                    else
++                    {
++                        const uint32_t pathOffset = request.send.size == kOldSearchPacketSize ? 0x20u : 0x24u;
++                        const uint32_t destinationOffset = request.send.size == kOldSearchPacketSize ? 0x120u : 0x124u;
++                        const uint32_t layer = request.send.size == kLayerSearchPacketSize
++                                                   ? readLe32(packet.data() + 0x128u)
++                                                   : 0u;
++                        searchedLayer = layer;
++                        const char *pathStart = reinterpret_cast<const char *>(packet.data() + pathOffset);
++                        const char *pathEnd = std::find(pathStart, pathStart + kPathSize, '\0');
++                        if (pathEnd == pathStart + kPathSize)
++                        {
++                            m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile path is not terminated");
++                        }
++                        else
++                        {
++                            const std::string_view path(pathStart, static_cast<size_t>(pathEnd - pathStart));
++                            searchedPath.assign(path);
++                            const uint32_t destination = readLe32(packet.data() + destinationOffset);
++                            std::array<uint8_t, kFileInfoSize> fileInfo{};
++                            if (path.empty())
++                            {
++                                m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile path is empty");
++                            }
++                            else if (destination == 0u)
++                            {
++                                m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile destination is null");
++                            }
++                            else if (m_emulator.searchCdvdFile(path, layer, fileInfo))
++                            {
++                                const uint32_t resultSize = request.send.size == kOldSearchPacketSize
++                                                                ? kFileInfoSize
++                                                                : kExtendedFileInfoSize;
++                                std::array<uint8_t, kExtendedFileInfoSize> resultData{};
++                                std::copy(fileInfo.begin(), fileInfo.end(), resultData.begin());
++                                if (resultSize == kExtendedFileInfoSize)
++                                    std::memcpy(resultData.data() + kFileInfoSize, packet.data() + 0x20u, sizeof(uint32_t));
++                                if (m_host.writeGuest(destination, resultData.data(), resultSize))
++                                    searchResult = 1u;
++                                else
++                                    m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile result could not be written");
++                            }
++                        }
++                    }
++                }
++
++                const bool replyWritten =
++                    m_host.writeGuest(request.receive.address, &searchResult, sizeof(searchResult));
++                if (!replyWritten)
++                    m_host.log(LogLevel::Warning, "[CDVDFSV:HLE] SearchFile reply could not be written");
++                if (!searchedPath.empty())
++                {
++                    bool logFirstSearch = false;
++                    {
++                        std::lock_guard<std::mutex> lock(m_mutex);
++                        logFirstSearch = !m_loggedFirstSearch;
++                        m_loggedFirstSearch = true;
++                    }
++                    if (logFirstSearch)
++                    {
++                        std::ostringstream message;
++                        message << "[CDVDFSV:HLE] SearchFile path='" << searchedPath
++                                << "' layer=" << searchedLayer
++                                << " result=" << searchResult
++                                << " replyWritten=" << replyWritten;
++                        m_host.log(LogLevel::Info, message.str());
++                    }
++                }
++                return result;
++            }
++
++        private:
++            inline static constexpr std::array<uint32_t, 1> kSids{kCdvdSearchFileSid};
++
++            static uint32_t readLe32(const uint8_t *bytes)
++            {
++                return static_cast<uint32_t>(bytes[0]) |
++                       (static_cast<uint32_t>(bytes[1]) << 8u) |
++                       (static_cast<uint32_t>(bytes[2]) << 16u) |
++                       (static_cast<uint32_t>(bytes[3]) << 24u);
++            }
++
++            void logInvalidPacket(uint32_t size) const
++            {
++                std::ostringstream message;
++                message << "[CDVDFSV:HLE] unsupported SearchFile packet size=0x"
++                        << std::hex << size;
++                m_host.log(LogLevel::Warning, message.str());
++            }
++
++            IopHost &m_host;
++            IopEmulator &m_emulator;
++            std::mutex m_mutex;
++            bool m_loggedFirstSearch = false;
++        };
++    }
++
++    std::unique_ptr<IopService> createCdvdfsvService(IopHost &host, IopEmulator &emulator)
++    {
++        return std::make_unique<CdvdfsvService>(host, emulator);
++    }
++}

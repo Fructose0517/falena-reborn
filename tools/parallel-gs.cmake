@@ -93,7 +93,7 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         # picture. With g_suikodenPgsOutputScale = 4 (runtime/suikoden5_pgs.cpp) the scanout
         # uses tools/pgs-shaders/sample_circuit_4x.frag (one sample per output pixel, compiled by
         # tools/compile_pgs_shaders.sh) and every 2x factor of the high-resolution path becomes 4.
-        set(suikoden_4x_spv "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../private/generated/pgs/sample_circuit_4x.spv.inc")
+        set(suikoden_4x_spv "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/pgs-shaders/sample_circuit_4x.spv.inc")
         if(EXISTS "${suikoden_4x_spv}")
             suikoden_replace_once(rend
                 "ScanoutResult GSRenderer::vsync(const PrivRegisterState &priv, const VSyncInfo &info,\n                                uint32_t sampling_rate_x_log2, uint32_t sampling_rate_y_log2,\n                                const Vulkan::Image *promoted1, const Vulkan::Image *promoted2)\n{\n"

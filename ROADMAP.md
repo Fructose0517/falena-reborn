@@ -149,9 +149,9 @@ player's machine from their own ISO.
 
 | Item | Notes | Status |
 | --- | --- | --- |
-| Launcher (Windows) | Asks for the user's original ISO, then runs the pipeline locally: check, extract the ELF and overlays, recompile, build, play; progress bar for the first build (minutes) | todo |
-| Local toolchain | Visual Studio cannot be assumed: bundle a portable clang/LLVM (a few hundred MB), or ship the runtime prebuilt so only the generated code is compiled locally | todo |
-| Recovered address lists | The launcher cannot run Ghidra: ship the instruction ranges and overlay seed lists (addresses only; confirm that shipping them is acceptable) | todo |
+| Launcher (Windows) | Asks for the user's original ISO, then runs the pipeline locally: check, extract the ELF and overlays, recompile, build, play; progress bar for the first build (minutes). Model: transformers-armada-recomp's `tfa-setup.exe` + `recomplauncher.json` (README "Reference: transformers-armada-recomp's setup"). Verified so far: a from-scratch Windows build (bootstrap, tools, recompile, game) runs unattended in ~22 min and the game reaches the title (README "PS2Recomp patch series") | in progress |
+| Local toolchain | Proposal (as transformers-armada-recomp): the setup lists prerequisites with sizes and installs the missing ones with winget on the player's consent: Visual Studio Build Tools, Python, CMake, Git. Alternatives: bundled clang/LLVM, or a prebuilt runtime | to decide |
+| Recovered address lists | The launcher cannot run Ghidra: ship the instruction ranges and the 17 overlay range lists (addresses only; confirm that shipping them is acceptable). Verified: a clean tree with only the ISO and these lists recompiles byte-identical code in ~80 s (README "Building from the ISO alone"). Open: the recompiler tools (ps2_analyzer, ps2_recomp) built for Windows; extract only the ELF, overlay ROMs and IOP image | verified on Linux |
 | ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | todo |
 | HD texture pack toggle | Download the latest pack version at install time from its official source (not re-hosted unless the author agrees; ask for permission and a stable URL), show the size, check for pack updates, allow removing it | todo |
 | First-run setup | Graphics preset, Vulkan/GPU capability check with a clear error, import of existing PCSX2 memory card saves | todo |
@@ -159,7 +159,7 @@ player's machine from their own ISO.
 | Updates | Update check for the launcher and runtime; a runtime update triggers a local rebuild | todo |
 | Licences | Notices file for PS2Recomp, paraLLEl-GS (LGPL, kept as a separately linked library), raylib, ffmpeg (LGPL build), miniaudio; code signing against SmartScreen warnings later | todo |
 | CI (GitHub Actions) | Builds the launcher .exe on Windows (user decision 2026-11-25: Actions are for the launcher only) and publishes it as a draft release from tags; the game itself is always recompiled and built on the player's machine; no game data anywhere | todo |
-| Cleanup: PS2Recomp patches | Move the build-time text patches (`tools/*.cmake`) into a proper fork or submodule; the old uncommitted CDVDFSV edits in the upstream checkout block `tools/build-windows.ps1` | todo |
+| Cleanup: PS2Recomp patches | The 12 uncommitted upstream edits (CD service) are now the committed series `patches/ps2recomp/`, applied by bootstrap and checked byte for byte by the build scripts (README "PS2Recomp patch series"); bootstrap also fetches paraLLEl-GS and xxHash. Later: move the `tools/*.cmake` text patches into the series too | done (series) |
 | Cleanup: tests | `suikoden_priority_test`, `suikoden_gs_rasterization_test`, `suikoden_gs_replay` and `suikoden_vu1_replay` link and run again (hook stubs, README "Test executables link again"). Open: `suikoden_vu1_replay` differs from the harbour corpus recorded before the VU1 JIT (1-ulp results near FLT_MAX) | done; VU1 corpus to re-check |
 | Cleanup: debug vs player features | Keep probe scripts and diagnostic `SUIKODEN_*` switches as developer tools; fast-forward becomes debug-only (user decision); user-facing switches become settings shown in the menu | todo |
 | Cleanup: privacy | No personal paths or attempt names in shipped code or messages | todo |

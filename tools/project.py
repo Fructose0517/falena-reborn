@@ -225,6 +225,7 @@ def extract_iop_cdvdfsv() -> None:
 
 # Upstream paths compiled into ps2_analyzer/ps2_recomp. ps2xRecomp also includes
 # ps2_runtime_calls.h (and ps2_call_list.h) and runtime/ps2_address.h from the runtime.
+BUILD_PATHS = ("ps2xAnalyzer/", "ps2xRecomp/", "ps2xRuntime/", "ps2xIOP/")
 TRANSLATOR_PATHS = (
     "CMakeLists.txt",
     "ps2xAnalyzer/",
@@ -263,9 +264,18 @@ def verify_upstream(translator_only: bool = False) -> None:
     ))
     if translator_only:
         dirty = translator_dirty_paths(dirty)
+    # Only what the build uses (the Android/Vita/Studio folders are not built; an IDE may edit them).
+    dirty = [path for path in dirty if path == "CMakeLists.txt" or path.startswith(BUILD_PATHS)]
+    # Our patch series is the one allowed change, and only when fully applied.
+    patched = patched_paths()
+    if any(path in patched for path in dirty) and not patches_applied():
+        raise ValueError("PS2Recomp files touched by patches/ps2recomp differ from the series (partly applied, or edited further); restore them and run tools/project.py apply-patches")
+    dirty = [path for path in dirty if path not in patched]
+    if not translator_only and not patches_applied():
+        raise ValueError("The PS2Recomp patch series is not applied; run tools/project.py apply-patches")
     if dirty:
-        raise ValueError("Tracked PS2Recomp source has local changes; review before building: "
-                         + ", ".join(dirty))
+        raise ValueError("Tracked PS2Recomp source has local changes outside patches/ps2recomp; "
+                         "review before building: " + ", ".join(dirty))
 
 
 DECLARATION = re.compile(
@@ -319,15 +329,101 @@ def sync_generated(staging: Path, output: Path) -> dict[str, int]:
     return counts
 
 
+# Our PS2Recomp changes outside the build-time text patches (tools/*.cmake): a patch series
+# applied in name order on top of ps2recomp-revision.txt (README "PS2Recomp patch series").
+PATCHES = ROOT / "patches" / "ps2recomp"
+
+
+def patch_files() -> list[Path]:
+    return sorted(PATCHES.glob("*.patch"))
+
+
+def patched_paths() -> set[str]:
+    paths = set()
+    for patch in patch_files():
+        for line in patch.read_text(encoding="utf-8").splitlines():
+            if line.startswith("diff --git a/"):
+                paths.add(line.split(" b/", 1)[1])
+    return paths
+
+
+def patches_applied() -> bool:
+    """True when the patched files are exactly the pinned revision plus the series: their pristine
+    versions are patched in a temporary folder and compared byte for byte with the checkout, so an
+    extra edit in a patched file is caught too (a reverse-apply check alone accepts it)."""
+    revision = (ROOT / "ps2recomp-revision.txt").read_text().strip()
+    with tempfile.TemporaryDirectory(prefix="ps2recomp-patched-") as tmp:
+        work = Path(tmp)
+        for path in patched_paths():
+            shown = subprocess.run(["git", "-C", str(UPSTREAM), "show", f"{revision}:{path}"], capture_output=True)
+            if shown.returncode == 0:  # (a file the series creates has no pristine version)
+                (work / path).parent.mkdir(parents=True, exist_ok=True)
+                (work / path).write_bytes(shown.stdout)
+        for patch in patch_files():
+            if subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=work,
+                              capture_output=True).returncode != 0:
+                return False
+        return all((UPSTREAM / path).is_file() and (UPSTREAM / path).read_bytes() == (work / path).read_bytes()
+                   for path in patched_paths())
+
+
+def apply_patches() -> None:
+    """Brings a checkout at the pinned revision to the patched state; nothing to do when applied."""
+    if patches_applied():
+        print(f"PS2Recomp patch series already applied ({len(patch_files())} patches)")
+        return
+    for patch in patch_files():
+        subprocess.run(["git", "-C", str(UPSTREAM), "apply", "--whitespace=nowarn", str(patch)], check=True)
+        print(f"Applied {patch.name}")
+
+
+# The other external sources the game build uses (tools/parallel-gs.cmake). Without paraLLEl-GS
+# the build only warns and leaves the GPU renderer out, so a fresh tree must fetch them.
+PARALLEL_GS = ("https://github.com/Arntzen-Software/parallel-gs", "cc6184af7e0c03da603045ca371ffa5dae9b0655")
+XXHASH = ("https://raw.githubusercontent.com/Cyan4973/xxHash/v0.8.2", {
+    "xxhash.h": "be275e9db21a503c37f24683cdb4908f2370a3e35ab96e02c4ea73dc8e399c43",
+    "LICENSE": "6ffedbc0f7878612d2b23589f1ff2ab15633e1df7963a5d9fc750ec5500c7e7a",
+})
+
+
+def bootstrap_externals() -> None:
+    pgs = ROOT / "external" / "parallel-gs"
+    url, revision = PARALLEL_GS
+    # core.longpaths: Granite's nested submodules hold test files past Windows' 260-character
+    # path limit ("Filename too long" in fossilize/cli/SPIRV-Cross on a fresh Windows bootstrap).
+    git = ["git", "-c", "core.longpaths=true"]
+    if not pgs.exists():
+        subprocess.run(git + ["clone", "--no-checkout", url, str(pgs)], check=True)
+        subprocess.run(git + ["-C", str(pgs), "checkout", "--detach", revision], check=True)
+    # (every time: finishes an interrupted fetch; nothing to do when complete)
+    subprocess.run(git + ["-C", str(pgs), "submodule", "update", "--init", "--recursive"], check=True)
+    actual = subprocess.check_output(["git", "-C", str(pgs), "rev-parse", "HEAD"], text=True).strip()
+    if actual != revision:
+        raise ValueError(f"paraLLEl-GS revision mismatch: expected {revision}, got {actual}")
+    xxhash = ROOT / "external" / "xxhash"
+    base, files = XXHASH
+    xxhash.mkdir(parents=True, exist_ok=True)
+    import urllib.request
+    for name, digest in files.items():
+        target = xxhash / name
+        if not target.is_file():
+            with urllib.request.urlopen(f"{base}/{name}") as response:
+                target.write_bytes(response.read())
+        if hashlib.sha256(target.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"{target} does not match xxHash v0.8.2")
+
+
 def bootstrap() -> None:
+    bootstrap_externals()
     revision = (ROOT / "ps2recomp-revision.txt").read_text().strip()
     if not UPSTREAM.exists():
         UPSTREAM.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "clone", "--no-checkout",
-                        "https://github.com/ran-j/PS2Recomp.git", str(UPSTREAM)], check=True)
-        subprocess.run(["git", "-C", str(UPSTREAM), "checkout", "--detach", revision], check=True)
-        subprocess.run(["git", "-C", str(UPSTREAM), "submodule", "update", "--init", "--recursive"],
+        git = ["git", "-c", "core.longpaths=true"]
+        subprocess.run(git + ["clone", "--no-checkout", "https://github.com/ran-j/PS2Recomp.git", str(UPSTREAM)],
                        check=True)
+        subprocess.run(git + ["-C", str(UPSTREAM), "checkout", "--detach", revision], check=True)
+        subprocess.run(git + ["-C", str(UPSTREAM), "submodule", "update", "--init", "--recursive"], check=True)
+        apply_patches()
     verify_upstream()
 
 
@@ -862,6 +958,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("bootstrap")
+    commands.add_parser("apply-patches")
     prep = commands.add_parser("prepare")
     prep.add_argument("source", type=Path, help="Your local ZIP or ISO")
     commands.add_parser("extract-iop-cdvdfsv")
@@ -877,6 +974,8 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "bootstrap":
         bootstrap()
+    elif args.command == "apply-patches":
+        apply_patches()
     elif args.command == "prepare":
         prepare(args.source)
     elif args.command == "extract-iop-cdvdfsv":

@@ -6226,3 +6226,95 @@ pixel is drawn when its column lies in [ceil(x0), ceil(x1))), so pieces that mee
 pixel on the PS2 still meet after narrowing. Checked: field menu clean (`fmenu-1602`), dialogue
 box unchanged (`fmenu-1604`).
 
+## Building from the ISO alone (launcher check, 2026-11-26)
+
+ROADMAP section 4 plans a launcher that recompiles the game on the player's machine without
+Ghidra, from their ISO and our shipped address lists. Checked with a clean copy of the tree
+(tracked files only, `external/PS2Recomp` linked) given just the ISO,
+`private/config/instruction-ranges.csv` and the 17 `private/overlays/ranges/*.csv`:
+`project.py prepare`, `tools/overlays.py`, `project.py recompile --ghidra-csv ...` and
+`project.py recompile-overlay` for each overlay ran without errors in about 80 s (prepare 17 s,
+main recompile 56 s, overlays 3 s; Linux tools in `build/tools`). The output is byte-identical to
+the tree the game is built from: all 13,441 main files and 5,690 overlay files; only
+`provenance.json`'s config hash differs (the config holds absolute paths).
+
+What else a fresh build or run reads:
+- the 4x scanout shader: its compiled SPIR-V header now lives in the repo next to its source
+  (`tools/pgs-shaders/sample_circuit_4x.spv.inc`, our own shader, no game data); before, a fresh
+  checkout without the Android SDK's glslangValidator silently built 2x output. Checked: 2560x1792
+  capture (`pgs4x-1607`);
+- `private/generated/vu1/`: only the lean VU1 engine, not built with the default JIT;
+- at run time: the ISO (`SUIKODEN_DISC_IMAGE`), the boot ELF passed as argument with `mc0/` (memory
+  card) beside it, and the disc's CD driver at `<ELF dir>/../iop/CDVDFSV.IRX` (from
+  `project.py extract-iop-cdvdfsv`; every launch sets `SUIKODEN_EXPERIMENTAL_CDVD=1`). The game
+  reads everything else from the ISO, so the launcher only needs the ELF, the overlay ROMs and the
+  IOP image from the disc, not `prepare`'s full 4.2 GB extraction.
+
+### On Windows: recompiler tools and recompile (2026-11-26)
+
+`tools/build-windows.ps1 -Stage Tools` builds `ps2_analyzer.exe` and `ps2_recomp.exe` with MSVC
+(Ninja, `%LOCALAPPDATA%\Suikoden5-PC\build\windows-tools`, 78 s with 12 jobs). Its upstream check now
+blocks the Tools stage only for changes in the translator's own paths (as `project.py`'s
+`TRANSLATOR_PATHS`): the PS2Recomp checkout carries uncommitted runtime/IOP edits (CD service, 12
+files in `ps2xIOP/` and `ps2xRuntime/`) that the tools do not use.
+
+A clean tree on the C: drive with a fresh PS2Recomp clone at the pinned revision, a Windows Python
+3.14 virtual environment (`requirements.txt`: pycdlib) and those tools ran prepare, overlays, recompile
+and the 17 overlay recompiles without errors in about 190 s (most of it `prepare` reading the 4.2 GB
+ISO out of WSL; recompile 89 s). The output matches the Linux tree file for file once line endings are
+ignored (Windows Python writes CRLF; MSVC compiles both): 13,440 main and 5,690 overlay files, only
+`provenance.json`'s config hash differing.
+
+Still not reproducible from a fresh checkout: the game build itself, which uses those uncommitted
+upstream edits (ROADMAP "Cleanup: PS2Recomp patches").
+
+### Reference: transformers-armada-recomp's setup
+
+The same PS2Recomp base, already released (GPL-3.0, github.com/kayliox/transformers-armada-recomp):
+- `recomplauncher.json` describes the game to a generic launcher (recomplauncher): the disc check
+  (ISO 9660 volume with the serial), a `prepare` command that builds from the disc ("first build: 15-25
+  minutes", 2 h timeout), a `start` command, the settings file and the save folders.
+- Their own setup program (`installer/`, Rust, `tfa-setup.exe`, built and published by a GitHub
+  workflow; no game code inside) runs `setup.ps1` on the player's PC. It first lists what it would
+  install with sizes, then installs missing prerequisites with winget when the player agrees: Visual
+  Studio Build Tools (a few GB), Python 3.11+, CMake (pip), Git. So the compiler is MSVC on the player's
+  PC, not a bundled one.
+- PS2Recomp changes are a patch series (`patches/ps2recomp`) applied before building, and a weekly
+  workflow builds the recompiler tools against GitHub's newest Visual Studio images (several CMake
+  versions, a path with spaces) so a compiler change breaks there first.
+- `Play.bat` explains Windows Smart App Control blocks (the game is built locally and unsigned) by
+  exit code.
+
+## PS2Recomp patch series (2026-11-26)
+
+The game build used 12 uncommitted edits in the PS2Recomp checkout (ROADMAP "Cleanup: PS2Recomp
+patches"): an IOP CDVDFSV service answering sceCdSearchFile (RPC sid 0x80000597) from the emulated
+disc, plus its tests, and small runtime text edits that `tools/*.cmake` patches match. Its source file
+`ps2xIOP/src/modules/cdvdfsv.cpp` was even untracked, invisible to the dirty checks
+(`--untracked-files=no`). A fresh checkout could not rebuild the game.
+
+They are now `patches/ps2recomp/0001-iop-cdvdfsv-search-file.patch` (11 files plus the new one; an
+Android Gradle wrapper edit made by an IDE is left out). Applied to a fresh clone at
+`ps2recomp-revision.txt`, it gives the same 12 files byte for byte.
+- `project.py bootstrap` applies the series after cloning; `project.py apply-patches` brings an
+  existing clean checkout to the patched state (nothing to do when applied).
+- `verify_upstream` (project.py) and `build-windows.ps1` accept exactly the patched state: the
+  patched files must equal the pinned revision plus the series byte for byte (rebuilt in a temporary
+  folder; a reverse-apply check alone accepted an extra edit inside a patched file); other changes are
+  refused, only in the folders the build uses (Android/Vita/Studio are ignored). The full check also
+  requires the series to be applied; the translator-only check (recompile, Tools stage) does not.
+  Tested on clean, patched, and patched-plus-extra-edit clones and on the dev checkout.
+- Bootstrap also fetches the other externals the game build uses: paraLLEl-GS at cc6184a with its
+  submodules, and xxHash v0.8.2's `xxhash.h` and `LICENSE` (SHA-256 checked; the local copies match).
+  Without paraLLEl-GS the configure only printed "GPU renderer left out" and built a CPU-only game.
+
+From scratch on Windows (2026-11-26), a player's path: a copy of the tracked files plus the address
+lists on the C: drive, Windows Python, then `project.py bootstrap` (PS2Recomp cloned from GitHub at
+the pinned revision with the series applied, paraLLEl-GS and xxHash fetched), `build-windows.ps1
+-Stage Tools`, prepare, overlays, recompile and the 17 overlay recompiles, `extract-iop-cdvdfsv`, and
+`build-windows.ps1 -Stage Runtime -Jobs 12`: about 22 minutes (game build 16), no manual step. The
+first try stopped in bootstrap: Granite's nested submodules hold test files past Windows' 260-character
+path limit ("Filename too long"); the clones now run with `core.longpaths=true`. The resulting
+`Suikoden5.exe`, launched with the fresh tree's own ELF and CD service, reached the title screen with
+the GPU renderer, 4x output (2560x1792 capture), HD textures and the edition subtitle.
+

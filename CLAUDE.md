@@ -264,7 +264,7 @@ before changing anything. Every claim there is backed by an archived run in
 - **Save-state RPC binds (2026-11-24):** after a state load, restored EE binds to IOP servers are re-marked as placeholders (`suikodenRpcMarkIopPlaceholders`), so a module reload (CRI_ADXI at the end of MOV1_01) no longer lets a call reach a missing server (black screen from `pre-boat.state`). `private/states/pre-boat.state` now plays through to the palace. Known weakness: when the host falls behind, host pacing advances emulated time without EE progress and movie sound can underrun and stay late (only seen under heavy concurrent host load).
 - **Fast-forward / cutscene skip (2026-11-24, README "Fast-forward and cutscene skip"):** Space/F4 fast-forward (~1.25x); hold-Start skip (VU1 off, 4x, auto Cross, ~2.5-3x) is OPT-IN `SUIKODEN_SKIP=1` (instant per-command skip: low-priority ROADMAP item); `runtime/suikoden5_turbo.cpp`; the scheduler speed is live via `suikodenCurrentSpeed()`. Above ~4x host pacing breaks down.
 - **paraLLEl-GS on the GS worker (2026-11-24, README "60 fps: paraLLEl-GS front end on the GS worker"):** in GPU-only mode the paraLLEl-GS calls are queued on the CPU backend's worker in stream order (+20-25% at 60 fps); `SUIKODEN_PGS_ASYNC=0` old path. Code running on that worker must not drain it or take the GS state lock (`suikodenGsOnWorker()`).
-- **4x output (DEFAULT since 2026-11-24, README "4x output"):** with x16 the paraLLEl-GS scanout keeps all 16 ordered samples per PS2 pixel: 2560x1792 (`SUIKODEN_PGS_4X=0` for 2x). Scanout shader `tools/pgs-shaders/sample_circuit_4x.frag`, compiled by `tools/compile_pgs_shaders.sh` (glslangValidator from the Android SDK emulator) into `private/generated/pgs/`; rerun it after a fresh checkout or the 4x patch is skipped. Custom programs reusing a stock reflection layout get no extra specialization constants.
+- **4x output (DEFAULT since 2026-11-24, README "4x output"):** with x16 the paraLLEl-GS scanout keeps all 16 ordered samples per PS2 pixel: 2560x1792 (`SUIKODEN_PGS_4X=0` for 2x). Scanout shader `tools/pgs-shaders/sample_circuit_4x.frag`; its compiled header `tools/pgs-shaders/sample_circuit_4x.spv.inc` is tracked (rerun `tools/compile_pgs_shaders.sh`, glslangValidator from the Android SDK emulator, after editing the .frag). Clean-tree recompile from ISO + address lists is byte-identical (README "Building from the ISO alone"). Custom programs reusing a stock reflection layout get no extra specialization constants.
 - **HD movies (2026-11-24, README "HD movies"):** boat movie `MOV1_01` AI-upscaled 2x (ComfyUI model `2xNomosUni_esrgan_multijpg`, `tools/upscale_movie.py` in ComfyUI's venv, `tools/hd_movie_index.py`) into `%LOCALAPPDATA%\Suikoden5-PC\movies\` (never commit). `runtime/suikoden5_movie_hd.cpp` swaps frame N in through the paraLLEl-GS replacement hook (picture fingerprints + disc-read movie tracking); `[HDMOVIE]` log. OPT-IN since 2026-11-24 (`SUIKODEN_HD_MOVIES=1`): the user keeps the original movies; upscaling/outpainting are low priority (ROADMAP). Boat movie now 4x (`--passes 2`, 1.35 GB, 2x kept as `MOV1_01.2x.mkv.bak`; README "HD movies at 4x"). Other 31 movies wait for the user's verdict. ComfyUI Desktop API: Windows 127.0.0.1:8188 (reach it via powershell.exe; never use its cloud/API nodes).
 - **Movie pictures (2026-11-24, README "Movie pictures: bilinear, per-sample"):** paraLLEl-GS interpolates flat triangles (equal Z and Q, i.e. all 2D) once per PS2 pixel, so x4/x8 adds no detail to 2D. Movies (full-screen 1024x512 CT32 picture draws) now get bilinear + REGION_CLAMP and one unit less Z on a vertex (per-sample interpolation); `SUIKODEN_MOVIE_LINEAR=0` off. Extra A+D writes must go in ONE GIF tag (a second tag after EOP is dropped).
 - **HD textures (default since 2026-11-23, README "HD textures"):** the user's PCSX2 pack, extracted to `%LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements` (never commit), replaces paraLLEl-GS cached textures by PCSX2 hash (`suikodenPgsReplacement` in `runtime/suikoden5_pgs.cpp`; paraLLEl-GS build copies in `tools/parallel-gs.cmake`). `--no-hd`/`SUIKODEN_HD_TEXTURES=0` off, `--hd-log` logs uses and misses. `UI/Widescreen_portraits` skipped (double squeeze); the pack's font is used by default since 2026-11-25 (`SUIKODEN_HD_FONT=0` for the game's); the pack's widescreen portraits are unsqueezed on load and used (`SUIKODEN_HD_WIDESCREEN_PORTRAITS=0` off); replaced flat 2D is drawn per sample through a Q tweak so HD detail shows (README "HD 2D detail", `SUIKODEN_HD_2D_DETAIL=0` off). Captures also write `<name>-gpu.png` (GPU picture). Test/tool executables link game-side hooks as no-ops from `tests/runtime-hook-stubs.cpp`: a new hook needs a stub there (README "Test executables link again"); probes build only `ps2EntryRunner`.
@@ -299,15 +299,21 @@ before changing anything. Every claim there is backed by an archived run in
 - WSL (Linux) for analysis/translation; Windows MSVC for the build, driven from
   WSL through `powershell.exe`. Build dir:
   `%LOCALAPPDATA%\Suikoden5-PC\build\windows-runtime`.
-- **Never modify `external/PS2Recomp` directly.** All runtime/IOP changes are
-  checked build-copy patches applied by `tools/*.cmake` (`suikoden_replace_once`
-  fails the configure if upstream text changes). Game-specific behavior goes in
+- **Never edit `external/PS2Recomp` by hand.** Runtime/IOP changes are checked
+  build-copy patches applied by `tools/*.cmake` (`suikoden_replace_once` fails the
+  configure if upstream text changes). The checkout itself may only differ from
+  `ps2recomp-revision.txt` by the committed series `patches/ps2recomp/*.patch`
+  (the CDVDFSV search-file service; `project.py bootstrap` applies it,
+  `project.py apply-patches` for an existing checkout); `verify_upstream` and
+  `build-windows.ps1` compare the patched files byte for byte and refuse anything
+  else (README "PS2Recomp patch series"). Bootstrap also fetches the pinned
+  paraLLEl-GS and xxHash. Game-specific behavior goes in
   `runtime/suikoden5_overrides.cpp` (game-override mechanism); opt-in
   diagnostics in `runtime/suikoden5_diagnostics.cpp` and
   `runtime/suikoden5_profiler.cpp`.
-- The upstream checkout carries older uncommitted CDVDFSV edits, so
-  `tools/build-windows.ps1` refuses to run; use `tools/rebuild-windows.ps1`
-  (incremental) on the existing configured build directory.
+- Day to day, `tools/rebuild-windows.ps1` rebuilds the configured build directory
+  incrementally; `tools/build-windows.ps1 -Stage Tools|Runtime` configures from
+  scratch (recompiler tools / game).
 - No game data, ISO, BIOS, generated C++, or binaries may leave the machine or
   be committed. `private/` and `external/` are ignored. `resources/` holds a
   user-supplied PCSX2 widescreen/HD-texture archive (derived game assets): keep
