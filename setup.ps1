@@ -14,6 +14,8 @@
        Suikoden5.exe. The first run takes about 25 minutes on an 8-core PC; later runs only redo what
        changed.
     3. Remembers the disc path in .setup.json for Play.bat.
+    -ImportCard <Mcd001.ps2>: copies the Suikoden V saves of a PCSX2 memory card into the game's card
+    (saves already there are kept).
 
     Everything made from your disc stays on this PC (private\, build\; both git-ignored). Never share
     or upload them.
@@ -25,6 +27,7 @@ param(
     [string]$Iso = "",
     [switch]$InstallPrerequisites,
     [switch]$CheckOnly,             # only check the build tools (no disc needed); exit 0 when all are there
+    [string]$ImportCard = "",       # a PCSX2 / PS2 memory card image (.ps2): its Suikoden V saves go into the game's card
     [ValidateRange(1, 64)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
 )
 
@@ -165,6 +168,11 @@ if (-not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
 if (-not (Test-Path private\game\disc-manifest.json)) {
     Step "Checking and extracting your disc" "disc"
     Invoke-Checked { & $venvPython tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
+}
+if ($ImportCard) {
+    # Saves already on the game's card are kept (tools/ps2_memcard.py; README "PCSX2 save import").
+    Step "Importing your PCSX2 saves" "saves"
+    Invoke-Checked { & $venvPython tools\ps2_memcard.py import $ImportCard private\game\mc0 } "Importing the saves"
 }
 if (-not (Test-Path private\overlays\batle.elf)) {
     Step "Unpacking the game's code overlays" "overlays"

@@ -101,6 +101,13 @@ public partial class MainWindow : Window
         if (index == 2)
         {
             HdStatus.Text = HdText();
+            if (CardBox.Text.Length == 0)
+            {
+                // PCSX2's default card; ticked only when it is there.
+                var pcsx2 = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), @"PCSX2\memcards\Mcd001.ps2");
+                CardBox.Text = pcsx2;
+                ImportSaves.IsChecked = File.Exists(pcsx2);
+            }
             Shot("3-options");
             if (auto != null)
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => Build_Click(this, new RoutedEventArgs()));
@@ -346,7 +353,7 @@ public partial class MainWindow : Window
             new() { Label = needsInstall ? "Installing the build tools" : "Checking the build tools", Ids = new[] { "tools-check", "install", "venv" }, Seconds = needsInstall ? 900 : 10 },
             new() { Label = "Fetching the recompiler and the GPU renderer", Ids = new[] { "fetch" }, Seconds = 160 },
             new() { Label = "Building the recompiler", Ids = new[] { "recompiler" }, Seconds = 80 * buildFactor },
-            new() { Label = "Checking and reading your disc", Ids = new[] { "disc", "overlays" }, Seconds = 62 },
+            new() { Label = "Checking and reading your disc", Ids = new[] { "disc", "saves", "overlays" }, Seconds = 62 },
             new() { Label = "Recompiling the game's code", Ids = new[] { "recompile", "overlay", "cddriver" }, Seconds = 108 },
             new() { Label = "Compiling the game", Ids = new[] { "build" }, Seconds = 1300 * buildFactor },
         };
@@ -364,6 +371,9 @@ public partial class MainWindow : Window
         buildStarted = DateTime.Now;
         clock.Start();
         var args = new List<string> { "-Iso", isoPath, "-Jobs", jobs.ToString() };
+        var card = CardBox.Text.Trim().Trim('"');
+        if (ImportSaves.IsChecked == true && card.Length > 0)
+            args.AddRange(new[] { "-ImportCard", card });
         if (needsInstall)
             args.Add("-InstallPrerequisites");
         string? failure = null;
@@ -572,6 +582,16 @@ public partial class MainWindow : Window
     {
         Directory.CreateDirectory(Paths.SavesFolder);
         Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Paths.SavesFolder}\"") { UseShellExecute = true });
+    }
+
+    void BrowseCard_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "PCSX2 memory card (*.ps2)|*.ps2|All files|*.*", Title = "Your PCSX2 memory card" };
+        if (dialog.ShowDialog(this) == true)
+        {
+            CardBox.Text = dialog.FileName;
+            ImportSaves.IsChecked = true;
+        }
     }
 
     void ChangeDisc_Click(object sender, RoutedEventArgs e) => ShowPage(0);

@@ -83,7 +83,7 @@
     </Grid>
 
     <!-- 3. Options -->
-    <Grid x:Name="PageOptions" Grid.Column="1" Margin="44,36" Visibility="Collapsed">
+    <Grid x:Name="PageOptions" Grid.Column="1" Margin="44,30" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <StackPanel>
         <TextBlock Style="{StaticResource Title}" Text="Options"/>
@@ -109,15 +109,28 @@
           </Border>
         </UniformGrid>
       </StackPanel>
-      <Border Grid.Row="2" Margin="0,16,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,14">
+      <Border Grid.Row="2" Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
         <StackPanel>
           <TextBlock Text="HD texture pack" FontWeight="SemiBold"/>
           <TextBlock x:Name="HdStatus" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,0"/>
         </StackPanel>
       </Border>
-      <CheckBox x:Name="Gentle" Grid.Row="3" Margin="0,16,0,0">
-        <TextBlock><Run Text="Go easy on my PC"/><Run Text="  (half the processor during the build: about twice as long)" FontSize="12" Foreground="{StaticResource Faint}"/></TextBlock>
-      </CheckBox>
+      <StackPanel Grid.Row="3">
+        <Border Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
+          <StackPanel>
+            <CheckBox x:Name="ImportSaves" FontWeight="SemiBold" Content="Import my PCSX2 memory card saves"/>
+            <DockPanel Margin="26,8,0,0">
+              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowseCard_Click"/>
+              <TextBox x:Name="CardBox" FontSize="13"/>
+            </DockPanel>
+            <TextBlock x:Name="CardNote" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0"
+                       Text="Suikoden V saves only. Saves already in the game are kept."/>
+          </StackPanel>
+        </Border>
+        <CheckBox x:Name="Gentle" Margin="0,14,0,0">
+          <TextBlock><Run Text="Go easy on my PC"/><Run Text="  (half the processor during the build: about twice as long)" FontSize="12" Foreground="{StaticResource Faint}"/></TextBlock>
+        </CheckBox>
+      </StackPanel>
       <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
         <Button Style="{StaticResource Secondary}" Content="Back" Margin="0,0,12,0" Click="Back_Click"/>
         <Button Style="{StaticResource Primary}" Content="Build the game" Click="Build_Click"/>

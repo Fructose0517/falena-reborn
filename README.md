@@ -6415,3 +6415,28 @@ licence files themselves and the game's actual link line (`build.ninja`). Findin
 - Fixed: a capture requested before the window is shown (it opens on Ready when the game is built)
   rendered at size 0 and threw; it now waits for the first render.
 
+## PCSX2 save import (2026-11-26)
+
+`tools/ps2_memcard.py` reads PS2 memory card images as PCSX2 stores them (`.ps2`, 8,650,752 bytes:
+528-byte pages with ECC, 1 KiB clusters, the FAT through the superblock's indirect cluster list,
+512-byte directory entries) and copies saves into the game's card folder (`private/game/mc0/<save
+directory>/<files>`): `list CARD`, `import CARD MC0 [--all] [--overwrite]`. By default only Suikoden V
+saves (`BASLUS-21291*`); a save directory already in mc0 is kept (`--overwrite` moves it aside to
+`mc0.<name>.before-import-<time>` first); file times come from the card's modification times (Japan
+time, UTC+9).
+
+The user's `Documents/PCSX2/memcards/Mcd001.ps2` is formatted now (it was blank when the README's
+"Memory card saves" section was written) and holds one save, `BASLUS-2129100` (2026-11-23). Checked:
+its `g5_icon.ico` (36 clusters) is byte-identical to the copy in the port's own mc0, `icon.sys` starts
+with `PS2D`, times convert to local time correctly; in game the imported save loads (memory card slot
+screen, then the save point room it was saved in; `mcimport-1608`). The user's own mc0 save was set
+aside for that run and restored, checksums verified. `tests/test_ps2_memcard.py` covers a synthetic
+card (multi-cluster files, game filter, keep and overwrite, an unformatted card).
+
+Setup: `setup.ps1 -ImportCard <card>` imports after the disc step; the setup window's Options page
+offers "Import my PCSX2 memory card saves" with PCSX2's default card path, ticked when that file
+exists.
+Checked end to end: a fresh folder built by the window in about 26 minutes with the import ticked
+imported the card's save into its new mc0 ("imported 1 save(s): BASLUS-2129100" in
+`logs/setup-<date>.log`, original times kept).
+
