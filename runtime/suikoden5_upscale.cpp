@@ -274,11 +274,13 @@ bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect)
 {
     if (!g_up.tried)
         init();
+#ifdef FALENA_DEBUG_KEYS // development builds only; players use PC Settings > Upscaling
     if (IsKeyPressed(KEY_F6) && g_up.ok)
     {
         g_up.fsr = !g_up.fsr;
         toast(g_up.fsr ? "Upscaling: FSR 1" : "Upscaling: bilinear");
     }
+#endif
     if (g_up.ok)
         shots(src, srcRect, dstRect);
     if (!g_up.ok || !g_up.fsr)

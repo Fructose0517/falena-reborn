@@ -829,6 +829,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     if (!g_fg.tried)
         init();
     g_dumpCur = cur;
+#ifdef FALENA_DEBUG_KEYS // development builds only; players use PC Settings > Frame interpolation
     if (IsKeyPressed(KEY_F7) && g_fg.ok)
     {
         g_fg.enabled = !g_fg.enabled;
@@ -838,6 +839,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         g_fg.lumValid[0] = g_fg.lumValid[1] = false;
         toast(g_fg.enabled ? "Frame generation: on" : "Frame generation: off");
     }
+#endif
     // Once every 2 s while on: window refreshes and generated pictures per second.
     static double statStart = nowSeconds();
     static int statWindow = 0, statGenerated = 0;

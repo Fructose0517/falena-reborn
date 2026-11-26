@@ -1,4 +1,13 @@
 # Deferred until upstream has defined its targets; no upstream source is modified.
+
+# Development hotkeys (DEVLOG "Debug keys are development-only"): F1 debug menu, F4/Space
+# fast-forward, F5/F9 save states, F6 upscaler and F7 frame generation toggles exist only when
+# FALENA_DEBUG_KEYS is on (tools/build-windows.ps1 -DebugKeys). Player builds (setup.ps1) leave
+# them out entirely; F3 (frame rate) and F11 (full screen) are for everyone.
+option(FALENA_DEBUG_KEYS "Compile the development hotkeys (F1, F4/Space, F5/F9, F6, F7)" OFF)
+if(FALENA_DEBUG_KEYS)
+    add_compile_definitions(FALENA_DEBUG_KEYS=1)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/callback-stack.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/iop-cd-buffer.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ee-cd-image.cmake")
@@ -172,10 +181,12 @@ function(suikoden_attach_generated_code)
                 if (IsKeyPressed(KEY_F11)) // not Alt+Enter: Enter is the pad's Start
                     ToggleBorderlessWindowed();
             }
+#ifdef FALENA_DEBUG_KEYS // development builds only (tools/build-windows.ps1 -DebugKeys)
             if (IsKeyPressed(KEY_F5))
                 suikoden5HotkeySaveState();
             if (IsKeyPressed(KEY_F9))
                 suikoden5HotkeyLoadState();
+#endif
             {
                 extern std::mutex g_suikodenToastMutex;
                 extern std::string g_suikodenToast;

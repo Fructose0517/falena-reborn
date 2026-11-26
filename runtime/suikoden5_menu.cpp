@@ -412,9 +412,13 @@ void suikodenMenuFrame(int width, int height)
     // A debugging tool since 2026-11-25 (user decision): players change these settings on the
     // game's own Options screen (DEVLOG "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
     static const bool debugMenu = [] {
+#ifdef FALENA_DEBUG_KEYS
         const char *v = std::getenv("SUIKODEN_DEBUG_MENU");
         const char *d = std::getenv("SUIKODEN_DEBUG");
         return (v && v[0] == '1') || (d && d[0] == '1');
+#else
+        return false; // player build: no F1 menu (FALENA_DEBUG_KEYS)
+#endif
     }();
     if (!debugMenu)
         return;

@@ -50,9 +50,14 @@ For day-to-day work:
 
 ```powershell
 .\tools\build-windows.ps1 -Stage Tools      # the recompiler, once
-.\tools\build-windows.ps1 -Stage Runtime    # configure and build the game
+.\tools\build-windows.ps1 -Stage Runtime -DebugKeys   # configure and build the game, with the development keys
 .\tools\rebuild-windows.ps1                 # incremental rebuild of a configured build
 ```
+
+`-DebugKeys` compiles the development hotkeys into the game: F1 debug menu, F4/Space fast-forward
+(with `SUIKODEN_DEBUG=1`, which `tools/probe.sh` sets), F5/F9 save and load a state, F6 upscaler and
+F7 frame generation toggles. Player builds (`setup.ps1`, the setup window) leave them out; F3 (frame
+rate) and F11 (full screen) are in every build.
 
 The analysis side (Python, Ghidra, `tools/probe.sh`) is developed under WSL; the build always runs
 with MSVC on Windows, driven from WSL through `powershell.exe` (run it from a Windows directory, not

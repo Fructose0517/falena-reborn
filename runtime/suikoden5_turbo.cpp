@@ -48,7 +48,14 @@ namespace
     std::atomic<int64_t> g_holdSinceNs{0}; // Start held toward a skip since (steady ns), 0 if not
     // F4 (window thread). SUIKODEN_FAST_FORWARD=1 starts with it on (probes: the same path as F4,
     // host sound muted, unlike --speed).
-    std::atomic<bool> g_toggle{[] { const char *v = std::getenv("SUIKODEN_FAST_FORWARD"); return v && v[0] == '1'; }()};
+    std::atomic<bool> g_toggle{[] {
+#ifdef FALENA_DEBUG_KEYS
+        const char *v = std::getenv("SUIKODEN_FAST_FORWARD");
+        return v && v[0] == '1';
+#else
+        return false;
+#endif
+    }()};
 
     int envInt(const char *name, int fallback, int lo, int hi)
     {
@@ -61,8 +68,12 @@ namespace
     // which tools/probe.sh sets; SUIKODEN_FAST_FORWARD=1 (probes) still starts with it on.
     bool debugKeys()
     {
+#ifdef FALENA_DEBUG_KEYS
         static const bool on = [] { const char *v = std::getenv("SUIKODEN_DEBUG"); return v && v[0] == '1'; }();
         return on;
+#else
+        return false; // player build: no fast-forward keys (FALENA_DEBUG_KEYS)
+#endif
     }
 
     // Battle speed (DEVLOG "Battle speed"): x1, x2 or x3 in battles, changed with L2 there,

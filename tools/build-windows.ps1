@@ -3,7 +3,9 @@ param(
     [string]$Stage = "Runtime",
     [ValidateRange(1, 16)]
     [int]$Jobs = 2,
-    [string]$BuildRoot = ""
+    [string]$BuildRoot = "",
+    # Development hotkeys (F1, F4/Space, F5/F9, F6, F7); player builds (setup.ps1) leave them out.
+    [switch]$DebugKeys
 )
 
 $ErrorActionPreference = "Stop"
@@ -127,7 +129,8 @@ if ($Stage -eq "Tools") {
         "-DSUIKODEN_REVISION=$revision",
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
         "-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8",
-        "-DPS2X_ENABLE_SCCACHE=OFF"
+        "-DPS2X_ENABLE_SCCACHE=OFF",
+        "-DFALENA_DEBUG_KEYS=$(if ($DebugKeys) { 'ON' } else { 'OFF' })"
     )
     $targets = @("ps2EntryRunner")
 }

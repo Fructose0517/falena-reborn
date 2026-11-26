@@ -6642,3 +6642,29 @@ movie (binary search over the map; map and track opened on first use, `[VOICES] 
 the movie's start in the recording), English 0.13-0.17. The movie audio is the Japanese track,
 bit-exact, in sync with the US pictures. Not checked: the other 26 movies in game (same code path),
 lip sync against the Japanese timing (the tracks share the timeline).
+
+## Debug keys are development-only (2026-11-26)
+
+User decision: the function-key tools stay for debugging and are not in the players' game. A CMake
+option, `FALENA_DEBUG_KEYS` (off by default; `tools/build-windows.ps1 -DebugKeys` turns it on and
+passes it explicitly on every configure, so a build directory follows the last configure), compiles
+in:
+- F1 debug menu (also needed `SUIKODEN_DEBUG_MENU=1` or `SUIKODEN_DEBUG=1`);
+- F4 / Space fast-forward and `SUIKODEN_FAST_FORWARD=1` (with `SUIKODEN_DEBUG=1`);
+- F5 / F9 save and load a quick state;
+- F6 upscaler and F7 frame generation toggles (PC Settings covers both for players).
+
+Without it these are compiled out (`#ifdef FALENA_DEBUG_KEYS` in `runtime/suikoden5_menu.cpp`,
+`suikoden5_turbo.cpp`, `suikoden5_upscale.cpp`, `suikoden5_framegen.cpp` and the window loop in
+`tools/cmake/runtime-integration.cmake`), so no environment variable brings them back. F3 (frame
+rate) and F11 (full screen) are in every build. Player builds also lose the clash between Space as
+Cross and Space as fast-forward. Scripted save states (`save:`, `--load`, `SUIKODEN_LOAD_STATE`) are
+not keys and stay available to probes in either build.
+
+
+Verified: the development build (`-DebugKeys`, `FALENA_DEBUG_KEYS:BOOL=ON`) and a player build in a
+temporary folder (`OFF`) were both built from scratch. The player build's objects of the four runtime
+files contain none of the keys' strings (F4 fast-forward message, F6/F7 notices, the F1 menu's
+variable); the development ones do. Only the development window loop calls the save-state hotkeys
+(the scripted `save:` step and the save-state code itself are in both). The development build still
+runs (`devkeys-1625`).
