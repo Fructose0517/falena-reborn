@@ -37,6 +37,7 @@ components the build uses, where they come from and their licences (checked 2026
 | [toml11](https://github.com/ToruNiina/toml11) | MIT |
 | [nlohmann/json](https://github.com/nlohmann/json) | MIT |
 | [pycdlib](https://github.com/clalancette/pycdlib) (Python, installed by pip) | LGPL-2 (package metadata: "LGPLv2") |
+| [py7zr](https://github.com/miurahr/py7zr) (Python, installed by pip; unpacks the HD texture pack) | LGPL-2.1-or-later |
 
 ## Setup window (`launcher/FalenaSetup/`)
 

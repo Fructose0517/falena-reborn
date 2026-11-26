@@ -57,7 +57,12 @@ function Test-PatchSeries {
         foreach ($path in $patched) {
             $mine = Join-Path $source $path
             if (-not (Test-Path $mine)) { return $false }
-            if ((Get-FileHash $mine).Hash -ne (Get-FileHash (Join-Path $work $path)).Hash) { return $false }
+            # Byte for byte except line endings: git apply writes CRLF with core.autocrlf=true, and a
+            # checkout made from WSL has LF.
+            $latin1 = [Text.Encoding]::GetEncoding(28591) # one char per byte
+            $a = [IO.File]::ReadAllText($mine, $latin1).Replace("`r", "")
+            $b = [IO.File]::ReadAllText((Join-Path $work $path), $latin1).Replace("`r", "")
+            if ($a -cne $b) { return $false }
         }
         return $true
     } finally {
@@ -94,7 +99,7 @@ if (-not (Test-Path $cmake) -or -not (Test-Path $ninja)) {
 if (-not $BuildRoot) {
     # cmd.exe linker steps cannot use a UNC working directory.
     $BuildRoot = if ($root.StartsWith("\\")) {
-        Join-Path $env:LOCALAPPDATA "Suikoden5-PC\build"
+        Join-Path $env:LOCALAPPDATA "Falena-Reborn\build"
     } else {
         Join-Path $root "build"
     }

@@ -15,7 +15,7 @@ if (-not $vs) { throw "Visual Studio x64 C++ build tools were not found." }
 Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
 $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-if (-not $BuildRoot) { $BuildRoot = Join-Path $env:LOCALAPPDATA "Suikoden5-PC\build" }
+if (-not $BuildRoot) { $BuildRoot = Join-Path $env:LOCALAPPDATA "Falena-Reborn\build" }
 $build = Join-Path $BuildRoot "windows-runtime"
 if (-not (Test-Path (Join-Path $build "CMakeCache.txt"))) { throw "Configure $build with build-windows.ps1 first." }
 Set-Location $build

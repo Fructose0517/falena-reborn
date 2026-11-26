@@ -11,6 +11,7 @@
 // SUIKODEN_PGS=present shows its picture in the window; SUIKODEN_PGS=gpu also stops the CPU
 // rasteriser's drawing (DEVLOG "GPU renderer: paraLLEl-GS", GPU-only mode).
 // SUIKODEN_PGS_SS=1|2|4|8|16 sets its supersampling (4 and up scan out at twice the size).
+#include "suikoden5_paths.h"
 #include "context.hpp"
 #include "device.hpp"
 #include "gs_interface.hpp"
@@ -1522,7 +1523,7 @@ uint64_t suikodenPgsTakenFlip()
 
 // ---- HD texture replacement (DEVLOG "HD textures") ----------------------------------------
 //
-// A PCSX2 replacement pack (default %LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements,
+// A PCSX2 replacement pack (default %LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements,
 // SUIKODEN_HD_TEXTURES=DIR elsewhere, =0 off) names each file after PCSX2's texture key:
 // <TEX0Hash>[-<CLUTHash>]-<bits>.dds. paraLLEl-GS calls suikodenPgsReplacement() before it
 // decodes a texture into its cache (build copy of gs_interface.cpp, tools/cmake/parallel-gs.cmake);
@@ -1582,8 +1583,8 @@ namespace
             return;
         if (env && env[0])
             dir = env;
-        else if (const char *local = std::getenv("LOCALAPPDATA"); local && local[0])
-            dir = std::filesystem::path(local) / "Suikoden5-PC" / "textures" / "SLUS-21291" / "replacements";
+        else if (const auto data = suikodenDataDir(); !data.empty())
+            dir = data / "textures" / "SLUS-21291" / "replacements";
         std::error_code ec;
         if (dir.empty() || !std::filesystem::is_directory(dir, ec))
             return;

@@ -1,7 +1,7 @@
 <Window x:Class="FalenaSetup.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Falena Reborn Setup" Width="976" Height="659" ResizeMode="CanMinimize"
+        Title="Falena Reborn Setup" Width="976" Height="700" ResizeMode="CanMinimize"
         WindowStartupLocation="CenterScreen" Background="{StaticResource Ground}">
   <Grid Background="{StaticResource Ground}">
     <Grid.ColumnDefinitions>
@@ -114,8 +114,13 @@
       </StackPanel>
       <Border Grid.Row="2" Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
         <StackPanel>
-          <TextBlock Text="HD texture pack" FontWeight="SemiBold"/>
-          <TextBlock x:Name="HdStatus" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,0"/>
+          <CheckBox x:Name="HdInstall" FontWeight="SemiBold" Content="Install the HD texture pack" Checked="HdInstall_Changed" Unchecked="HdInstall_Changed"/>
+          <TextBlock x:Name="HdHeading" Text="HD texture pack" FontWeight="SemiBold" Visibility="Collapsed"/>
+          <DockPanel x:Name="HdSourceRow" Margin="26,8,0,0">
+            <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowsePack_Click"/>
+            <TextBox x:Name="HdSourceBox" FontSize="13" IsReadOnly="True"/>
+          </DockPanel>
+          <TextBlock x:Name="HdStatus" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>
       <StackPanel Grid.Row="3">

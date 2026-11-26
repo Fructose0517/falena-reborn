@@ -10,12 +10,13 @@
 // suikodenMovieHdLookup() finds the picture number and returns frame N of the HD file
 // (<movie>.mkv), which a background thread decodes ahead with libavcodec.
 //
-// Files: %LOCALAPPDATA%\Suikoden5-PC\movies\index.txt ("NAME LBA SECTORS" per line, written by
+// Files: %LOCALAPPDATA%\Falena-Reborn\movies\index.txt ("NAME LBA SECTORS" per line, written by
 // tools/movies/hd_movie_index.py) and NAME.mkv (tools/movies/upscale_movie.py). SUIKODEN_HD_MOVIES=1 turns it
 // on (off by default), SUIKODEN_HD_MOVIES_DIR moves the folder.
 
 extern "C"
 {
+#include "suikoden5_paths.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
@@ -272,8 +273,8 @@ namespace
     {
         if (const char *v = std::getenv("SUIKODEN_HD_MOVIES_DIR"); v && *v)
             return fs::path(v);
-        if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
-            return fs::path(local) / "Suikoden5-PC" / "movies";
+        if (const auto dir = suikodenDataDir(); !dir.empty())
+            return dir / "movies";
         return {};
     }
 

@@ -16,6 +16,9 @@
     3. Remembers the disc path in .setup.json for Play.bat.
     -ImportCard <Mcd001.ps2>: copies the Suikoden V saves of a PCSX2 memory card into the game's card
     (saves already there are kept).
+    -HdPack <archive|url|default>: installs the PCSX2 HD texture pack into
+    %LOCALAPPDATA%\Falena-Reborn\textures (a .7z/.zip you downloaded, a download link, or "default"
+    for its author's link in hd-pack.json); skipped when a pack is already there.
 
     Everything made from your disc stays on this PC (private\, build\; both git-ignored). Never share
     or upload them.
@@ -28,6 +31,7 @@ param(
     [switch]$InstallPrerequisites,
     [switch]$CheckOnly,             # only check the build tools (no disc needed); exit 0 when all are there
     [string]$ImportCard = "",       # a PCSX2 / PS2 memory card image (.ps2): its Suikoden V saves go into the game's card
+    [string]$HdPack = "",           # the HD texture pack: an archive, a URL, or "default" (hd-pack.json)
     [ValidateRange(1, 64)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
 )
 
@@ -195,6 +199,15 @@ foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
 if (-not (Test-Path private\iop\CDVDFSV.IRX)) {
     Step "Extracting the disc's CD driver" "cddriver"
     Invoke-Checked { & $venvPython tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
+}
+if ($HdPack) {
+    # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
+    $dataDir = if ($env:FALENA_SETUP_DATA_DIR) { $env:FALENA_SETUP_DATA_DIR } else { Join-Path $env:LOCALAPPDATA "Falena-Reborn" }
+    $packDir = Join-Path $dataDir "textures\SLUS-21291\replacements"
+    if (-not ((Test-Path $packDir) -and (Get-ChildItem $packDir -File | Select-Object -First 1))) {
+        Step "Installing the HD texture pack" "hdpack"
+        Invoke-Checked { & $venvPython tools\hd_pack.py install $HdPack --dest $packDir } "Installing the HD texture pack"
+    }
 }
 Step "Building the game (first time: about 15 minutes)" "build"
 Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-windows.ps1 -Stage Runtime -Jobs $Jobs } "Building the game"

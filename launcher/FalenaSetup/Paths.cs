@@ -11,9 +11,9 @@ public static class Paths
     // the install folder, where the released exe downloads the project's files (SourceDownload).
     public static readonly string Root = FindRoot() ?? InstallRoot;
 
-    // FALENA_SETUP_INSTALL_DIR overrides it (tests).
+    // %LOCALAPPDATA%\Falena-Reborn\game; FALENA_SETUP_INSTALL_DIR overrides it (tests).
     public static string InstallRoot => Environment.GetEnvironmentVariable("FALENA_SETUP_INSTALL_DIR") is { Length: > 0 } d
-        ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FalenaReborn");
+        ? d : Path.Combine(LocalData, "game");
     public static bool HasSource => File.Exists(SetupScript);
 
     public static string SetupScript => Path.Combine(Root, "setup.ps1");
@@ -21,7 +21,38 @@ public static class Paths
     public static string GameExe => Path.Combine(Root, @"build\windows-runtime\ps2xRuntime\FalenaReborn.exe");
     public static string PlayScript => Path.Combine(Root, @"tools\play.ps1");
     public static string SavesFolder => Path.Combine(Root, @"private\game\mc0");
-    public static string LocalData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Suikoden5-PC");
+    // The player's files: settings.ini, textures\, movies\ (runtime/suikoden5_paths.h), and the
+    // installed game in game\. Was %LOCALAPPDATA%\Suikoden5-PC until 2026-11-26 (MigrateOldData).
+    // FALENA_SETUP_DATA_DIR overrides it (tests).
+    public static string LocalData => Environment.GetEnvironmentVariable("FALENA_SETUP_DATA_DIR") is { Length: > 0 } d
+        ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Falena-Reborn");
+    static string OldLocalData => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Suikoden5-PC");
+
+    /// <summary>Moves settings.ini, textures\ and movies\ from the old folder when the new one lacks them
+    /// (as the game does on start). Anything else there (a developer build) stays.</summary>
+    public static void MigrateOldData()
+    {
+        try
+        {
+            if (Environment.GetEnvironmentVariable("FALENA_SETUP_DATA_DIR") is { Length: > 0 } || !Directory.Exists(OldLocalData))
+                return;
+            Directory.CreateDirectory(LocalData);
+            var oldIni = Path.Combine(OldLocalData, "settings.ini");
+            var newIni = Path.Combine(LocalData, "settings.ini");
+            if (File.Exists(oldIni) && !File.Exists(newIni))
+                File.Copy(oldIni, newIni);
+            foreach (var sub in new[] { "textures", "movies" })
+            {
+                string from = Path.Combine(OldLocalData, sub), to = Path.Combine(LocalData, sub);
+                if (Directory.Exists(from) && !Directory.Exists(to))
+                    Directory.Move(from, to);
+            }
+        }
+        catch (Exception)
+        {
+            // (in use or no access: the files stay where they are; the game tries again)
+        }
+    }
     // The game's settings.ini (runtime/suikoden5_settings.cpp); SUIKODEN_SETTINGS points elsewhere (tests).
     public static string SettingsFile => Environment.GetEnvironmentVariable("SUIKODEN_SETTINGS") is { Length: > 0 } s && s != "0"
         ? s : Path.Combine(LocalData, "settings.ini");

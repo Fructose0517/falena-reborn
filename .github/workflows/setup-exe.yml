@@ -55,10 +55,12 @@ jobs:
           name: FalenaRebornSetup
           path: out/FalenaRebornSetup.exe
 
-      - name: Release (v* tags)
+      - name: Draft release (v* tags; published by hand after a check)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" out/FalenaRebornSetup.exe --title "Falena Reborn ${{ github.ref_name }}" --generate-notes
+          $notes = "docs/release-notes/${{ github.ref_name }}.md"
+          if (Test-Path $notes) { $extra = @("--notes-file", $notes) } else { $extra = @("--generate-notes") }
+          gh release create "${{ github.ref_name }}" out/FalenaRebornSetup.exe --draft --title "Falena Reborn ${{ github.ref_name }}" @extra

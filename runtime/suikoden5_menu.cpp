@@ -4,10 +4,11 @@
 // quit. The game keeps running behind it.
 //
 // Every option is one of the existing settings variables (DEVLOG "Settings file"). A change is
-// written at once to the settings file (%LOCALAPPDATA%\Suikoden5-PC\settings.ini, or the file
+// written at once to the settings file (%LOCALAPPDATA%\Falena-Reborn\settings.ini, or the file
 // SUIKODEN_SETTINGS names; nothing is written with SUIKODEN_SETTINGS=0); choosing an option's
 // default removes its line. Options marked "restart" take effect at the next start; the others
 // apply at once.
+#include "suikoden5_paths.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -42,8 +43,8 @@ namespace
     {
         if (const char *v = std::getenv("SUIKODEN_SETTINGS"); v && v[0])
             return std::strcmp(v, "0") == 0 ? std::string() : std::string(v);
-        if (const char *local = std::getenv("LOCALAPPDATA"); local && local[0])
-            return std::string(local) + "\\Suikoden5-PC\\settings.ini";
+        if (const auto dir = suikodenDataDir(); !dir.empty())
+            return (dir / "settings.ini").string();
         return {};
     }
 

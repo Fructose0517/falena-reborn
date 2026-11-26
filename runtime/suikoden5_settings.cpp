@@ -1,4 +1,4 @@
-// Persistent settings (DEVLOG "Settings file"): %LOCALAPPDATA%\Suikoden5-PC\settings.ini holds
+// Persistent settings (DEVLOG "Settings file"): %LOCALAPPDATA%\Falena-Reborn\settings.ini holds
 // NAME=value lines (the same names as the environment variables, e.g. SUIKODEN_FPS60=1,
 // SUIKODEN_FRAMEGEN=geometry); '#' or ';' starts a comment. Each one is applied to the process
 // environment at startup unless that variable is already set, so a value given on the command
@@ -7,6 +7,7 @@
 //
 // Applied in the library initialisation segment, before the ordinary static initialisers of
 // the other files, some of which read their variables at startup.
+#include "suikoden5_paths.h"
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -51,8 +52,8 @@ namespace
                     return;
                 path = v;
             }
-            else if (const char *local = std::getenv("LOCALAPPDATA"); local && local[0])
-                path = std::string(local) + "\\Suikoden5-PC\\settings.ini";
+            else if (const auto dir = suikodenDataDir(); !dir.empty())
+                path = (dir / "settings.ini").string();
             if (path.empty())
                 return;
             std::ifstream in(path);

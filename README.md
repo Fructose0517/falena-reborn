@@ -72,13 +72,13 @@ Visual Studio's C++ Build Tools (several GB). It asks first.
 1. Download `FalenaRebornSetup.exe` from the [Releases](../../releases) page and run it.
 2. Choose your disc image. Setup checks that it is the right game and release.
 3. Let it check the build tools, and install the missing ones.
-4. Pick a picture preset (Original 4:3, Enhanced, Smooth 60 fps) and, optionally, the PCSX2 memory
-   card to import saves from.
+4. Pick a picture preset (Original 4:3, Enhanced, Smooth 60 fps), whether to install the HD texture
+   pack, and optionally the PCSX2 memory card to import saves from.
 5. Build. The first build takes about 25 minutes on an 8-core PC; you can stop and resume it.
 6. Press **Play**.
 
-The setup downloads this project's files into `%LOCALAPPDATA%\FalenaReborn` and builds the game
-there. Run it again at any time to rebuild, change the disc or collect logs.
+The setup downloads this project's files into `%LOCALAPPDATA%\Falena-Reborn\game` and builds the
+game there. Run it again at any time to rebuild, change the disc or collect logs.
 
 **From a clone instead:** with Git, Python 3.11+ and Visual Studio's C++ tools installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso"` in PowerShell, then `Play.bat`.
@@ -103,12 +103,14 @@ full screen and F3 shows the frame rate.
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, rendering resolution, HD textures,
 frame rate, frame interpolation, volume and a voice filter. They are saved in
-`%LOCALAPPDATA%\Suikoden5-PC\settings.ini`.
+`%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
-**HD textures:** put a PCSX2 texture pack for SLUS-21291 in
-`%LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements`. No pack is distributed here.
+**HD textures:** the setup window installs the community's PCSX2 HD texture pack for SLUS-21291,
+either from its author's own download link or from the archive (.7z or .zip) if you already have
+it. This project does not host the pack. You can also unpack any PCSX2 pack for SLUS-21291 into
+`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself.
 
-**Saves:** the memory card is a folder, `private\game\mc0` in the install folder (the setup window's
+**Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.
 
 ## How it works

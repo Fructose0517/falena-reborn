@@ -96,12 +96,12 @@ public partial class MainWindow : Window
         StepList.Children.Clear();
         for (var i = 0; i < StepNames.Length; ++i)
             StepList.Children.Add(SideStep(i, index));
-        SideNote.Text = index == 4 ? "Version 0.1 · built on this PC" : "Everything made from your disc stays on this PC.";
+        SideNote.Text = index == 4 ? $"Version {AppVersion} · built on this PC" : "Everything made from your disc stays on this PC.";
         if (index == 1)
             _ = CheckTools();
         if (index == 2)
         {
-            HdStatus.Text = HdText();
+            ShowHdPack();
             ShowGpu();
             if (CardBox.Text.Length == 0)
             {
@@ -125,6 +125,9 @@ public partial class MainWindow : Window
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
         }
     }
+
+    // The version CI stamps from the release tag (FalenaSetup.csproj <Version>), e.g. "0.1.0".
+    static string AppVersion => typeof(MainWindow).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
     UIElement SideStep(int i, int active)
     {
@@ -380,9 +383,79 @@ public partial class MainWindow : Window
         GpuText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0xA9, 0xC2, 0xB3) : Color.FromRgb(0xF0, 0xC9, 0x87));
     }
 
-    static string HdText() => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any()
+    static bool HdInstalled => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any();
+    static string HdText() => HdInstalled
         ? "Installed: used by Enhanced and Smooth."
-        : "Not installed: the game shows its original textures. (Downloading the pack from setup comes in a later version.)";
+        : "Not installed: the game shows its original textures.";
+
+    // --- HD texture pack (tools/hd_pack.py, setup.ps1 -HdPack; DEVLOG "HD texture pack install") ---
+    // The pack is not re-hosted: it comes from its author's link (hd-pack.json) or from an archive
+    // the player already downloaded.
+    string hdPackFile = "";
+
+    void ShowHdPack()
+    {
+        var pack = HdPack.Read();
+        if (HdInstalled)
+        {
+            HdInstall.Visibility = Visibility.Collapsed;
+            HdHeading.Visibility = Visibility.Visible;
+            HdSourceRow.Visibility = Visibility.Collapsed;
+            HdStatus.Margin = new Thickness(0, 4, 0, 0);
+            HdStatus.Text = HdText();
+            return;
+        }
+        HdInstall.Visibility = Visibility.Visible;
+        HdHeading.Visibility = Visibility.Collapsed;
+        HdSourceRow.Visibility = Visibility.Visible;
+        HdStatus.Margin = new Thickness(26, 6, 0, 0);
+        if (hdPackFile.Length > 0)
+        {
+            HdSourceBox.Text = hdPackFile;
+            HdStatus.Text = "Unpacked from this archive during the build.";
+        }
+        else if (pack?.Url is { Length: > 0 })
+        {
+            HdSourceBox.Text = $"Download from its author's link ({pack.Size / 1e6:0} MB)";
+            HdStatus.Text = $"Version {pack.Version}, {pack.UnpackedSize / 1e9:0.0} GB once installed. Or Browse for the archive if you already have it.";
+        }
+        else
+        {
+            HdSourceBox.Text = "Choose the pack archive (.7z or .zip) with Browse";
+            HdStatus.Text = $"Download {pack?.File ?? "the pack"} from its author's page first: {pack?.Page ?? ""}";
+        }
+        if (!hdDefaultSet)
+        {
+            // Ticked by default when it can be downloaded; otherwise ticked by choosing an archive.
+            HdInstall.IsChecked = pack?.Url is { Length: > 0 };
+            hdDefaultSet = true;
+        }
+    }
+
+    bool hdDefaultSet;
+
+    void HdInstall_Changed(object sender, RoutedEventArgs e) { }
+
+    void BrowsePack_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Texture pack archive (*.7z;*.zip)|*.7z;*.zip|All files|*.*", Title = "The Suikoden V HD texture pack" };
+        if (dialog.ShowDialog(this) == true)
+        {
+            hdPackFile = dialog.FileName;
+            HdInstall.IsChecked = true;
+            ShowHdPack();
+        }
+    }
+
+    // The -HdPack argument for setup.ps1, or null.
+    string? HdPackArgument()
+    {
+        if (HdInstalled || HdInstall.IsChecked != true)
+            return null;
+        if (hdPackFile.Length > 0)
+            return hdPackFile;
+        return HdPack.Read()?.Url is { Length: > 0 } ? "default" : null;
+    }
 
     // --- 4. Build ----------------------------------------------------------------------------------
 
@@ -416,6 +489,9 @@ public partial class MainWindow : Window
             new() { Label = "Recompiling the game's code", Ids = new[] { "recompile", "overlay", "cddriver" }, Seconds = 108 },
             new() { Label = "Compiling the game", Ids = new[] { "build" }, Seconds = 1300 * buildFactor },
         };
+        // (setup.ps1 installs the pack just before the game build; downloading ~460 MB takes a few minutes)
+        if (HdPackArgument() is { } hdSource)
+            phases.Insert(phases.Count - 1, new() { Label = "Installing the HD texture pack", Ids = new[] { "hdpack" }, Seconds = hdSource == "default" ? 180 : 60 });
         BuildSteps.Children.Clear();
         foreach (var phase in phases)
             BuildSteps.Children.Add(PhaseRow(phase));
@@ -435,6 +511,8 @@ public partial class MainWindow : Window
             args.AddRange(new[] { "-ImportCard", card });
         if (needsInstall)
             args.Add("-InstallPrerequisites");
+        if (HdPackArgument() is { } hd)
+            args.AddRange(new[] { "-HdPack", hd });
         string? failure = null;
         // Every line of this run also goes to logs\setup-<date>.log ("Collect logs").
         Directory.CreateDirectory(LogCollector.LogsFolder);

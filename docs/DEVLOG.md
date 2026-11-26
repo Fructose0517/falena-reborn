@@ -6496,3 +6496,66 @@ Before the repository goes public:
   An existing build directory needs `CMAKE_PROJECT_PS2RetroX_INCLUDE` pointed at
   `tools/cmake/runtime-integration.cmake` once (`build-windows.ps1 -Stage Runtime` does it).
 - Setup window test switch `FALENA_SETUP_AUTO_EXIT=options` (closes on the Options page).
+
+## Release preparation: v0.1.0 (2026-11-26)
+
+- A `v*` tag now makes a **draft** release (published by hand after a check, as ROADMAP section 4
+  planned), with `docs/release-notes/<tag>.md` as its text when that file exists (otherwise
+  GitHub's generated notes). The tag also stamps the exe's version and the source archive it
+  downloads (`/archive/v0.1.0.zip`).
+- The setup window's sidebar shows the exe's own version instead of a fixed "0.1".
+- The repository was recreated on GitHub after the commit email was rewritten to the account's
+  noreply address (no old commits left on GitHub; local backup bundle in `private/`).
+- ROADMAP section 4 statuses brought up to date (disc check, CI, toolchain, privacy: done).
+
+## Data folder: Falena-Reborn (2026-11-26)
+
+The player's files moved from `%LOCALAPPDATA%\Suikoden5-PC` to `%LOCALAPPDATA%\Falena-Reborn`
+(user decision): `settings.ini`, `textures\` (HD packs), `movies\` (HD movies), and `game\`, the
+folder the released setup exe downloads the project into and builds it in (was
+`%LOCALAPPDATA%\FalenaReborn`). The developer build directory used for a `\\wsl$` checkout moved
+to `%LOCALAPPDATA%\Falena-Reborn\build` (`build-windows.ps1`, `rebuild-windows.ps1`, `probe.sh`).
+- One helper, `runtime/suikoden5_paths.h` (`suikodenDataDir()`), replaces the four places that built
+  the old path (settings, PC Settings menu, HD textures, HD movies). Its first call moves an
+  existing `textures\` and `movies\` from the old folder (a rename on the same volume, no copy) and
+  copies `settings.ini`, when the new folder lacks them. The setup window does the same at start
+  (`Paths.MigrateOldData`). Anything else in the old folder (a developer build) stays.
+- Test overrides: `FALENA_SETUP_DATA_DIR` (setup window and `setup.ps1`), plus the existing
+  `SUIKODEN_SETTINGS`, `SUIKODEN_HD_TEXTURES=DIR` and `SUIKODEN_HD_MOVIES_DIR` for the game.
+
+## HD texture pack install (2026-11-26)
+
+The setup window's Options page now has "Install the HD texture pack" (the community PCSX2 pack for
+SLUS-21291, version 3.0: 457 MB 7z, LZMA2, 7,646 files, 2.26 GB unpacked).
+- `tools/hd_pack.py install SOURCE` takes a local .7z/.zip, a direct URL, a MediaFire file page (the
+  real link is read from the page's download button) or `default` (the `url` in `hd-pack.json`),
+  checks the SHA-256 when known, unpacks only `SLUS-21291/replacements/` (at the archive's top or
+  one folder down) with py7zr (new in `requirements.txt`) or zipfile, and swaps it in for an older
+  pack in one rename (the pack's author advises deleting the old folder when updating). Progress
+  lines are `[n/total]` so the setup window's bar moves inside the phase.
+- `setup.ps1 -HdPack SOURCE` runs it just before the game build, skipped when a pack is installed.
+  The setup window adds an "Installing the HD texture pack" phase when it passes the switch: ticked by
+  default when `hd-pack.json` has a link; Browse picks an archive the player already has.
+- The project does not host the pack. `hd-pack.json` holds its name, version, size, checksum, the
+  author's thread and `url`, the author's own MediaFire file page for version 3.0 (supplied by the
+  user). The thread (GBAtemp, "Suikoden V (USA) HD Remaster widescreen texture pack") could not be
+  read by the tools here (HTTP 403).
+- Verified with that link: `hd_pack.py install default` resolved the MediaFire page, downloaded the
+  457 MB archive, matched the SHA-256 and installed 7,646 files in 46 s (Linux, home connection).
+- Verified: unpacking the user's `SLUS-21291_SuikoV_3.0.7z` with the script gives a tree identical
+  to the installed pack (`diff -rq`: no difference; 21 s on Linux). `tests/test_hd_pack.py`
+  covers zip/7z layouts, replacing an old pack, the checksum and a wrong archive.
+
+Verification of both (2026-11-26): a full automatic run of the setup window into a fresh install
+folder and a fresh data folder (`FALENA_SETUP_INSTALL_DIR`, `FALENA_SETUP_DATA_DIR`, the working tree
+as the source archive, the user's pack archive as the "author's link") reached Ready in about 20
+minutes; the pack step took 0:42. The game it built started and loaded 7,608 replacement textures
+from the new data folder. The developer build was rebuilt in `%LOCALAPPDATA%\Falena-Reborn\build`;
+`build-windows.ps1` runs on the WSL checkout again: its patch-series check had failed only because
+Windows `git apply` writes CRLF under `core.autocrlf` while that checkout has LF, so it now compares
+ignoring CR. The setup window is 40 px taller so the Options page fits the new HD pack row.
+
+Pitfall for development sessions: Windows programs started from the Claude desktop app inherit its
+package identity, and a new folder they create under `%LOCALAPPDATA%` is redirected into
+`%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Local\`, invisible from WSL and from normal programs.
+Create such folders from WSL first. Players are not affected.

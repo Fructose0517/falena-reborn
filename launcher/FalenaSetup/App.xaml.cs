@@ -7,6 +7,7 @@ public partial class App : Application
     // "FalenaRebornSetup --collect-logs": the zip of "Collect logs" without the window (support).
     void App_Startup(object sender, StartupEventArgs e)
     {
+        Paths.MigrateOldData();
         if (e.Args.Contains("--collect-logs"))
         {
             try
