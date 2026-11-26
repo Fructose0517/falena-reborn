@@ -6,9 +6,15 @@ namespace FalenaSetup;
 /// <summary>Where the project and its outputs are, and the state setup.ps1 keeps (.setup.json).</summary>
 public static class Paths
 {
-    // The project folder: the first folder above the exe that holds setup.ps1 (the exe sits in it
-    // when released, under launcher\FalenaSetup\bin\... while developing).
-    public static readonly string Root = FindRoot();
+    // The project folder: the first folder above the exe that holds setup.ps1 (under
+    // launcher\FalenaSetup\bin\... while developing, or the exe placed in a project copy); otherwise
+    // the install folder, where the released exe downloads the project's files (SourceDownload).
+    public static readonly string Root = FindRoot() ?? InstallRoot;
+
+    // FALENA_SETUP_INSTALL_DIR overrides it (tests).
+    public static string InstallRoot => Environment.GetEnvironmentVariable("FALENA_SETUP_INSTALL_DIR") is { Length: > 0 } d
+        ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FalenaReborn");
+    public static bool HasSource => File.Exists(SetupScript);
 
     public static string SetupScript => Path.Combine(Root, "setup.ps1");
     public static string StateFile => Path.Combine(Root, ".setup.json");
@@ -38,11 +44,13 @@ public static class Paths
         }
     }
 
-    static string FindRoot()
+    static string? FindRoot()
     {
+        if (Environment.GetEnvironmentVariable("FALENA_SETUP_INSTALL_DIR") is { Length: > 0 })
+            return null;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
             if (File.Exists(Path.Combine(dir.FullName, "setup.ps1")))
                 return dir.FullName;
-        return AppContext.BaseDirectory;
+        return null;
     }
 }

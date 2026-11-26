@@ -12,5 +12,13 @@
     <RootNamespace>FalenaSetup</RootNamespace>
     <Product>Falena Reborn Setup</Product>
     <Version>0.1.0</Version>
+    <!-- The source the released exe downloads (SourceDownload.cs): CI passes the tag or commit. -->
+    <SourceRef Condition="'$(SourceRef)' == ''"></SourceRef>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>SourceRef</_Parameter1>
+      <_Parameter2>$(SourceRef)</_Parameter2>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

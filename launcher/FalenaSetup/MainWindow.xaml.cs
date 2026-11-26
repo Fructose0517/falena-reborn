@@ -55,7 +55,8 @@ public partial class MainWindow : Window
     // Test switches (README "Setup window"): FALENA_SETUP_SHOT=<dir> saves a PNG of the window at
     // each page and every minute of the build; FALENA_SETUP_AUTO=<iso> goes through the pages by
     // itself (disc, tools, options with their defaults, build); FALENA_SETUP_AUTO_EXIT=1 closes it
-    // on the Ready page.
+    // on the Ready page, =tools after the tools check. FALENA_SETUP_INSTALL_DIR and
+    // FALENA_SETUP_SOURCE_URL (a .zip path) test the released exe's download (SourceDownload).
     readonly string? shotDir = Environment.GetEnvironmentVariable("FALENA_SETUP_SHOT") is { Length: > 0 } d ? d : null;
     readonly string? auto = Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO") is { Length: > 0 } a ? a : null;
 
@@ -228,6 +229,8 @@ public partial class MainWindow : Window
     async Task CheckTools()
     {
         ToolsContinue.IsEnabled = false;
+        if (!await EnsureSource())
+            return;
         ToolRows.Children.Clear();
         ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
         foreach (var tool in Tools)
@@ -261,8 +264,40 @@ public partial class MainWindow : Window
         ToolsNote.Visibility = needsInstall ? Visibility.Visible : Visibility.Collapsed;
         ToolsContinue.IsEnabled = code == 0 || code == 2; // 2: some missing (installed during the build)
         Shot("2-tools");
-        if (auto != null && ToolsContinue.IsEnabled && !needsInstall)
+        if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "tools")
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
+        else if (auto != null && ToolsContinue.IsEnabled && !needsInstall)
             ShowPage(2);
+    }
+
+    // The released exe downloads the project's build scripts first (SourceDownload; README "Setup window").
+    async Task<bool> EnsureSource()
+    {
+        if (SourceDownload.UpToDate())
+            return true;
+        const string detail = "Build scripts and address lists, from GitHub (no game data)";
+        ToolRows.Children.Clear();
+        ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
+        var row = new ContentControl { Content = ToolRow("Falena Reborn files", "Downloading…", "", false, null, detail) };
+        ToolRows.Children.Add(row);
+        var progress = new Progress<(long Bytes, long Total)>(p => row.Content = ToolRow("Falena Reborn files",
+            p.Total > 0 ? $"Downloading… {100 * p.Bytes / p.Total}%" : $"Downloading… {p.Bytes / 1e6:0.0} MB", "", false, null, detail));
+        try
+        {
+            await SourceDownload.Fetch(progress);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            row.Content = ToolRow("Falena Reborn files", "Download failed", "", false, true, detail);
+            ToolRows.Children.Add(new TextBlock
+            {
+                Text = ex.Message + " Check the internet connection, then Check again.", TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(18, 0, 18, 14), FontSize = 13, Foreground = (Brush)FindResource("Muted"),
+            });
+            Shot("2-tools-download-failed");
+            return false;
+        }
     }
 
     static double SizeMb(string text)

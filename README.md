@@ -6475,3 +6475,32 @@ Reborn Edition" (README "Title subtitle"). Kept on purpose: `SUIKODEN_*` environ
 names, source file names, and `%LOCALAPPDATA%\Suikoden5-PC` (settings.ini, HD textures, the dev build
 folder), so existing settings and installs keep working.
 
+
+## GitHub Actions and the released setup exe (2026-11-26)
+
+Two workflows (`.github/` is ignored by some global gitignores: add its files with `git add -f`):
+- `tests.yml`: the Python tests on Ubuntu (synthetic data only; `test_address_lists.py` skips itself
+  without `private/`).
+- `setup-exe.yml`: publishes `FalenaRebornSetup.exe` with the .NET 8 SDK, self-contained and in one
+  file (no .NET install needed), checks that it starts (`--check-gpu`; the runners have no GPU, so it
+  reports none), uploads it as an artifact, and on a `v*` tag makes a release with it. Validate
+  workflow YAML locally (`yaml.safe_load`) before pushing: an unquoted colon in a step name broke the
+  first run. First green runs: commit `e9323e6`.
+
+The released exe comes alone, without `setup.ps1`. When no `setup.ps1` is found above the exe, the
+project folder is `%LOCALAPPDATA%\FalenaReborn`, and the Build tools page first downloads the
+project's GitHub source archive into it (`launcher/FalenaSetup/SourceDownload.cs`; a "Falena Reborn
+files" row with progress). The archive is the same tag (releases) or commit (main builds) the exe was
+built from: CI passes `-p:SourceRef=...` (and `-p:Version=` from a `v1.2.3` tag), stored as assembly
+metadata; a local build takes `main`. The archive's top folder is dropped and files are written over
+the old ones, so `private\`, `build\`, `external\` and `.setup.json` are kept; `.source-ref` records
+the archive, and a different one (a newer exe) downloads again. A folder without `.source-ref` (a git
+checkout) is never overwritten. Test switches: `FALENA_SETUP_INSTALL_DIR`, `FALENA_SETUP_SOURCE_URL`
+(a URL or a local .zip), `FALENA_SETUP_AUTO_EXIT=tools` (closes after the tools check).
+
+Tested with a `git archive --prefix=falena-reborn-main/` zip: the files were unpacked into a new
+install folder and `setup.ps1 -CheckOnly` ran from it (all tools found). Against the real URL the
+page shows "Download failed" with GitHub's answer (404 while the repository is private) and Check
+again retries. **The download only works once the repository is public.** Not tested yet: a full
+build from a downloaded copy (the Windows clean-tree build used a git copy, README "Building from the
+ISO alone"; the archive holds the same tracked files).

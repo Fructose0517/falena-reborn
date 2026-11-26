@@ -29,9 +29,15 @@ jobs:
       - name: Publish FalenaRebornSetup.exe (self-contained, one file)
         shell: pwsh
         run: |
+          # The exe downloads the project's files from the same tag (releases) or commit
+          # (launcher/FalenaSetup/SourceDownload.cs); a v1.2.3 tag also sets its version.
+          $extra = @("-p:SourceRef=${{ github.sha }}")
+          if ("${{ github.ref }}" -like "refs/tags/v*") {
+            $extra = @("-p:SourceRef=${{ github.ref_name }}", "-p:Version=$("${{ github.ref_name }}".Substring(1))")
+          }
           dotnet publish launcher/FalenaSetup/FalenaSetup.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
-            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out @extra
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Item out/FalenaRebornSetup.exe | Format-Table Name, Length
 
