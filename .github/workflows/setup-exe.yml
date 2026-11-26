@@ -35,7 +35,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Item out/FalenaRebornSetup.exe | Format-Table Name, Length
 
-      - name: Check it starts (the graphics check needs no GPU: it reports none on these machines)
+      - name: "Check it starts (--check-gpu: these machines have no GPU, so it reports none)"
         shell: pwsh
         run: |
           $dir = New-Item -ItemType Directory -Force out/check
