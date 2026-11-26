@@ -153,7 +153,7 @@
     </Grid>
 
     <!-- 5. Ready -->
-    <Grid x:Name="PageReady" Grid.Column="1" Margin="44,40" Visibility="Collapsed">
+    <Grid x:Name="PageReady" Grid.Column="1" Margin="44,32" Visibility="Collapsed">
       <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
       <DockPanel>
         <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Height="56" Padding="40,0" FontSize="18" Click="Play_Click">
@@ -167,7 +167,7 @@
           <TextBlock x:Name="ReadyNote" Style="{StaticResource Lead}" Text="Full screen and the other PC settings: R1 on the game's Options screen."/>
         </StackPanel>
       </DockPanel>
-      <UniformGrid Grid.Row="1" Columns="2" Margin="0,24,0,0">
+      <UniformGrid Grid.Row="1" Columns="2" Margin="0,18,0,0">
         <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,12">
           <StackPanel>
             <TextBlock Text="HD texture pack" FontWeight="SemiBold"/>
@@ -181,18 +181,32 @@
             <Button Style="{StaticResource LinkButton}" Content="Open the saves folder" Click="Saves_Click"/>
           </StackPanel>
         </Border>
-        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,0">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,12">
           <StackPanel>
             <TextBlock Text="Your disc" FontWeight="SemiBold"/>
             <TextBlock x:Name="ReadyIso" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
             <Button Style="{StaticResource LinkButton}" Content="Moved it? Choose its new place" Click="ChangeDisc_Click"/>
           </StackPanel>
         </Border>
-        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,0">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,12">
           <StackPanel>
             <TextBlock Text="Rebuild" FontWeight="SemiBold"/>
             <TextBlock Text="Runs setup again: only what changed is redone." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
             <Button Style="{StaticResource LinkButton}" Content="Run setup again" Click="Rebuild_Click"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,0">
+          <StackPanel>
+            <TextBlock Text="Something wrong?" FontWeight="SemiBold"/>
+            <TextBlock x:Name="LogsNote" Text="One zip with the logs for a bug report, saved on your Desktop. No game data; file paths in it may show your Windows user name." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <Button Style="{StaticResource LinkButton}" Content="Collect logs" Click="CollectLogs_Click"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,0">
+          <StackPanel>
+            <TextBlock Text="About" FontWeight="SemiBold"/>
+            <TextBlock Text="Falena Reborn is free software (GPL-3.0-or-later). Suikoden V belongs to Konami." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <Button Style="{StaticResource LinkButton}" Content="Licences and third-party notices" Click="Notices_Click"/>
           </StackPanel>
         </Border>
       </UniformGrid>

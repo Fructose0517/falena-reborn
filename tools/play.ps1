@@ -17,5 +17,14 @@ if (-not (Test-Path -LiteralPath $iso)) {
 # The runtime reads the disc through the image, and the disc's own CD service (private\iop).
 $env:SUIKODEN_DISC_IMAGE = $iso
 $env:SUIKODEN_EXPERIMENTAL_CDVD = "1"
-$process = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $elf) -WorkingDirectory (Split-Path $exe) -PassThru -Wait
+# The game's output goes to logs\play-<date>.out / .err (the setup window's "Collect logs" zips them
+# for bug reports); the 10 newest runs are kept.
+$logs = Join-Path $root "logs"
+New-Item -ItemType Directory -Force $logs | Out-Null
+$stamp = Get-Date -Format "yyyy-MM-dd_HH-mm-ss"
+$process = Start-Process -FilePath $exe -ArgumentList ('"{0}"' -f $elf) -WorkingDirectory (Split-Path $exe) -PassThru -Wait `
+    -RedirectStandardOutput (Join-Path $logs "play-$stamp.out") -RedirectStandardError (Join-Path $logs "play-$stamp.err")
+Get-ChildItem $logs -Filter "play-*.out" | Sort-Object Name -Descending | Select-Object -Skip 10 | ForEach-Object {
+    Remove-Item $_.FullName, ($_.FullName -replace '\.out$', '.err') -ErrorAction SilentlyContinue
+}
 exit $process.ExitCode

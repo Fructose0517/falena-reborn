@@ -6398,3 +6398,20 @@ licence files themselves and the game's actual link line (`build.ninja`). Findin
   obligations apply on distribution; the game binary is only ever built on the player's PC from their
   disc, and this project distributes source (and later the setup exe, our own code).
 
+### Setup window: logs for bug reports (2026-11-26)
+
+- `tools/play.ps1` (Play.bat, the window's Play) now writes the game's output to
+  `logs\play-<date>.out/.err` and keeps the 10 newest runs (rotation checked; the redirection is the
+  same `Start-Process` call the probe script uses for every run). `logs/` is git-ignored.
+- The setup window writes each build's output to `logs\setup-<date>.log`.
+- Ready page: "Something wrong?" -> Collect logs: a zip on the Desktop (`LogCollector`) with the 30
+  newest log files, settings.ini and `system.txt` (setup version, Windows version and build, CPU,
+  logical processors, memory, every display adapter with its driver version from the registry, .NET,
+  game built, HD pack, recompiled code), nothing from the disc or `private\`; the card says file paths
+  may show the Windows user name. `FalenaRebornSetup --collect-logs` does the same without the window
+  (support), `FALENA_SETUP_LOGS_TO=<dir>` writes elsewhere (tests). Checked: the zip held the logs,
+  settings.ini and a correct summary (Windows 25H2, Ryzen 7 9800X3D, RTX 5070 Ti and the integrated GPU).
+- Ready page: "About" card: GPL-3.0-or-later, Konami's game, opens `THIRD_PARTY_NOTICES.md`.
+- Fixed: a capture requested before the window is shown (it opens on Ready when the game is built)
+  rendered at size 0 and threw; it now waits for the first render.
+

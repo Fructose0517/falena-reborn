@@ -63,6 +63,14 @@ public partial class MainWindow : Window
     {
         if (shotDir == null)
             return;
+        if (!IsLoaded)
+        {
+            // (before the window is shown it has no size: capture after its first render)
+            EventHandler? once = null;
+            once = (_, _) => { ContentRendered -= once; Shot(name); };
+            ContentRendered += once;
+            return;
+        }
         // Rendered now (layout updated first): auto mode moves to the next page right after.
         {
             var root = (FrameworkElement)Content;
@@ -359,8 +367,13 @@ public partial class MainWindow : Window
         if (needsInstall)
             args.Add("-InstallPrerequisites");
         string? failure = null;
+        // Every line of this run also goes to logs\setup-<date>.log ("Collect logs").
+        Directory.CreateDirectory(LogCollector.LogsFolder);
+        using var logFile = new StreamWriter(System.IO.Path.Combine(LogCollector.LogsFolder, $"setup-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log"));
+        logFile.WriteLine($"Falena Reborn Setup: -Iso \"{isoPath}\" -Jobs {jobs}{(needsInstall ? " -InstallPrerequisites" : "")}");
         var (code, _) = await RunScript(args, line =>
         {
+            logFile.WriteLine(line);
             if (line.StartsWith("@@STEP ", StringComparison.Ordinal))
                 StartPhase(line[7..].Trim());
             else if (line.StartsWith("@@FAIL ", StringComparison.Ordinal))
@@ -376,6 +389,7 @@ public partial class MainWindow : Window
         });
         clock.Stop();
         setup = null;
+        logFile.WriteLine($"exit code {code}");
         if (code == 0 && current?.Ids.Contains("build") == true)
         {
             foreach (var phase in phases)
@@ -561,6 +575,27 @@ public partial class MainWindow : Window
     }
 
     void ChangeDisc_Click(object sender, RoutedEventArgs e) => ShowPage(0);
+
+    void CollectLogs_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var zip = LogCollector.Collect();
+            LogsNote.Text = $"Saved: {System.IO.Path.GetFileName(zip)} on your Desktop. Attach it to your bug report.";
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            LogsNote.Text = "The logs could not be collected: " + ex.Message;
+        }
+    }
+
+    void Notices_Click(object sender, RoutedEventArgs e)
+    {
+        var notices = System.IO.Path.Combine(Paths.Root, "THIRD_PARTY_NOTICES.md");
+        if (File.Exists(notices))
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{notices}\"") { UseShellExecute = true });
+    }
 
     void Rebuild_Click(object sender, RoutedEventArgs e) => ShowPage(1);
 }

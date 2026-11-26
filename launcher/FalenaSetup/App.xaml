@@ -1,7 +1,7 @@
 <Application x:Class="FalenaSetup.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             StartupUri="MainWindow.xaml">
+             Startup="App_Startup">
   <Application.Resources>
     <!-- Colours of the mock-up (design canvas "Falena Reborn Setup"). -->
     <SolidColorBrush x:Key="Ground" Color="#11161C"/>
