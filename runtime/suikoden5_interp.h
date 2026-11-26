@@ -1,4 +1,4 @@
-// Geometric frame interpolation (README "Frame interpolation from GS packets"): the CPU part,
+// Geometric frame interpolation (DEVLOG "Frame interpolation from GS packets"): the CPU part,
 // runtime/suikoden5_interp.cpp. The GS worker captures each frame's packets and hands the frame
 // over; the interpolation thread (runtime/suikoden5_pgs.cpp) keeps the previous frame, builds
 // the in-between stream and keeps a CPU copy of VRAM for the HD texture hook.

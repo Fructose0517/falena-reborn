@@ -1,6 +1,6 @@
 # Falena Reborn roadmap
 
-Tracked plan for the port. README.md remains the source of truth for what is
+Tracked plan for the port. docs/DEVLOG.md remains the source of truth for what is
 verified (with evidence in `private/attempts/`); this file lists what is planned
 and its status. Update both when an item changes state.
 
@@ -10,7 +10,7 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 
 | Item | Status |
 | --- | --- |
-| Boot, intro movie, title, New Game, name entry, Options | done (README "Title screen and New Game", "Name entry ignores input") |
+| Boot, intro movie, title, New Game, name entry, Options | done (DEVLOG "Title screen and New Game", "Name entry ignores input") |
 | Opening boat scene and its dialogue | done (attempts 179-181, 205) |
 | Boat-scene movie end / dock transition | done (attempts 203-205: MPEG Nodata + `sceMpegIsEnd`) |
 | Name entry and harbour geometry (wrong MMI `PEXEW`) | done (attempts 228, 236) |
@@ -20,8 +20,8 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 | Harbour water foam along the quay (SQRT.S operand: frustum planes unnormalised) | done (attempt 325) |
 | Grey 1px line on portraits/dialogue boxes, garbage bottom row (GS attribute sampling) | done (attempt 332) |
 | Flicker in intro/title/boat cutscene (presentation latch, window vsync) | done; user reports it gone (2026-11-18; vsync confirmed active, attempt 372) |
-| FPU translation audit (`tools/audit_fpu.py`) | done; SQRT.S fixed, others match |
-| Translation fixes from transformers-armada-recomp (MOVZ/MOVN 64-bit, sign branches bit 63, PHMADH lanes, VIF V4-5) | applied (README "Other PS2 recompilation ports"); in-game regression pending |
+| FPU translation audit (`tools/analysis/audit_fpu.py`) | done; SQRT.S fixed, others match |
+| Translation fixes from transformers-armada-recomp (MOVZ/MOVN 64-bit, sign branches bit 63, PHMADH lanes, VIF V4-5) | applied (DEVLOG "Other PS2 recompilation ports"); in-game regression pending |
 | Harbour field scene frame rate | in progress; ~3.9 game frames/s (3.2x, attempts 358/365), VU1 still ~50% of the EE thread |
 | Get past the harbour scene | done; reaches the Sol-Falena panorama and a palace interior (attempt 370, `route-harbour-showall.steps`) |
 | Dialogue-box 1 px steps | done: box geometry matches a PS2 video frame of the same scene within ~1 px (`boat-lyon-743`); the video cannot show single-pixel steps |
@@ -29,11 +29,11 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 | Player-controlled movement on a field map | done: Lordlake field, D-pad walks the Prince (attempt 400) |
 | Menus (status, items, equipment, formation) | opens on Select, cursor moves (attempt 403); submenus untested |
 | First battle (overlay `OVL/BATLE.ROM`) | done: Withered Forest battles run, eight in a row at ~30 fps (`battles-polish-716`) |
-| Saving and loading (memory card) | done: the user's save loads, saving works, entry times correct (README "Memory card saves", attempts 724-728) |
-| Lordlake field colour wash (hue-cycling full-screen haze/glow) | done: game heap + translated float trig kernels; table matches PCSX2 (attempt 422); lamp glow colour: the save point's own 6-colour cycle, not a defect (README) |
-| Palace freeze, second form: ADX "Specified handle is invalid", IOP thread spins with interrupts suspended at CRI_ADXI +0xB160 (attempt 461, 1 in ~11 runs) | fixed: RPC servers now wait for higher-priority IOP threads (README "Palace freeze: RPC server priority"); 3 full routes clean (`rpc-route-759`-`761`) |
+| Saving and loading (memory card) | done: the user's save loads, saving works, entry times correct (DEVLOG "Memory card saves", attempts 724-728) |
+| Lordlake field colour wash (hue-cycling full-screen haze/glow) | done: game heap + translated float trig kernels; table matches PCSX2 (attempt 422); lamp glow colour: the save point's own 6-colour cycle, not a defect (DEVLOG) |
+| Palace freeze, second form: ADX "Specified handle is invalid", IOP thread spins with interrupts suspended at CRI_ADXI +0xB160 (attempt 461, 1 in ~11 runs) | fixed: RPC servers now wait for higher-priority IOP threads (DEVLOG "Palace freeze: RPC server priority"); 3 full routes clean (`rpc-route-759`-`761`) |
 | Palace freeze on a dialogue line (~900-1140 s, about half the runs) | done: IOP emulator ignored `CpuSuspendIntr`, CRI ADX list went circular; 3/3 runs pass (attempts 393-395) |
-| SPU2 RAM + voice emulation (key-on, ADPCM end/loop flags, ENDX) | done, opt-in (`--sound` / `SUIKODEN_SPU2=1`; README "Sound: SPU2 model"): transformers-armada-recomp model under our IOP; the ENDX stopgap stays for the default path |
+| SPU2 RAM + voice emulation (key-on, ADPCM end/loop flags, ENDX) | done, opt-in (`--sound` / `SUIKODEN_SPU2=1`; DEVLOG "Sound: SPU2 model"): transformers-armada-recomp model under our IOP; the ENDX stopgap stays for the default path |
 | Audio output (BGM, SFX, voices; CRI ADX + SSM) | in progress, opt-in: title music, menu effects, intro and boat-scene movie audio produce output (not yet listened to); harbour/Lordlake silence to check |
 | Other movies end correctly | todo |
 | Longer play sessions without stalls (checkpoint/resume stress) | todo |
@@ -51,12 +51,12 @@ with audio.
 | Speed multiplier for probes (`--speed N`) | done; `--speed 16` Lordlake route in ~7 min (`route-lordlake-fast.steps`, attempt 454); presses wait for game pad reads |
 | Saved routes (`private/config/route-*.steps`), `steps.txt` per attempt | done |
 | Complete GS trace (`--gs-trace`), VU1 statistics (`--vu1-stats`), disc log (`--cd-log`) | done |
-| GS packet recording with ordering markers (`--gs-record`), diff against PCSX2 dumps (`tools/gsdump_parse.py`) | done (attempts 264-269) |
-| **Save states**: snapshot at a scheduler checkpoint, resume a probe at the harbour scene in seconds | done (README "Save states"): `save:NAME` / `--load NAME`, F5/F9 in the window; Lordlake street in 18 s instead of 11 min; states in `private/states/` |
-| Play recordings (`pad.txt` every run, `--play`, `--free`) | done (README "Recording and replaying play sessions"); stick axes recorded since 2026-11-19 night; lockstep VBlank replay opt-in only |
+| GS packet recording with ordering markers (`--gs-record`), diff against PCSX2 dumps (`tools/analysis/gsdump_parse.py`) | done (attempts 264-269) |
+| **Save states**: snapshot at a scheduler checkpoint, resume a probe at the harbour scene in seconds | done (DEVLOG "Save states"): `save:NAME` / `--load NAME`, F5/F9 in the window; Lordlake street in 18 s instead of 11 min; states in `private/states/` |
+| Play recordings (`pad.txt` every run, `--play`, `--free`) | done (DEVLOG "Recording and replaying play sessions"); stick axes recorded since 2026-11-19 night; lockstep VBlank replay opt-in only |
 | VU1/GS host performance (also needed for full speed) | in progress; harbour ~3.9 fps (3.2x), see section 3 |
 | VU1 snapshot + offline disassembler/simulator (`--vu1-snapshot`, `tools/vu_*.py`) | done |
-| EE data watchpoint (`--write-watch`, `--write-watch-values`), read watchpoint (`--read-watch`), GS texture decoder (`tools/gs_texdump.py`) | done |
+| EE data watchpoint (`--write-watch`, `--write-watch-values`), read watchpoint (`--read-watch`), GS texture decoder (`tools/analysis/gs_texdump.py`) | done |
 | DMA chain / scratchpad DMA log (`--dma-log`) | done |
 
 Save-state plan: snapshot only at an EE scheduler boundary (all guest threads
@@ -74,7 +74,7 @@ the next N frames against an uninterrupted run.
 
 | Item | Status |
 | --- | --- |
-| 60 vsyncs/s in menus and the opening | done (README "Run speed") |
+| 60 vsyncs/s in menus and the opening | done (DEVLOG "Run speed") |
 | VU1 replay harness (`--vu1-corpus`, `suikoden_vu1_replay`) | done; harbour corpus replays exactly (attempt 352) |
 | VU1 lean run loop + specialised upper/lower instructions + per-pair cache + slot bitmasks | done; exact on the corpus, ~3.3x in replay |
 | Presentation latch queued on the GS worker + 3-VBlank backpressure | done: harbour ~5.9 → ~7 flips/s (attempts 430/434) |
@@ -86,10 +86,10 @@ the next N frames against an uninterrupted run.
 | On-screen FPS overlay (F3, `SUIKODEN_SHOW_FPS=1`) | done |
 | GS rasterisation on a worker thread (`runtime/suikoden5_gs_async.cpp`) | done; with the VU1 work 3.2x VU1 throughput at the harbour (attempt 365); batching the queue was slower (373/374) |
 | VU1+VIF1 on a worker thread (MTVU-style) | set aside: the game reads GIF_STAT right after each VIF1 kick, so it would sync immediately (attempts 375-377) |
-| Block-level VU1 translation (`tools/vu1_blocks.py`, `runtime/suikoden5_vu1_lean.h`) | done but disabled by default: exact, no gain in game (attempt 378); engine floor ~40 ns per VU1 cycle |
+| Block-level VU1 translation (`tools/vu1/vu1_blocks.py`, `runtime/suikoden5_vu1_lean.h`) | done but disabled by default: exact, no gain in game (attempt 378); engine floor ~40 ns per VU1 cycle |
 | SIMD lane arithmetic / flag classification for the VU1 templates | done: exact, no gain (bookkeeping dominates, ~45 ns per pair) |
 | VU1 flag liveness + per-block static timing | superseded by the JIT below |
-| VU1 JIT from transformers-armada-recomp (`tools/vu1-jit.cmake`, xbyak) | done, default: harbour VIF1-kick time 1.68 s → 0.30 s per 2 s window, VU1 calls +45% (attempts 424/425); `SUIKODEN_VU1_JIT=OFF` restores the lean engine |
+| VU1 JIT from transformers-armada-recomp (`tools/cmake/vu1-jit.cmake`, xbyak) | done, default: harbour VIF1-kick time 1.68 s → 0.30 s per 2 s window, VU1 calls +45% (attempts 424/425); `SUIKODEN_VU1_JIT=OFF` restores the lean engine |
 | C++ exception unwinding for checkpoints/waits (`_NLG_Return2` in profiles) | todo |
 | GPU (hardware) GS renderer instead of the software rasterizer | done: paraLLEl-GS, the default renderer (GPU only, 16x supersampling; plan below) |
 
@@ -107,8 +107,8 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | Step | What | Status |
 | --- | --- | --- |
 | A. Source | Clone with its Granite submodule into `external/parallel-gs` (ignored, like PS2Recomp); LGPL, so linking it keeps our code separable | done (commit `cc6184a`) |
-| B. Build | Static library in the Windows build (`PARALLEL_GS_STANDALONE=ON`), headless Vulkan device | done (`tools/parallel-gs.cmake`, `tools/pgs/`; harbour dump renders, `pgs-harbour-775`) |
-| C. Shadow mode | Tee every raw GIF packet (`GS::processGIFPacket`, image uploads, register writes) and the privileged registers to paraLLEl-GS beside the CPU rasteriser; at each latched frame read its scanout back and compare it with ours (`--present-dump`, `tools/present_vs_reference.py`) | done: same picture as the CPU rasteriser, mean difference 4.8/255 (`pgs-shadow-788`) |
+| B. Build | Static library in the Windows build (`PARALLEL_GS_STANDALONE=ON`), headless Vulkan device | done (`tools/cmake/parallel-gs.cmake`, `tools/pgs/`; harbour dump renders, `pgs-harbour-775`) |
+| C. Shadow mode | Tee every raw GIF packet (`GS::processGIFPacket`, image uploads, register writes) and the privileged registers to paraLLEl-GS beside the CPU rasteriser; at each latched frame read its scanout back and compare it with ours (`--present-dump`, `tools/analysis/present_vs_reference.py`) | done: same picture as the CPU rasteriser, mean difference 4.8/255 (`pgs-shadow-788`) |
 | D. Present | `SUIKODEN_PGS=present` / `probe.sh --gpu N`: its scanout in the window through an async readback, supersampling factor option | done: 30 fps at 4x and 16x; the user checked the window picture |
 | E. Readbacks | Local-to-host transfers, `sceGsExecStoreImage`, SIGNAL/FINISH from paraLLEl-GS; then drop the CPU rasteriser when it is on | done as GPU-only mode (`--gpu-only`): CPU VRAM refreshed from paraLLEl-GS at readbacks, saves, captures; front end still decodes registers (`gpu-only-834`-`837`) |
 | F. Direct Vulkan presentation | Swap chain instead of readback + OpenGL, if the readback costs too much | todo |
@@ -117,22 +117,22 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 
 | Feature | Notes | Status |
 | --- | --- | --- |
-| Internal resolution x2/x3/x4 | paraLLEl-GS x16: 2560x1792 (4x) output by default, FSR 1 to the window (README "4x output", "Upscaling: FSR 1"); flat 2D stays at native detail | done |
-| Widescreen (16:9, 21:9) | 16:9 done (opt-in `--widescreen`): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed (README "Display aspect and widescreen"); 21:9 todo | in progress |
-| Battle speed-up x2/x3 (user decision 2026-11-25) | L2 in battles cycles normal/x2/x3, remembered in settings.ini; fast-forward is debug-only (`SUIKODEN_DEBUG=1`); sound keeps its pitch and real-time speed (IOP on measured speed). Hint: a row of the battle's own command menu at the bottom right, "L2/LT/Shift Speed xN" by device, "Button prompts" setting; shown only with the main command menu, checked against submenus, Bribe, Retreat and the victory screen (README "Battle speed") | done; x3 host-limited (~2.5x) |
+| Internal resolution x2/x3/x4 | paraLLEl-GS x16: 2560x1792 (4x) output by default, FSR 1 to the window (DEVLOG "4x output", "Upscaling: FSR 1"); flat 2D stays at native detail | done |
+| Widescreen (16:9, 21:9) | 16:9 done (opt-in `--widescreen`): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed (DEVLOG "Display aspect and widescreen"); 21:9 todo | in progress |
+| Battle speed-up x2/x3 (user decision 2026-11-25) | L2 in battles cycles normal/x2/x3, remembered in settings.ini; fast-forward is debug-only (`SUIKODEN_DEBUG=1`); sound keeps its pitch and real-time speed (IOP on measured speed). Hint: a row of the battle's own command menu at the bottom right, "L2/LT/Shift Speed xN" by device, "Button prompts" setting; shown only with the main command menu, checked against submenus, Bribe, Retreat and the victory screen (DEVLOG "Battle speed") | done; x3 host-limited (~2.5x) |
 | Dynamic shadows | Engine-level change (shadow maps on the GPU backend); research how the game draws its blob shadows first | todo |
-| Uncapped / higher frame rate | Opt-in 60 fps (`SUIKODEN_FPS60=1`): frame interval 1, halved walk speed, menu auto-repeat table doubled; battle, cutscene and dialogue timing checked equal to 30 fps (README "60 fps mode: game speed checked"). 120/144 Hz: in-between pictures drawn from the game's own geometry on a second paraLLEl-GS instance (`SUIKODEN_FRAMEGEN=geometry`, `probe.sh --interp`; README "Frame interpolation from GS packets"), ~110-120 pictures/s at 60 game fps, no added latency; 240 Hz (three per frame) experimental (`SUIKODEN_INTERP_MAX=3`) | done, opt-in; user to judge |
-| HD textures by default (user priority, 2026-11-23) | Load the user's PCSX2 pack (`resources/SLUS-21291_SuikoV_3.0.7z`: 7,646 files, `replacements/` with UI/Text_box, widescreen portraits, icons and 6,775 general textures, DDS). PCSX2 names them `<TEX0Hash>[-<CLUTHash>][-r<W>x<H>]-<bits>.ext`: TEX0Hash = XXH3-64 of the texture's raw 256-byte GS blocks in block order (expanded texels for small/region textures), CLUTHash = XXH3-64 of the 16/256 palette entries, bits = PSM, TW, TH (+TEXA for 16-bit formats); `00005d93` = PSMT8 64x128, the dialogue box's format. Steps: (1) done: the dialogue box texture (PSMT8 64x128 at 0x3D40, palette 0x3D7C, uploaded as PSMCT32 32x64 plus a 16x16 palette) hashes to `a191c69462b2756d-3d9ff0bf6906d4cc-00005d93`, a file of the pack (`replacements/UI`) - README "HD textures: hash check"; (2) extract and index the pack; (3) hash textures where paraLLEl-GS creates its cached textures (host VRAM copy); (4) sample replacement images in the shaders with a per-texture scale (shader changes, rebuilt with Granite's `slangmosh`, present in the checkout) | done (README "HD textures": PSMCT32/PSMT8/PSMT4 with CT32 palettes; pack font skipped; 16-bit formats and sub-block textures open) |
+| Uncapped / higher frame rate | Opt-in 60 fps (`SUIKODEN_FPS60=1`): frame interval 1, halved walk speed, menu auto-repeat table doubled; battle, cutscene and dialogue timing checked equal to 30 fps (DEVLOG "60 fps mode: game speed checked"). 120/144 Hz: in-between pictures drawn from the game's own geometry on a second paraLLEl-GS instance (`SUIKODEN_FRAMEGEN=geometry`, `probe.sh --interp`; DEVLOG "Frame interpolation from GS packets"), ~110-120 pictures/s at 60 game fps, no added latency; 240 Hz (three per frame) experimental (`SUIKODEN_INTERP_MAX=3`) | done, opt-in; user to judge |
+| HD textures by default (user priority, 2026-11-23) | Load the user's PCSX2 pack (`resources/SLUS-21291_SuikoV_3.0.7z`: 7,646 files, `replacements/` with UI/Text_box, widescreen portraits, icons and 6,775 general textures, DDS). PCSX2 names them `<TEX0Hash>[-<CLUTHash>][-r<W>x<H>]-<bits>.ext`: TEX0Hash = XXH3-64 of the texture's raw 256-byte GS blocks in block order (expanded texels for small/region textures), CLUTHash = XXH3-64 of the 16/256 palette entries, bits = PSM, TW, TH (+TEXA for 16-bit formats); `00005d93` = PSMT8 64x128, the dialogue box's format. Steps: (1) done: the dialogue box texture (PSMT8 64x128 at 0x3D40, palette 0x3D7C, uploaded as PSMCT32 32x64 plus a 16x16 palette) hashes to `a191c69462b2756d-3d9ff0bf6906d4cc-00005d93`, a file of the pack (`replacements/UI`) - DEVLOG "HD textures: hash check"; (2) extract and index the pack; (3) hash textures where paraLLEl-GS creates its cached textures (host VRAM copy); (4) sample replacement images in the shaders with a per-texture scale (shader changes, rebuilt with Granite's `slangmosh`, present in the checkout) | done (DEVLOG "HD textures": PSMCT32/PSMT8/PSMT4 with CT32 palettes; pack font skipped; 16-bit formats and sub-block textures open) |
 | Texture filtering / upscaled texture packs | Depends on the GPU backend; texture dumping/replacement by hash. Reference: PCSX2 HD texture pack in `resources/SLUS-21291_SuikoV_3.0.7z` (PCSX2 hashes may not match this renderer's) | todo |
 | Anti-aliasing (MSAA/FXAA/SMAA) | GPU backend | todo |
 | Keyboard/mouse remapping and modern gamepad support (XInput/SDL) | Input currently goes through raylib/GLFW keys | todo |
-| Configurable settings file and in-game overlay menu | Settings file done (`%LOCALAPPDATA%\Suikoden5-PC\settings.ini`, README "Settings file"). In-game menu: a "PC Settings" page on the game's own Options screen (R1), README "In-game options menu": window mode, window size, aspect, upscaling, rendering resolution, HD textures, frame rate, interpolation, voice filter; writes settings.ini. Open: the in-game (save menu) variant untested, anti-aliasing beyond the rendering resolution | done (title variant), user to try |
-| Save states | F5/F9 in the window, `save:`/`--load` in probes (README "Save states") | done (debug tool; no in-game menu) |
+| Configurable settings file and in-game overlay menu | Settings file done (`%LOCALAPPDATA%\Suikoden5-PC\settings.ini`, DEVLOG "Settings file"). In-game menu: a "PC Settings" page on the game's own Options screen (R1), DEVLOG "In-game options menu": window mode, window size, aspect, upscaling, rendering resolution, HD textures, frame rate, interpolation, voice filter; writes settings.ini. Open: the in-game (save menu) variant untested, anti-aliasing beyond the rendering resolution | done (title variant), user to try |
+| Save states | F5/F9 in the window, `save:`/`--load` in probes (DEVLOG "Save states") | done (debug tool; no in-game menu) |
 | "Echo" pillarboxing (user idea, 2026-11-23, low priority) | Fill black side bands of 4:3 content in widescreen (movies...) with a blurred, darkened, stretched copy of the picture. Drafted and rolled back on request: detect fully black columns of each paraLLEl-GS frame, shrink the content to 256x144 then 32x18 render textures (bilinear blur), draw it over the window box tinted ~43%, then the content on top | todo (low priority) |
-| HD / widescreen movies (low priority, user decision 2026-11-24) | Original movies by default. Built and kept opt-in: AI 2x/4x upscaled movies swapped in at run time (`SUIKODEN_HD_MOVIES=1`, README "HD movies", "HD movies at 4x"; only the boat movie exists). Outpainting to 16:9 tested with Wan 2.1 VACE 1.3B (README "Movie outpainting test"): plausible sides but judged not good enough; ~6.5 h per boat movie | later |
+| HD / widescreen movies (low priority, user decision 2026-11-24) | Original movies by default. Built and kept opt-in: AI 2x/4x upscaled movies swapped in at run time (`SUIKODEN_HD_MOVIES=1`, DEVLOG "HD movies", "HD movies at 4x"; only the boat movie exists). Outpainting to 16:9 tested with Wan 2.1 VACE 1.3B (DEVLOG "Movie outpainting test"): plausible sides but judged not good enough; ~6.5 h per boat movie | later |
 | AI-upscaled character portraits (low priority, user request 2026-11-24) | Dialogue portraits are 2D PSMT8 textures drawn at native detail (flat 2D is interpolated once per PS2 pixel). Dump each portrait texture with its palette, upscale it with a faithful model (e.g. the ComfyUI route used for movies), and load the results through the HD texture replacement hook (`suikodenPgsReplacement`, PCSX2 hash names). Check the pack's own portraits first (`UI/Widescreen_portraits` is skipped for its double squeeze) | later |
-| Skip / fast-forward cutscenes and text | Space / F4: fast-forward with drawing (~1.25x, game-thread bound). The hold-Start skip (3 s with a ring, hidden 4x, ~2.5-3x real) is built but off by default (`SUIKODEN_SKIP=1`), user decision 2026-11-24 (README "Fast-forward and cutscene skip") | fast-forward done |
-| Instant cutscene skip, per command (low priority, user request 2026-11-24) | Make each event script command finish at once while skipping (movements placed, messages closed, counters done) so story state stays right. Interpreter, command table (116 + extended), scheduler and frame waits are mapped (README "Cutscene skip: the event interpreter"). Next: log commands with their frame (read watch on 0x492D0C + flip count), rank by frames used in several scenes, handle the top ones | later |
+| Skip / fast-forward cutscenes and text | Space / F4: fast-forward with drawing (~1.25x, game-thread bound). The hold-Start skip (3 s with a ring, hidden 4x, ~2.5-3x real) is built but off by default (`SUIKODEN_SKIP=1`), user decision 2026-11-24 (DEVLOG "Fast-forward and cutscene skip") | fast-forward done |
+| Instant cutscene skip, per command (low priority, user request 2026-11-24) | Make each event script command finish at once while skipping (movements placed, messages closed, counters done) so story state stays right. Interpreter, command table (116 + extended), scheduler and frame waits are mapped (DEVLOG "Cutscene skip: the event interpreter"). Next: log commands with their frame (read watch on 0x492D0C + flip count), rank by frames used in several scenes, handle the top ones | later |
 | Multiple voice tracks (Japanese and English first) | The US disc has English voices; Japanese voices would come from a user-supplied Japanese disc (file mapping of CRI ADX/AFS voice data, lip-sync timing) | todo |
 | Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |
 | Packaging: installer or zip, user supplies their own ISO | No game data is distributed | todo |
@@ -149,33 +149,33 @@ player's machine from their own ISO.
 
 | Item | Notes | Status |
 | --- | --- | --- |
-| Launcher (Windows) | `FalenaRebornSetup.exe` (`launcher/FalenaSetup/`, WPF, stage 1: disc check, tools with winget on consent, picture preset, build progress, Play; README "Setup window") over `setup.ps1` (resumable build) and `Play.bat`; tested end to end on a fresh folder. Stage 2: log collection, PCSX2 save import and GPU check done; HD pack download (needs the author's OK), update check; CI build of the exe (.NET 8); recomplauncher manifest (needs the public repo) | in progress |
+| Launcher (Windows) | `FalenaRebornSetup.exe` (`launcher/FalenaSetup/`, WPF, stage 1: disc check, tools with winget on consent, picture preset, build progress, Play; DEVLOG "Setup window") over `setup.ps1` (resumable build) and `Play.bat`; tested end to end on a fresh folder. Stage 2: log collection, PCSX2 save import and GPU check done; HD pack download (needs the author's OK), update check; CI build of the exe (.NET 8); recomplauncher manifest (needs the public repo) | in progress |
 | Local toolchain | Proposal (as transformers-armada-recomp): the setup lists prerequisites with sizes and installs the missing ones with winget on the player's consent: Visual Studio Build Tools, Python, CMake, Git. Alternatives: bundled clang/LLVM, or a prebuilt runtime | to decide |
-| Recovered address lists | Shipped in `address-lists/` (user decision 2026-11-26: only because the recompile needs them; addresses and generic names only). A clean tree with the ISO and these lists recompiles byte-identical code on Linux and Windows (README "Building from the ISO alone") | done |
+| Recovered address lists | Shipped in `address-lists/` (user decision 2026-11-26: only because the recompile needs them; addresses and generic names only). A clean tree with the ISO and these lists recompiles byte-identical code on Linux and Windows (DEVLOG "Building from the ISO alone") | done |
 | ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | todo |
 | HD texture pack toggle | Download the latest pack version at install time from its official source (not re-hosted unless the author agrees; ask for permission and a stable URL), show the size, check for pack updates, allow removing it | todo |
-| First-run setup | In the setup window: picture preset and PCSX2 memory card import (`tools/ps2_memcard.py`, README "PCSX2 save import"). Vulkan/GPU capability check against paraLLEl-GS's minimum (README "Setup window: graphics check") | done |
-| Diagnostics | Logs collected into one zip from the setup window or `FalenaRebornSetup --collect-logs` (game and setup logs, settings, system summary; no game data; README "Setup window: logs"). Open: crash dumps, GitHub issue template | in progress |
+| First-run setup | In the setup window: picture preset and PCSX2 memory card import (`tools/ps2_memcard.py`, DEVLOG "PCSX2 save import"). Vulkan/GPU capability check against paraLLEl-GS's minimum (DEVLOG "Setup window: graphics check") | done |
+| Diagnostics | Logs collected into one zip from the setup window or `FalenaRebornSetup --collect-logs` (game and setup logs, settings, system summary; no game data; DEVLOG "Setup window: logs"). Open: crash dumps, GitHub issue template | in progress |
 | Updates | Update check for the launcher and runtime; a runtime update triggers a local rebuild | todo |
-| Licences | `THIRD_PARTY_NOTICES.md` written from the licence files and the game's link line (README "Licence audit"). PS2Recomp is GPL-3.0, so the project must be GPL-3.0-compatible; FFmpeg is an LGPL DLL build. The project's own code: GPL-3.0-or-later (user decision 2026-11-26), `LICENSE`. Open: code signing | done |
+| Licences | `THIRD_PARTY_NOTICES.md` written from the licence files and the game's link line (DEVLOG "Licence audit"). PS2Recomp is GPL-3.0, so the project must be GPL-3.0-compatible; FFmpeg is an LGPL DLL build. The project's own code: GPL-3.0-or-later (user decision 2026-11-26), `LICENSE`. Open: code signing | done |
 | CI (GitHub Actions) | Builds the launcher .exe on Windows (user decision 2026-11-25: Actions are for the launcher only) and publishes it as a draft release from tags; the game itself is always recompiled and built on the player's machine; no game data anywhere | todo |
-| Cleanup: PS2Recomp patches | The 12 uncommitted upstream edits (CD service) are now the committed series `patches/ps2recomp/`, applied by bootstrap and checked byte for byte by the build scripts (README "PS2Recomp patch series"); bootstrap also fetches paraLLEl-GS and xxHash. Later: move the `tools/*.cmake` text patches into the series too | done (series) |
-| Cleanup: tests | `suikoden_priority_test`, `suikoden_gs_rasterization_test`, `suikoden_gs_replay` and `suikoden_vu1_replay` link and run again (hook stubs, README "Test executables link again"). Open: `suikoden_vu1_replay` differs from the harbour corpus recorded before the VU1 JIT (1-ulp results near FLT_MAX) | done; VU1 corpus to re-check |
+| Cleanup: PS2Recomp patches | The 12 uncommitted upstream edits (CD service) are now the committed series `patches/ps2recomp/`, applied by bootstrap and checked byte for byte by the build scripts (DEVLOG "PS2Recomp patch series"); bootstrap also fetches paraLLEl-GS and xxHash. Later: move the `tools/cmake/*.cmake` text patches into the series too | done (series) |
+| Cleanup: tests | `suikoden_priority_test`, `suikoden_gs_rasterization_test`, `suikoden_gs_replay` and `suikoden_vu1_replay` link and run again (hook stubs, DEVLOG "Test executables link again"). Open: `suikoden_vu1_replay` differs from the harbour corpus recorded before the VU1 JIT (1-ulp results near FLT_MAX) | done; VU1 corpus to re-check |
 | Cleanup: debug vs player features | Keep probe scripts and diagnostic `SUIKODEN_*` switches as developer tools; fast-forward becomes debug-only (user decision); user-facing switches become settings shown in the menu | todo |
 | Cleanup: privacy | No personal paths or attempt names in shipped code or messages | todo |
-| Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (README "Title subtitle"), repository `dreadloke/falena-reborn`, window title and `FalenaReborn.exe`, README title (README "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
+| Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (DEVLOG "Title subtitle"), repository `dreadloke/falena-reborn`, window title and `FalenaReborn.exe`, DEVLOG title (DEVLOG "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
 | Open question | Whether the first release offers frame interpolation as an option or waits until its remaining faint lines are gone | to decide |
 
 ## Known issues
 
 Problems that are worked around or partly fixed and may come back elsewhere in the game. Each
-links to its README section; check there first if a similar symptom appears.
+links to its DEVLOG section; check there first if a similar symptom appears.
 
 | Issue | Workaround / state | Where to look if it comes back |
 | --- | --- | --- |
-| Frame interpolation: cracks, wedges or black polygons on scenery the game re-cuts near the camera every frame (the bridge panorama) | Confidence fallback: frames whose re-cut scenery covers more than `SUIKODEN_INTERP_RISK_MAX`% of the screen (50) get no in-between picture, with a 30-frame hold (`SUIKODEN_INTERP_RISK_HOLD`); the panorama plays at plain 60 fps (user confirmed it looks clean, 2026-11-25) | README "Confidence fallback"; measure with `SUIKODEN_INTERP_TEST=N,COUNT` (risk values per frame), `SUIKODEN_INTERP_TINT=1`, `SUIKODEN_SHOW_DUMP_CROP`. Another scene with large near scenery may need the limit tuned |
-| Frame interpolation: faint thin lines over the bridge water at the screen edge | Rare, below the fallback limit | README "Frame interpolation: the bridge's water and near quads" |
+| Frame interpolation: cracks, wedges or black polygons on scenery the game re-cuts near the camera every frame (the bridge panorama) | Confidence fallback: frames whose re-cut scenery covers more than `SUIKODEN_INTERP_RISK_MAX`% of the screen (50) get no in-between picture, with a 30-frame hold (`SUIKODEN_INTERP_RISK_HOLD`); the panorama plays at plain 60 fps (user confirmed it looks clean, 2026-11-25) | DEVLOG "Confidence fallback"; measure with `SUIKODEN_INTERP_TEST=N,COUNT` (risk values per frame), `SUIKODEN_INTERP_TINT=1`, `SUIKODEN_SHOW_DUMP_CROP`. Another scene with large near scenery may need the limit tuned |
+| Frame interpolation: faint thin lines over the bridge water at the screen edge | Rare, below the fallback limit | DEVLOG "Frame interpolation: the bridge's water and near quads" |
 | In-between pictures drawn at half the resolution of real frames (x4 against x16 supersampling) | Not changed; could show as sharp/soft alternation on fine textures | `SUIKODEN_INTERP_SS` |
-| Interpolation thread at 99-100% load in heavy scenes (~5,000 packets per frame) | In-between pictures only when the thread has no backlog | README "Frame interpolation: bridge cracks and catching up" |
-| Boat movie end freeze | Fixed twice (no Nodata after the sequence end; demux consumes 0 bytes after the program end); a timing race, so other movies could show a new form | README "Boat movie end: ..."; `[CDSTALL]` in the log, `SUIKODEN_AV_LOG=1` |
-| Movie sound noise after fast-forward | Fixed (callbacks get their own packet copy); noisy movie sound when the host falls behind not rechecked | README "Movie sound: callbacks read a reused buffer" |
+| Interpolation thread at 99-100% load in heavy scenes (~5,000 packets per frame) | In-between pictures only when the thread has no backlog | DEVLOG "Frame interpolation: bridge cracks and catching up" |
+| Boat movie end freeze | Fixed twice (no Nodata after the sequence end; demux consumes 0 bytes after the program end); a timing race, so other movies could show a new form | DEVLOG "Boat movie end: ..."; `[CDSTALL]` in the log, `SUIKODEN_AV_LOG=1` |
+| Movie sound noise after fast-forward | Fixed (callbacks get their own packet copy); noisy movie sound when the host falls behind not rechecked | DEVLOG "Movie sound: callbacks read a reused buffer" |

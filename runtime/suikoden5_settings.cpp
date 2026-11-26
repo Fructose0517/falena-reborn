@@ -1,4 +1,4 @@
-// Persistent settings (README "Settings file"): %LOCALAPPDATA%\Suikoden5-PC\settings.ini holds
+// Persistent settings (DEVLOG "Settings file"): %LOCALAPPDATA%\Suikoden5-PC\settings.ini holds
 // NAME=value lines (the same names as the environment variables, e.g. SUIKODEN_FPS60=1,
 // SUIKODEN_FRAMEGEN=geometry); '#' or ';' starts a comment. Each one is applied to the process
 // environment at startup unless that variable is already set, so a value given on the command

@@ -3,7 +3,7 @@
 // interpreter produced: VU1 data memory and all architectural registers, bit
 // for bit, plus the cycle count. XGKICK packets are hashed per call so two
 // engines can be compared on their GS output too. Diagnosis/regression tool for
-// a faster VU1 engine (README "VU1 replay harness").
+// a faster VU1 engine (DEVLOG "VU1 replay harness").
 //
 // Usage: suikoden_vu1_replay CORPUS [--max N] [--details N] [--packets FILE]
 //   --packets FILE  writes "index hash bytes" per call (XGKICK output)
@@ -11,7 +11,7 @@
 //                   lean loop with specialised upper instructions)
 //   --fallbacks     list the instruction words that used execUpper/execLower
 //   --describe OUT  write the interpreter's decoding of every distinct pair in
-//                   the corpus code images (input of tools/vu1_blocks.py), exit
+//                   the corpus code images (input of tools/vu1/vu1_blocks.py), exit
 //   --repeat N      replay the corpus N times (timing, profiling)
 //   --profile       sample the replay thread about once per millisecond and
 //                   print the hottest functions (Windows, needs the PDB)
@@ -52,7 +52,7 @@
 extern std::atomic<bool> g_suikodenGsRecord;
 extern std::FILE *g_suikodenGsRecordFile;
 extern std::mutex g_suikodenGsRecordMutex;
-extern bool g_suikodenVu1Lean;       // tools/vu1-lean.cmake
+extern bool g_suikodenVu1Lean;       // tools/cmake/vu1-lean.cmake
 extern bool g_suikodenVu1Translated; // specialised upper instructions
 extern std::unordered_map<uint64_t, uint64_t> *g_suikodenVu1Fallbacks;
 extern uint64_t *g_suikodenVu1PairCount;

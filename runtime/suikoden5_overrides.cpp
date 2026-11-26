@@ -243,7 +243,7 @@ namespace
         setReturnS32(ctx, static_cast<int32_t>(half));
     }
 
-    // Frame interval (README "60 fps: the frame interval"). 0x2318A0 is the game's
+    // Frame interval (DEVLOG "60 fps: the frame interval"). 0x2318A0 is the game's
     // "set frame interval in VBlanks": it stores a0 at gp+0x3EB8 (the main loop at
     // 0x2317C0 waits until that many VBlanks have passed) and, through 0x1C3770, as
     // a byte at gp+0x3BE8 (the VBlank handler 0x1C3500 swaps buffers only after that
@@ -280,7 +280,7 @@ namespace
             writeGuest32(rdram, gp + 0x3EB8u, 1u);
             *guestPtr(rdram, gp + 0x3BE8u) = 1u;
         }
-        // Pad auto-repeat (README "60 fps mode: game speed checked"): the pad routine 0x23A0D0
+        // Pad auto-repeat (DEVLOG "60 fps mode: game speed checked"): the pad routine 0x23A0D0
         // counts updates since the last repeat (pad + 0x111) against a delay table at
         // gp - 0x77F8: 15, 8, 4, 2 updates, shorter the longer the button is held. At one
         // update per VBlank those delays are half as long, so menus scrolled twice as fast;

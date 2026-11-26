@@ -9,3 +9,6 @@ __pycache__/
 /launcher/*/bin/
 /launcher/*/obj/
 /logs/
+
+# Agent instructions with the day-to-day state: kept local
+CLAUDE.md

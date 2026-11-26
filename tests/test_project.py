@@ -34,7 +34,7 @@ def test_ioprp() -> tuple[bytes, bytes]:
 class PreparationTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cmake"), "CMake is required")
     def test_iop_patch_rejects_missing_or_duplicate_source(self):
-        module = project.ROOT / "tools/iop-cd-buffer.cmake"
+        module = project.ROOT / "tools/cmake/iop-cd-buffer.cmake"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source, output, script = root / "input", root / "output", root / "test.cmake"
@@ -57,7 +57,7 @@ class PreparationTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("cmake"), "CMake is required")
     def test_callback_stack_patch_replaces_both_initializations_and_rejects_drift(self):
-        module = project.ROOT / "tools/callback-stack.cmake"
+        module = project.ROOT / "tools/cmake/callback-stack.cmake"
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "runtime.cpp"

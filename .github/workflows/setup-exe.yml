@@ -1,7 +1,7 @@
 # Builds the setup window (launcher/FalenaSetup, FalenaRebornSetup.exe) on GitHub's Windows
 # machines: on every change to it on main (artifact), and as a release asset when a v* tag is pushed.
 # The exe holds no game code or data: on the player's PC it runs setup.ps1, which builds the game
-# from their own disc (README "Setup window", "GitHub Actions").
+# from their own disc (DEVLOG "Setup window", "GitHub Actions").
 name: Setup program
 
 on:

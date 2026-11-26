@@ -3,7 +3,7 @@
 // g_suikodenAudioSink (runtime/suikoden5_spu2_glue.cpp) in bursts, at the emulated
 // machine's pace; a raylib audio stream pulls them steadily.
 //
-// Latency (README "Sound: output latency"): the machine produces ~1.5% more than 48,000
+// Latency (DEVLOG "Sound: output latency"): the machine produces ~1.5% more than 48,000
 // samples per host second, so a plain FIFO filled up to its cap and every sound played
 // ~250 ms behind the picture (voices late against mouths and text in the boat scene). The
 // pull side now resamples with linear interpolation at a ratio steered (PI control) to
@@ -30,7 +30,7 @@
 #include "game_overrides.h"
 
 extern void (*g_suikodenAudioSink)(const int16_t *samples, size_t frames);
-extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
+extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
 namespace ps2x::iop::detail
 {
     bool suikodenSpu2Enabled();

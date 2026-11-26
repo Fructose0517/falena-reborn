@@ -1,4 +1,4 @@
-// Built when external/parallel-gs is absent (tools/parallel-gs.cmake): the hooks do nothing.
+// Built when external/parallel-gs is absent (tools/cmake/parallel-gs.cmake): the hooks do nothing.
 #include <cstdint>
 #include <vector>
 #include <cstddef>

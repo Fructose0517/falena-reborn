@@ -1,10 +1,10 @@
-// Dispatch into Suikoden V's code overlays (OVL/*.ROM, README "Overlays").
+// Dispatch into Suikoden V's code overlays (OVL/*.ROM, DEVLOG "Overlays").
 //
 // All 17 overlays load at 0x00A51600 and start with a Metrowerks "MWo3" header
 // (magic at 0x00A51600 itself) whose word +0x04 is the overlay's id (tools/overlays.py). Each translated
 // overlay has its own function table (private/generated-ovl/<stem>, from
 // tools/project.py recompile-overlay). The patched PS2Runtime::hasFunction and
-// lookupFunction (tools/runtime-integration.cmake) ask this file for addresses the
+// lookupFunction (tools/cmake/runtime-integration.cmake) ask this file for addresses the
 // main table does not cover; the table is chosen by the id in guest RAM, so the
 // code that runs is always the code of the overlay currently loaded.
 #include "ps2_runtime.h"

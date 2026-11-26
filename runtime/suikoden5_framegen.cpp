@@ -1,4 +1,4 @@
-// Frame generation for high-refresh displays (README "Frame generation"), opt-in with
+// Frame generation for high-refresh displays (DEVLOG "Frame generation"), opt-in with
 // SUIKODEN_FRAMEGEN=1 or F7 in the window.
 //
 // The game draws 30 (or, with SUIKODEN_FPS60, 60) pictures per second; a 120/144 Hz
@@ -247,7 +247,7 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         uint64_t lastFlip = ~0ull;
         bool havePrev = false;
         int width = 0, height = 0;
-        // SUIKODEN_FRAMEGEN=geometry (README "Frame interpolation from GS packets"): the
+        // SUIKODEN_FRAMEGEN=geometry (DEVLOG "Frame interpolation from GS packets"): the
         // in-between picture is drawn by a second paraLLEl-GS instance from the game's own
         // geometry (runtime/suikoden5_interp.cpp) and shown for the second half of each frame.
         bool geometry = false;
@@ -772,7 +772,7 @@ namespace
     // After an in-between picture: the real frame again over the cells of static 2D (the overlay
     // that is the same in both frames: dialogue box, portrait, button frame), so it keeps the real
     // frames' full detail instead of alternating with the half-resolution in-between picture
-    // (README "in-between pictures half a line low"). Cells are 16x16 of the 640x448 frame; each
+    // (DEVLOG "in-between pictures half a line low"). Cells are 16x16 of the 640x448 frame; each
     // row's runs are drawn as one rectangle. SUIKODEN_INTERP_STATIC_2D=0 turns it off.
     void drawStaticOverlay(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     {

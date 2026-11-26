@@ -27,9 +27,9 @@
 #include "savestate/state_stream.h"
 
 extern std::atomic<bool> g_suikodenPresentationRequested;
-extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake (script clock)
+extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake (script clock)
 
-// Defined in the patched ps2_runtime.cpp (tools/runtime-integration.cmake).
+// Defined in the patched ps2_runtime.cpp (tools/cmake/runtime-integration.cmake).
 extern uint32_t g_suikodenWatchLo;
 extern uint32_t g_suikodenWatchEnd;
 extern uint32_t g_suikodenReadLo;
@@ -196,7 +196,7 @@ namespace
 
     // Opt-in memory card log (SUIKODEN_MC_LOG=1): every libmc call (the runtime's
     // sceMc* bindings) with its arguments, path, byte counts and, for sceMcSync, the
-    // command and result it returns (README "Memory card saves").
+    // command and result it returns (DEVLOG "Memory card saves").
     struct McLogged
     {
         uint32_t address;
@@ -557,7 +557,7 @@ namespace
             return v ? std::strtod(v, nullptr) : 0.0;
         }();
         // SUIKODEN_SCRIPT_CLOCK=flips: the clock counts the game's displayed-frame flips
-        // (DISPFB1 changes at VBlankStart, tools/runtime-integration.cmake): exactly one
+        // (DISPFB1 changes at VBlankStart, tools/cmake/runtime-integration.cmake): exactly one
         // per game frame. Deduplicated pad reads drifted by a step between identical runs
         // (private/attempts/det-dock-474 against det-town-472).
         static const bool flipClock = [] { const char *v = std::getenv("SUIKODEN_SCRIPT_CLOCK"); return v && std::strcmp(v, "flips") == 0; }();
@@ -1106,7 +1106,7 @@ void suikoden5CountPadRead(uint64_t vsyncTick)
     }
 }
 
-// Lockstep replay (EE scheduler, tools/runtime-integration.cmake): the game moves
+// Lockstep replay (EE scheduler, tools/cmake/runtime-integration.cmake): the game moves
 // by VBlanks elapsed per frame, so a replay at another --speed walked a different
 // distance. While a recording with VBlank marks plays, after each pad read the game
 // gets exactly as many VBlanks as the recording had before its next read: VBlankStart
@@ -1249,7 +1249,7 @@ void suikoden5DiagnosticsLoad(ps2x::StateReader &in)
     g_suikodenFlipCount.store(in.u64());
 }
 
-// Called on the EE thread at every displayed-frame flip (tools/runtime-integration.cmake).
+// Called on the EE thread at every displayed-frame flip (tools/cmake/runtime-integration.cmake).
 void suikoden5FrameCapture(uint64_t frame, uint64_t dispfb1)
 {
     std::lock_guard<std::mutex> lock(g_frameCaptureMutex);

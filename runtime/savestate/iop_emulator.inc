@@ -75,7 +75,7 @@ namespace ps2x::iop::detail
             e.spu2.saveReverbState(out);
             out.u64(e.spu2Due);
         }
-        // RPC server priorities (README "Palace freeze: RPC server priority").
+        // RPC server priorities (DEVLOG "Palace freeze: RPC server priority").
         out.u32(kRpcPriorityMarker);
         out.podMap(e.rpcServerPriority);
     }
@@ -173,7 +173,7 @@ namespace ps2x::iop::detail
             // registers, key on/off and transfer registers are left alone. Core 0's AutoDMA
             // bit is set too: the CRI ADX music stream runs there in both states, and without
             // it libsd's loop of 2,048-byte transfers completed at once, 8,700 interrupts per
-            // second instead of 94, and the IOP ran flat out (README "Sound: DelayThread
+            // second instead of 94, and the IOP ran flat out (DEVLOG "Sound: DelayThread
             // latency", iophist2-sound-635).
             static constexpr uint16_t kGameSettings[][2] = {
                 {0x188u,0xFFFFu},{0x18Au,0x00FFu},{0x18Cu,0xFFFFu},{0x18Eu,0x00FFu},{0x190u,0xFFFFu},{0x192u,0x00FFu},

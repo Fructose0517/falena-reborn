@@ -1,5 +1,5 @@
-// With the VU1 JIT (SUIKODEN_VU1_JIT=ON, the default; tools/vu1-jit.cmake) the lean engine
-// of tools/vu1-lean.cmake is not built, so its selection globals that tests/vu1-replay.cpp
+// With the VU1 JIT (SUIKODEN_VU1_JIT=ON, the default; tools/cmake/vu1-jit.cmake) the lean engine
+// of tools/cmake/vu1-lean.cmake is not built, so its selection globals that tests/vu1-replay.cpp
 // sets do not exist. These definitions let the replay tool link; its --engine switch then
 // has no effect, and it replays with the JIT engine.
 #include <cstdint>

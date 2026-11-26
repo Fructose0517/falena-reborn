@@ -1,4 +1,4 @@
-// Widescreen backdrop extension (README "Widescreen: the Sol-Falena backdrop").
+// Widescreen backdrop extension (DEVLOG "Widescreen: the Sol-Falena backdrop").
 //
 // On the bridge to the palace the distant mountains are a flat billboard in the world:
 // four quads (mountains and sky, left and right halves) textured with one repeating

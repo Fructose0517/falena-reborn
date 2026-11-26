@@ -1,4 +1,4 @@
-// Battle speed hint inside the battle's own UI (README "Battle speed"): one more row under the
+// Battle speed hint inside the battle's own UI (DEVLOG "Battle speed"): one more row under the
 // battle command menu (Fight, Formation, Retreat, Bribe, Auto), built like the game's rows, showing
 // "L2 Speed x1/x2/x3", sliding in and out with them; it is never selectable. Reverse engineering
 // notes: private/notes/options/README.md ("Battle UI").

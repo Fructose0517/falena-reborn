@@ -1,5 +1,5 @@
 // Suikoden5-PC build copy of paraLLEl-GS gs/shaders/sample_circuit.frag (LGPL-3.0+) with a
-// 4x scanout branch (README "4x output"); compiled by tools/compile_pgs_shaders.sh.
+// 4x scanout branch (DEVLOG "4x output"); compiled by tools/compile_pgs_shaders.sh.
 // SPDX-FileCopyrightText: 2024 Arntzen Software AS
 // SPDX-FileContributor: Hans-Kristian Arntzen
 // SPDX-FileContributor: Runar Heyer

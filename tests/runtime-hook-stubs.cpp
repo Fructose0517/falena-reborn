@@ -1,5 +1,5 @@
 // No-op definitions of the game-side hooks that the patched ps2_runtime calls
-// (tools/runtime-integration.cmake and the other build-copy patches). The game
+// (tools/cmake/runtime-integration.cmake and the other build-copy patches). The game
 // executable gets the real ones from runtime/suikoden5_*.cpp, which need the
 // generated code, paraLLEl-GS and the window; the test and tool executables
 // (suikoden_priority_test, suikoden_vu1_replay, suikoden_gs_replay,

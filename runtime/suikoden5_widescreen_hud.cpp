@@ -1,4 +1,4 @@
-// Widescreen 2D (README "Display aspect and widescreen", SUIKODEN_WIDESCREEN=1).
+// Widescreen 2D (DEVLOG "Display aspect and widescreen", SUIKODEN_WIDESCREEN=1).
 //
 // With the widescreen camera the 3D keeps its proportions on a 16:9 display, but the
 // game's 2D (dialogue boxes, portraits, text, place banners, menus) is still laid out
@@ -815,7 +815,7 @@ namespace
     }
 }
 
-// HD detail for 2D (README "HD 2D detail"): paraLLEl-GS interpolates a flat triangle (equal Z)
+// HD detail for 2D (DEVLOG "HD 2D detail"): paraLLEl-GS interpolates a flat triangle (equal Z)
 // once per PS2 pixel, so a 4x HD replacement (the pack's portraits, its font) was read at 1x
 // detail. The game draws them as flat triangle fans at Z 65535 with ST coordinates
 // (primlog-1463). For flat textured ST triangles (lists, strips, fans) whose texture address has

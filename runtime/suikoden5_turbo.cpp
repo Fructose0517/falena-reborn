@@ -1,7 +1,7 @@
-// Fast-forward and cutscene skip while playing (README "Fast-forward and cutscene skip").
+// Fast-forward and cutscene skip while playing (DEVLOG "Fast-forward and cutscene skip").
 //
 // Fast-forward: hold Space, or F4 toggles it. The scheduler's speed multiplier (host-time
-// deadlines compressed N times, tools/runtime-integration.cmake) becomes live:
+// deadlines compressed N times, tools/cmake/runtime-integration.cmake) becomes live:
 // SUIKODEN_TURBO_SPEED (default 3) while fast-forwarding, SUIKODEN_SPEED otherwise. The real
 // gain is ~1.25x: with the scene still drawn the game thread is the limit (skip-fps*-1021..1023).
 //
@@ -65,7 +65,7 @@ namespace
         return on;
     }
 
-    // Battle speed (README "Battle speed"): x1, x2 or x3 in battles, changed with L2 there,
+    // Battle speed (DEVLOG "Battle speed"): x1, x2 or x3 in battles, changed with L2 there,
     // remembered in settings.ini (SUIKODEN_BATTLE_SPEED). Sound keeps its pitch; the audio output
     // drops what it cannot play (user decision).
     std::atomic<int> g_battleSpeed{[] {
@@ -166,7 +166,7 @@ float suikodenSkipHoldProgress()
     return holdMs > 0 ? std::min(1.0f, float(ms) / float(holdMs)) : 1.0f;
 }
 
-// True while the cutscene skip runs (VU1 programs skipped, tools/runtime-integration.cmake).
+// True while the cutscene skip runs (VU1 programs skipped, tools/cmake/runtime-integration.cmake).
 bool suikodenSkipActive()
 {
     return g_skipNow.load(std::memory_order_relaxed);
@@ -468,7 +468,7 @@ void suikodenBattleHintDraw(float x, float y, float width, float height)
     windowShot();
 }
 
-// Divisor (16.16 fixed point) of the EE cycles given to the IOP (tools/runtime-integration.cmake,
+// Divisor (16.16 fixed point) of the EE cycles given to the IOP (tools/cmake/runtime-integration.cmake,
 // PS2Runtime::advanceIopEeCycles; EE thread): while the battle speed is raised in a battle, the
 // emulated speed actually reached (EE cycles per host second against the EE clock, measured over
 // ~0.1 s windows), so the sound side runs at real time; 1.0 otherwise.

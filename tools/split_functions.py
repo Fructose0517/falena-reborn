@@ -5,7 +5,7 @@ range. When Ghidra cut one game function into several ranges, a branch between t
 pieces is a dispatcher round trip instead of a jump: in the Withered Forest the main
 thread went through the dispatcher about 4 million times a second inside the
 allocator at 0x1B2740, which Ghidra had cut into 0x1B2740/0x1B27F0/0x1B2848
-(README "Forest speed: split functions").
+(DEVLOG "Forest speed: split functions").
 
 Groups adjacent ranges joined by branches (conditional branches, `b`, and `j` into
 a piece that nothing calls). A merged range must not swallow the start of a function
@@ -76,7 +76,7 @@ def find_split_groups(ranges_csv: Path, elf: Path, overlay_dir: Path, merge_fram
         value, = struct.unpack_from("<I", raw, seg_off + offset)
         if value in start_set:
             called.add(value)
-    # Overlays call into the main program too (README "First battle runs").
+    # Overlays call into the main program too (DEVLOG "First battle runs").
     for path in sorted(overlay_dir.glob("*.bin")):
         data = path.read_bytes()
         words = [struct.unpack_from("<I", data, o)[0] for o in range(0, len(data) - 3, 4)]

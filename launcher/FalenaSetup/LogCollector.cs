@@ -6,7 +6,7 @@ using Microsoft.Win32;
 namespace FalenaSetup;
 
 /// <summary>
-/// "Collect logs" (README "Setup window"): one zip on the Desktop for a bug report with the logs of
+/// "Collect logs" (DEVLOG "Setup window"): one zip on the Desktop for a bug report with the logs of
 /// setup and of the latest game runs (logs\), the game's settings.ini and a short system summary.
 /// Nothing from the disc or private\ goes in.
 /// </summary>

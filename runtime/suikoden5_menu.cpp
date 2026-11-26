@@ -1,9 +1,9 @@
-// Debug options overlay (README "In-game options menu"; SUIKODEN_DEBUG_MENU=1). F1, or L3 + R3, opens and
+// Debug options overlay (DEVLOG "In-game options menu"; SUIKODEN_DEBUG_MENU=1). F1, or L3 + R3, opens and
 // closes it; Up/Down choose an option, Left/Right (or Enter / Cross) change it, Backspace, Esc or
 // Circle close it. While it is open the game sees no input (suikodenMenuFilter) and Esc does not
 // quit. The game keeps running behind it.
 //
-// Every option is one of the existing settings variables (README "Settings file"). A change is
+// Every option is one of the existing settings variables (DEVLOG "Settings file"). A change is
 // written at once to the settings file (%LOCALAPPDATA%\Suikoden5-PC\settings.ini, or the file
 // SUIKODEN_SETTINGS names; nothing is written with SUIKODEN_SETTINGS=0); choosing an option's
 // default removes its line. Options marked "restart" take effect at the next start; the others
@@ -407,7 +407,7 @@ void suikodenMenuFrame(int width, int height)
         g_pendingLive.clear();
     }
     // A debugging tool since 2026-11-25 (user decision): players change these settings on the
-    // game's own Options screen (README "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
+    // game's own Options screen (DEVLOG "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
     static const bool debugMenu = [] {
         const char *v = std::getenv("SUIKODEN_DEBUG_MENU");
         const char *d = std::getenv("SUIKODEN_DEBUG");

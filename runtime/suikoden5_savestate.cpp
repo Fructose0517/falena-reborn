@@ -1,13 +1,13 @@
-// Save states (README "Save states", plan in private/notes/savestate-plan.md).
+// Save states (DEVLOG "Save states", plan in private/notes/savestate-plan.md).
 //
 // A state is written at the top of the EE dispatcher loop (patched EeScheduler::run,
-// tools/runtime-integration.cmake), where every guest thread is a register context,
+// tools/cmake/runtime-integration.cmake), where every guest thread is a register context,
 // and only when no host closure is pending (thread wait/resume completions, nested
 // or pending invocations): 92% of one-second samples on the Lordlake route qualify
 // (private/attempts/saveprobe-492). Loading happens at the same point in a freshly
 // booted process. Private members are readable here through
 // runtime/savestate/open_access.h; state inside other .cpp files is serialized by
-// appendices in those files (tools/savestate.cmake).
+// appendices in those files (tools/cmake/savestate.cmake).
 //
 // Adapted from kayliox/transformers-armada-recomp (GPL-3.0), ps2_savestate.cpp of
 // patches/ps2recomp/0005 at f3957b9c, for this runtime's classes.
@@ -36,7 +36,7 @@
 #include <variant>
 #include <vector>
 
-void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/runtime-integration.cmake)
+void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/cmake/runtime-integration.cmake)
 void suikodenBattleHintReset(); // runtime/suikoden5_battle_hint.cpp
 
 // Defined in the appendices and our own files.
@@ -89,7 +89,7 @@ namespace
     uint64_t g_saveRequestTick = 0;
 }
 
-// On-screen message for the window (tools/runtime-integration.cmake draws it while
+// On-screen message for the window (tools/cmake/runtime-integration.cmake draws it while
 // the current host time is before g_suikodenToastUntilMs).
 std::mutex g_suikodenToastMutex;
 std::string g_suikodenToast;
@@ -106,7 +106,7 @@ static void suikodenToast(const std::string &text)
                                  std::memory_order_release);
 }
 
-// Window hotkeys (tools/runtime-integration.cmake): F5 saves <capture dir>/quick-N.state,
+// Window hotkeys (tools/cmake/runtime-integration.cmake): F5 saves <capture dir>/quick-N.state,
 // F9 loads the latest (or the SUIKODEN_LOAD_STATE file when there is no quick state yet).
 namespace
 {
@@ -629,7 +629,7 @@ struct PS2StateAccess
             in.podVector(events);
             s.m_events.clear();
             // Queued events are re-posted below (outside the lock): postEvent also sets
-            // the scheduler's "events queued" flag (tools/runtime-integration.cmake).
+            // the scheduler's "events queued" flag (tools/cmake/runtime-integration.cmake).
             restoredEvents = std::move(events);
             const auto now = std::chrono::steady_clock::now();
             s.m_deadlines.clear();
@@ -1021,7 +1021,7 @@ struct PS2StateAccess
             const bool ok = load(runtime, scheduler, loadPath, reason);
             if (ok)
             {
-                suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (README "Save states")
+                suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (DEVLOG "Save states")
                 suikodenBattleHintReset();
             }
             extern std::atomic<uint64_t> g_suikodenFlipCount;

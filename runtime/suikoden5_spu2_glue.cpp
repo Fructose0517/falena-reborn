@@ -1,6 +1,6 @@
-// SPU2 emulation (opt-in, SUIKODEN_SPU2=1; README "Sound: SPU2 model"). The model
+// SPU2 emulation (opt-in, SUIKODEN_SPU2=1; DEVLOG "Sound: SPU2 model"). The model
 // is the transformers-armada-recomp port's IopSpu2 (third_party/.../spu2, GPL-3.0).
-// Its instance lives in the IOP emulator's Impl (tools/spu2.cmake); the IOP memory
+// Its instance lives in the IOP emulator's Impl (tools/cmake/spu2.cmake); the IOP memory
 // build copy reaches it through these globals, so no IOP header changes layout.
 #include "iop_spu2.h"
 

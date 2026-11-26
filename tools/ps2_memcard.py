@@ -1,6 +1,6 @@
 """Read PCSX2 / PS2 memory card images (.ps2) and copy saves into the game's mc0 folder.
 
-The runtime keeps the memory card as a host folder, mc0/<save directory>/<files> (README
+The runtime keeps the memory card as a host folder, mc0/<save directory>/<files> (DEVLOG
 "Memory card saves"). A PCSX2 card is the raw 8 MiB card with its ECC: 528-byte pages (512 data +
 16 spare), clusters of `pages_per_cluster` pages, a FAT reached through two levels of indirection
 (superblock ifc_list -> indirect clusters -> FAT clusters), and 512-byte directory entries.

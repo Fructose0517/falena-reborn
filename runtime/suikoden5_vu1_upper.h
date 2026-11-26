@@ -1,5 +1,5 @@
 // Specialised VU upper (FMAC) instructions for the lean VU1 loop
-// (tools/vu1-lean.cmake, README "VU1 translated upper instructions").
+// (tools/cmake/vu1-lean.cmake, DEVLOG "VU1 translated upper instructions").
 //
 // SuikodenVu1Upper::exec<WORD> is VU1Interpreter::execUpper(WORD) with the
 // instruction decoded at compile time: the same float expressions under the
@@ -24,7 +24,7 @@
 #include <limits>
 
 // Occupied MAC/status flag-queue slots per unit (index 1 = VU1), kept in step
-// with VU1Interpreter::m_flagPipeline by the lean loop (tools/vu1-lean.cmake):
+// with VU1Interpreter::m_flagPipeline by the lean loop (tools/cmake/vu1-lean.cmake):
 // pushFlags sets a bit, the lean commit clears it, and any other producer
 // (execUpper/execLower fallbacks, CLIP, FSSET, FCSET) is followed by a resync.
 extern uint8_t g_suikodenVu1FlagMask[2];
@@ -48,7 +48,7 @@ struct SuikodenVu1Queues
 extern SuikodenVu1Queues g_suikodenVu1Queues[2];
 
 // SIMD lane arithmetic in the FMAC templates; SUIKODEN_VU1_SIMD=0 keeps the
-// scalar lane loop (tools/vu1-lean.cmake).
+// scalar lane loop (tools/cmake/vu1-lean.cmake).
 extern bool g_suikodenVu1Simd;
 
 struct SuikodenVu1Upper
@@ -1030,7 +1030,7 @@ struct SuikodenVu1Lower
     }
 };
 
-// Tables produced by tools/vu1_translate.py (private/generated/vu1); words
+// Tables produced by tools/vu1/vu1_translate.py (private/generated/vu1); words
 // without an entry use execUpper/execLower.
 using SuikodenVu1UpperFn = bool (*)(VU1Interpreter &);
 SuikodenVu1UpperFn suikodenFindVu1Upper(uint32_t word);

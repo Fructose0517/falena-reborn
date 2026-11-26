@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compile the Suikoden5-PC paraLLEl-GS shader variants (tools/pgs-shaders/*.frag) to SPIR-V
 # headers next to their sources, tools/pgs-shaders/*.spv.inc (tracked: our own shaders, no game
-# data, so a fresh checkout builds the 4x scanout without this compiler; README "4x output"). Needs glslangValidator: GLSLANG, or
+# data, so a fresh checkout builds the 4x scanout without this compiler; DEVLOG "4x output"). Needs glslangValidator: GLSLANG, or
 # the copy the Android SDK emulator ships on this machine.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"

@@ -51,29 +51,29 @@
 #                    loads it); a bare NAME means private/states/NAME.state
 #   --no-sound       without the SPU2 model (the HLE stubs: silent, and the IOP timing
 #                    of runs before 2026-11-21). Sound is on by default (SUIKODEN_SPU2=1,
-#                    README "Sound: SPU2 model"); --sound is accepted and changes nothing
+#                    DEVLOG "Sound: SPU2 model"); --sound is accepted and changes nothing
 #   --fullscreen     start in borderless full screen (F11 toggles it in the window)
 #   --widescreen     16:9 (the default since 2026-11-23): wider camera, 2D kept at 4:3,
 #                    4:3 movies pillarboxed, 16:9 window
 #   --4x3            the original 4:3 picture (SUIKODEN_WIDESCREEN=0)
-#   --no-hd          no HD replacement textures (SUIKODEN_HD_TEXTURES=0; README "HD textures")
+#   --no-hd          no HD replacement textures (SUIKODEN_HD_TEXTURES=0; DEVLOG "HD textures")
 #   --hd-log         log every HD replacement used (SUIKODEN_HD_LOG=1)
 #   --fps60          experimental 60 fps (frame interval 1, halved walk speed)
 #   --framegen       frame generation for high-refresh displays (SUIKODEN_FRAMEGEN=1, F7)
 #   --interp         60 fps plus in-between pictures drawn from the game's geometry, for
 #                    120 Hz and faster displays (SUIKODEN_FPS60=1 SUIKODEN_FRAMEGEN=geometry, F7;
-#                    README "Frame interpolation from GS packets")
+#                    DEVLOG "Frame interpolation from GS packets")
 #   (default)        the game's default renderer: paraLLEl-GS alone (GPU only, 16x
 #                    supersampling); with --present-dump, shadow mode instead (both
-#                    renderers, frames from each for tools/pgs_compare.py)
+#                    renderers, frames from each for tools/analysis/pgs_compare.py)
 #   --cpu            the CPU rasteriser only (SUIKODEN_PGS=cpu)
-#   --gpu [N]        show paraLLEl-GS's picture (Vulkan GPU renderer, README "GPU renderer:
+#   --gpu [N]        show paraLLEl-GS's picture (Vulkan GPU renderer, DEVLOG "GPU renderer:
 #                    paraLLEl-GS"), N = supersampling 1|2|4|8|16 (default 4); the CPU
 #                    rasteriser still runs for the game's VRAM readbacks
 #   --gpu-only [N]   paraLLEl-GS alone: the CPU rasteriser stops drawing, its VRAM is
 #                    copied from the GPU at readbacks, save states and captures
 #   --voice-filter   replace CRI's linear 24 -> 48 kHz voice resampling by a half-band
-#                    filter (SUIKODEN_VOICE_FILTER=1; an enhancement, README "Voices checked")
+#                    filter (SUIKODEN_VOICE_FILTER=1; an enhancement, DEVLOG "Voices checked")
 #   --play FILE      replay a pad recording (pad.txt of an earlier attempt), then
 #                    hand control to the keyboard
 # Every run records the buttons the game sees to <attempt>/pad.txt ("FLIP MASK"

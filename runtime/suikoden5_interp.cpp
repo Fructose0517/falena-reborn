@@ -1,4 +1,4 @@
-// Geometric frame interpolation (README "Frame interpolation from GS packets").
+// Geometric frame interpolation (DEVLOG "Frame interpolation from GS packets").
 //
 // The game sends paraLLEl-GS one stream of GIF packets per displayed frame. Between two
 // consecutive frames nearly every packet has the same structure (same GIF tags, same A+D
@@ -1511,7 +1511,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         static const int riskHold = [] { const char *v = std::getenv("SUIKODEN_INTERP_RISK_HOLD"); return v && v[0] ? std::atoi(v) : 30; }();
         static int riskLeft = 0;
         s.movingArea = 100.0 * movingArea / kScreen;
-        // Static 2D (README "in-between pictures half a line low"): cells covered by flat packets at
+        // Static 2D (DEVLOG "in-between pictures half a line low"): cells covered by flat packets at
         // Z 65535 (the overlay: dialogue box, portrait, text, button). The window draws the real frame over those cells after an in-between
         // picture, which is drawn at half the real frames' resolution: the HD box border and
         // button alternated between sharp and soft ("jittering", boxjit-1475).

@@ -173,7 +173,7 @@ if (-not (Test-Path private\game\disc-manifest.json)) {
     Invoke-Checked { & $venvPython tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
 }
 if ($ImportCard) {
-    # Saves already on the game's card are kept (tools/ps2_memcard.py; README "PCSX2 save import").
+    # Saves already on the game's card are kept (tools/ps2_memcard.py; DEVLOG "PCSX2 save import").
     Step "Importing your PCSX2 saves" "saves"
     Invoke-Checked { & $venvPython tools\ps2_memcard.py import $ImportCard private\game\mc0 } "Importing the saves"
 }

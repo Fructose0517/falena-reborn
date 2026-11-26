@@ -1,4 +1,4 @@
-// Save-state access to the IOP emulator's components (tools/savestate.cmake gives
+// Save-state access to the IOP emulator's components (tools/cmake/savestate.cmake gives
 // these classes `friend struct SuikodenIopStateAccess;` in copies of their headers
 // seen only by the save-state appendices). Included by runtime/savestate/*.inc.
 #pragma once

@@ -1,6 +1,6 @@
 bool suikodenPgsGpuOnly();
 void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets go first
-// Asynchronous GS raster backend (README "GS rasterisation on a worker thread").
+// Asynchronous GS raster backend (DEVLOG "GS rasterisation on a worker thread").
 //
 // The software GS backend rasterised every primitive on the EE thread (draws
 // from EE packets and from VU1 XGKICK), about a quarter of that thread at the
@@ -37,11 +37,11 @@ void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets g
 #include <vector>
 
 // Row ownership of the current thread (defined in the GS backend build copy,
-// tools/gs-parallel-raster.cmake).
+// tools/cmake/gs-parallel-raster.cmake).
 extern thread_local int g_suikodenBandIndex;
 extern thread_local int g_suikodenBandCount;
 
-// Band threads' palette copies (tools/gs-parallel-raster.cmake, the CPU backend's build copy).
+// Band threads' palette copies (tools/cmake/gs-parallel-raster.cmake, the CPU backend's build copy).
 extern thread_local std::array<uint16_t, 512> g_suikodenBandClut;
 extern thread_local std::array<uint32_t, 2> g_suikodenBandClutCbp;
 
@@ -389,7 +389,7 @@ namespace
             // GPU-only mode (no bands, no draws): when every queued command has completed
             // there is nothing to wait for. HD texture hashing drains at each texture-cache
             // miss (runtime/suikoden5_pgs.cpp); the empty round trips were ~4% of the game
-            // thread at 60 fps (README "60 fps: performance").
+            // thread at 60 fps (DEVLOG "60 fps: performance").
             if (suikodenPgsGpuOnly() && m_queue.empty() && m_done >= m_queued)
                 return;
             Command barrier;
@@ -407,7 +407,7 @@ namespace
 
         // ---- band-parallel rasterisation -------------------------------------
         // Sprites and triangles go to a ring that every band thread walks in order;
-        // each draws only its own 8-row bands (tools/gs-parallel-raster.cmake), so a
+        // each draws only its own 8-row bands (tools/cmake/gs-parallel-raster.cmake), so a
         // pixel is always drawn by the same thread in submission order. Everything
         // else (CLUT loads, transfers, flushes, snapshots, frame markers, lines and
         // points) runs on the worker behind a barrier: all bands finished first. A
@@ -421,7 +421,7 @@ namespace
             // GPU-only mode (SUIKODEN_PGS unset or "gpu", runtime/suikoden5_pgs.cpp): nothing is
             // drawn here, only uploads and palettes are applied, so no band threads. With 12
             // bands each spun ~35% of a core waiting for draws that never came, beside the game
-            // thread (README "60 fps: performance", fps60-prof-918).
+            // thread (DEVLOG "60 fps: performance", fps60-prof-918).
             {
                 const char *pgs = std::getenv("SUIKODEN_PGS");
                 if (!pgs || !pgs[0] || std::strcmp(pgs, "gpu") == 0)
@@ -429,7 +429,7 @@ namespace
             }
             // Leave four logical CPUs for the EE, IOP, GS worker and window threads. At
             // the Lordlake street 12 bands held 30 frames per second with the worker
-            // idle 16% of the time; 8 bands gave 29-30 (README "Lordlake speed").
+            // idle 16% of the time; 8 bands gave 29-30 (DEVLOG "Lordlake speed").
             const int hw = static_cast<int>(std::thread::hardware_concurrency());
             return std::max(1, std::min(12, hw - 4));
         }
@@ -492,7 +492,7 @@ namespace
             return PageRange{base + firstRow * pagesWide * 8192u, base + (lastRow + 1u) * pagesWide * 8192u};
         }
 
-        // Hazard tracking (README "Palace speed: partial band barriers"). Each tracked
+        // Hazard tracking (DEVLOG "Palace speed: partial band barriers"). Each tracked
         // page range keeps the ring position just after the last queued entry that
         // draws there (m_dirty) or reads there (m_read). A conflict waits only until
         // every band has passed that position, not for everything queued: the bands
@@ -889,7 +889,7 @@ namespace
             }
             // Uploads (about 3,300 a second at the Lordlake street, one per streamed
             // texture) wait only when they overwrite pages queued work still reads or
-            // draws (README "Lordlake speed: rasteriser"). SUIKODEN_GS_UPLOAD_BARRIER=1
+            // draws (DEVLOG "Lordlake speed: rasteriser"). SUIKODEN_GS_UPLOAD_BARRIER=1
             // restores a barrier at every upload.
             static const bool alwaysUploadBarrier = [] { const char *v = std::getenv("SUIKODEN_GS_UPLOAD_BARRIER"); return v && v[0] == '1'; }();
             uint64_t target = 0;
@@ -1021,7 +1021,7 @@ namespace
     };
 }
 
-// Presentation latch without a drain (tools/gs-packet-record.cmake): with the async
+// Presentation latch without a drain (tools/cmake/gs-packet-record.cmake): with the async
 // backend, the VRAM snapshot is a queued command, so it sees exactly the draws queued
 // before the latch (the state a drain would have shown) while the EE thread runs on.
 // The EE thread used to wait for the whole queue at every latched VBlank: with the
@@ -1046,7 +1046,7 @@ void suikodenSnapshotVramOrdered(GSRasterBackend *backend, std::function<void(st
     publish(std::move(vram));
 }
 
-// Called by the EE scheduler at every VBlankStart (tools/runtime-integration.cmake).
+// Called by the EE scheduler at every VBlankStart (tools/cmake/runtime-integration.cmake).
 void suikodenGsFrameBoundary(uint64_t dispfb1)
 {
     static uint64_t last = ~0ull;
@@ -1087,7 +1087,7 @@ std::unique_ptr<GSRasterBackend> suikodenMakeRasterBackend()
     return std::make_unique<SuikodenAsyncRasterBackend>();
 }
 
-// GPU renderer front end on the GS worker (README "60 fps: paraLLEl-GS front end on the GS
+// GPU renderer front end on the GS worker (DEVLOG "60 fps: paraLLEl-GS front end on the GS
 // worker"): runtime/suikoden5_pgs.cpp queues its paraLLEl-GS work here, in order with the
 // CPU backend's texture uploads, so the HD texture and movie lookups it makes see exactly the
 // VRAM of that point of the stream without draining. False without the async backend.

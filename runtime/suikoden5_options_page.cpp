@@ -1,4 +1,4 @@
-// "PC Settings" page on the game's own Options screen (README "In-game options menu").
+// "PC Settings" page on the game's own Options screen (DEVLOG "In-game options menu").
 // Reverse engineering notes: private/notes/options/README.md.
 //
 // 0x3D4200 is the Options screen's per-frame state machine (state at 0x6E9A34; 2 = the list).

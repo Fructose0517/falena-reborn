@@ -4,15 +4,15 @@ This project's own code is licensed GPL-3.0-or-later (`LICENSE`).
 
 Falena Reborn (Suikoden5-PC) is built on the player's PC from source: nothing below is shipped as
 a binary by this project, and no game code or data is part of it. This file lists the third-party
-components the build uses, where they come from and their licences (checked 2026-11-26; README
+components the build uses, where they come from and their licences (checked 2026-11-26; DEVLOG
 "Licence audit").
 
-## In the game executable (`Suikoden5.exe`)
+## In the game executable (`FalenaReborn.exe`)
 
 | Component | Version | Licence | How it is used |
 | --- | --- | --- | --- |
-| [PS2Recomp](https://github.com/ran-j/PS2Recomp) (ps2xRuntime, ps2xIOP) | `ps2recomp-revision.txt` | GPL-3.0 | Fetched by `tools/project.py bootstrap`; patched by `patches/ps2recomp/` and the build-copy patches in `tools/*.cmake` |
-| [transformers-armada-recomp](https://github.com/kayliox/transformers-armada-recomp): VU1 fast engine and JIT, SPU2 model | commit `f3957b9` | GPL-3.0 | Vendored in `third_party/transformers-armada-recomp/` (see its README); other fixes adapted from it into `tools/project.py` and `tools/*.cmake` |
+| [PS2Recomp](https://github.com/ran-j/PS2Recomp) (ps2xRuntime, ps2xIOP) | `ps2recomp-revision.txt` | GPL-3.0 | Fetched by `tools/project.py bootstrap`; patched by `patches/ps2recomp/` and the build-copy patches in `tools/cmake/*.cmake` |
+| [transformers-armada-recomp](https://github.com/kayliox/transformers-armada-recomp): VU1 fast engine and JIT, SPU2 model | commit `f3957b9` | GPL-3.0 | Vendored in `third_party/transformers-armada-recomp/` (see its DEVLOG); other fixes adapted from it into `tools/project.py` and `tools/cmake/*.cmake` |
 | [paraLLEl-GS](https://github.com/Arntzen-Software/parallel-gs) | `cc6184a` | LGPL-3.0-or-later | GPU renderer; fetched by bootstrap, statically linked. `tools/pgs-shaders/sample_circuit_4x.frag` (and its compiled `.spv.inc`) is derived from its scanout shader, same licence |
 | [Granite](https://github.com/Themaister/Granite) (math, util, vulkan) | paraLLEl-GS submodule | MIT | Vulkan backend of paraLLEl-GS |
 | [volk](https://github.com/zeux/volk) | Granite submodule | MIT | Vulkan loader |

@@ -1,15 +1,15 @@
 // paraLLEl-GS beside the CPU rasteriser (ROADMAP "GPU renderer plan", step C: shadow mode;
-// README "GPU renderer: paraLLEl-GS").
+// DEVLOG "GPU renderer: paraLLEl-GS").
 //
 // SUIKODEN_PGS=shadow feeds every GIF packet the GS front end processes
-// (GS::processGIFPacket, tools/gs-packet-record.cmake) and, at every VBlank
-// (VBlankStart on the EE thread, tools/runtime-integration.cmake), the privileged
+// (GS::processGIFPacket, tools/cmake/gs-packet-record.cmake) and, at every VBlank
+// (VBlankStart on the EE thread, tools/cmake/runtime-integration.cmake), the privileged
 // registers to a paraLLEl-GS instance on its own Vulkan device. The CPU rasteriser keeps
 // drawing the picture the game sees and shows. While SUIKODEN_PRESENT_DUMP_AT is in its
 // window, paraLLEl-GS's scanout of every VBlank is read back and written to <dump dir>/pgs-frames.bin in the --present-dump format
 // ({u64 vsyncTick, u32 width, u32 height, RGBA}), so both can be compared frame by frame.
 // SUIKODEN_PGS=present shows its picture in the window; SUIKODEN_PGS=gpu also stops the CPU
-// rasteriser's drawing (README "GPU renderer: paraLLEl-GS", GPU-only mode).
+// rasteriser's drawing (DEVLOG "GPU renderer: paraLLEl-GS", GPU-only mode).
 // SUIKODEN_PGS_SS=1|2|4|8|16 sets its supersampling (4 and up scan out at twice the size).
 #include "context.hpp"
 #include "device.hpp"
@@ -40,7 +40,7 @@
 #include <functional>
 #include <vector>
 
-extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
+extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
 
 #include "suikoden5_interp.h"
 bool suikodenMovieHdActive(); // runtime/suikoden5_movie_hd.cpp
@@ -53,7 +53,7 @@ bool suikodenTitleLogoImage(const std::filesystem::path &path, std::vector<uint8
 
 
 // Scanout scale of the high-resolution output, 2 or 4 (read by the gs_renderer.cpp build copy,
-// tools/parallel-gs.cmake).
+// tools/cmake/parallel-gs.cmake).
 int g_suikodenPgsOutputScale = 2;
 
 namespace
@@ -80,7 +80,7 @@ namespace
         };
         Readback ring[4];
         uint32_t ringIndex = 0;
-        // Frame interpolation (README "Frame interpolation from GS packets"): this side
+        // Frame interpolation (DEVLOG "Frame interpolation from GS packets"): this side
         // captures each frame's packets and hands the frame to the interpolation thread
         // (g_interp), which draws the in-between pictures with a second instance.
         ParallelGS::GSOptions options = {};
@@ -175,7 +175,7 @@ namespace
             options.super_sampled_textures = !(sst && sst[0] == '0');
         }
         state->highResolution = static_cast<int>(options.super_sampling) >= 4;
-        // 4x output (README "4x output"): the scanout keeps all 16 samples of the ordered x16 grid
+        // 4x output (DEVLOG "4x output"): the scanout keeps all 16 samples of the ordered x16 grid
         // (2560x1792) instead of averaging them 2x2. Default with x16; SUIKODEN_PGS_4X=0 for 2x.
         {
             const char *v = std::getenv("SUIKODEN_PGS_4X");
@@ -267,7 +267,7 @@ bool suikodenGsOnWorker();
 
 namespace
 {
-    // README "60 fps: paraLLEl-GS front end on the GS worker": in GPU-only mode the
+    // DEVLOG "60 fps: paraLLEl-GS front end on the GS worker": in GPU-only mode the
     // paraLLEl-GS work (GIF parsing, vertex kicks, scanout) runs on the GS worker, in order
     // with the CPU backend's texture uploads, instead of on the EE thread.
     // SUIKODEN_PGS_ASYNC=0 runs it on the calling thread as before.
@@ -346,7 +346,7 @@ void suikodenPgsGif(const uint8_t *data, uint32_t sizeBytes)
             send(*p, data, sizeBytes);
         return;
     }
-    // README "60 fps: batched paraLLEl-GS packets": packets are appended to one buffer and
+    // DEVLOG "60 fps: batched paraLLEl-GS packets": packets are appended to one buffer and
     // handed to the GS worker as one job (flushed before any other queued GS work), instead
     // of a copy, two std::functions and a worker wake-up per packet.
     if (!pgsBatchEnabled())
@@ -616,7 +616,7 @@ namespace
         uint64_t staticCells[18] = {}; // static 2D cells (SuikodenInterpStats::staticCells)
     };
 
-    // The interpolation thread (README "Frame interpolation from GS packets"). It owns the second
+    // The interpolation thread (DEVLOG "Frame interpolation from GS packets"). It owns the second
     // paraLLEl-GS instance on a Vulkan device of its own (sharing the main device's frame
     // contexts across two recording threads made per-frame garbage pile up to all 16 GB of the
     // GPU, perf-bridge-c4-1224), the previous frame (runtime/suikoden5_interp.cpp) and a CPU copy
@@ -1387,7 +1387,7 @@ void suikodenPgsCopyVram(uint8_t *dst, size_t size)
     std::memcpy(dst, vram, std::min(size, kVram));
 }
 
-// The window thread (tools/runtime-integration.cmake): true while SUIKODEN_PGS=present runs;
+// The window thread (tools/cmake/runtime-integration.cmake): true while SUIKODEN_PGS=present runs;
 // copies the latest paraLLEl-GS frame (RGBA) when it is newer than *serial.
 bool suikodenPgsPresenting()
 {
@@ -1401,7 +1401,7 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
         return false;
     rgba.assign(g_framePtr, g_framePtr + size_t(g_frameWidth) * g_frameHeight * 4u);
     // SUIKODEN_AV_HOST_LOG=1: host time at which the window takes each picture, with the
-    // game frame it shows (README "Movie sound behind the picture", host side).
+    // game frame it shows (DEVLOG "Movie sound behind the picture", host side).
     static const bool hostLog = [] { const char *v = std::getenv("SUIKODEN_AV_HOST_LOG"); return v && v[0] == '1'; }();
     if (hostLog)
         std::fprintf(stderr, "[AVHOST] video %.1f flip %llu\n",
@@ -1416,9 +1416,9 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     return true;
 }
 
-// The game's DISPFB1 writes (build copy of ps2_memory.cpp, tools/dma-chain-log.cmake): frame
+// The game's DISPFB1 writes (build copy of ps2_memory.cpp, tools/cmake/dma-chain-log.cmake): frame
 // interpolation's frame boundary, queued in order with the GS packets.
-void suikodenGsRecordMarker(uint8_t code, uint32_t value); // tools/gs-packet-record.cmake
+void suikodenGsRecordMarker(uint8_t code, uint32_t value); // tools/cmake/gs-packet-record.cmake
 
 void suikodenGsDispfbWrite(uint64_t value)
 {
@@ -1520,12 +1520,12 @@ uint64_t suikodenPgsTakenFlip()
     return g_takenFlip.load(std::memory_order_relaxed);
 }
 
-// ---- HD texture replacement (README "HD textures") ----------------------------------------
+// ---- HD texture replacement (DEVLOG "HD textures") ----------------------------------------
 //
 // A PCSX2 replacement pack (default %LOCALAPPDATA%\Suikoden5-PC\textures\SLUS-21291\replacements,
 // SUIKODEN_HD_TEXTURES=DIR elsewhere, =0 off) names each file after PCSX2's texture key:
 // <TEX0Hash>[-<CLUTHash>]-<bits>.dds. paraLLEl-GS calls suikodenPgsReplacement() before it
-// decodes a texture into its cache (build copy of gs_interface.cpp, tools/parallel-gs.cmake);
+// decodes a texture into its cache (build copy of gs_interface.cpp, tools/cmake/parallel-gs.cmake);
 // the key is computed here as PCSX2 computes it (GSTextureCache::HashTexture,
 // PaletteKeyHash): XXH3-64 of the texture's 256-byte GS blocks in row-major block order,
 // XXH3-64 of its palette's entries in index order. The texels come from the front end's VRAM
@@ -1596,7 +1596,7 @@ namespace
         const char *wsp = std::getenv("SUIKODEN_HD_WIDESCREEN_PORTRAITS");
         const bool keepPortraits = !(wsp && wsp[0] == '0');
         // The pack's font (TEX0 hashes below, every palette): at the old 1280x896 output its
-        // 1-texel strokes came out thinner and fainter than the game's own font (README "HD
+        // 1-texel strokes came out thinner and fainter than the game's own font (DEVLOG "HD
         // textures"); at the 4x output (2560x1792) they are close (hdfont0-1455/1-1456), and it is
         // the default since 2026-11-25 (user decision). SUIKODEN_HD_FONT=0 keeps the game's font.
         const char *font = std::getenv("SUIKODEN_HD_FONT");

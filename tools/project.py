@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PRIVATE = ROOT / "private"
 UPSTREAM = ROOT / "external" / "PS2Recomp"
 SERIAL = "SLUS_212.91"
-# The boot ELF of the US release the address lists were made from (README "Building from the ISO
+# The boot ELF of the US release the address lists were made from (DEVLOG "Building from the ISO
 # alone"); another revision or a bad dump would recompile into a broken game, so prepare refuses it.
 KNOWN_ELF_SHA256 = "2fba51f3b8b2ee28edf31d3275e9ce262117147900f8a916886000444510f495"
 
@@ -335,8 +335,8 @@ def sync_generated(staging: Path, output: Path) -> dict[str, int]:
     return counts
 
 
-# Our PS2Recomp changes outside the build-time text patches (tools/*.cmake): a patch series
-# applied in name order on top of ps2recomp-revision.txt (README "PS2Recomp patch series").
+# Our PS2Recomp changes outside the build-time text patches (tools/cmake/*.cmake): a patch series
+# applied in name order on top of ps2recomp-revision.txt (DEVLOG "PS2Recomp patch series").
 PATCHES = ROOT / "patches" / "ps2recomp"
 
 
@@ -383,7 +383,7 @@ def apply_patches() -> None:
         print(f"Applied {patch.name}")
 
 
-# The other external sources the game build uses (tools/parallel-gs.cmake). Without paraLLEl-GS
+# The other external sources the game build uses (tools/cmake/parallel-gs.cmake). Without paraLLEl-GS
 # the build only warns and leaves the GPU renderer out, so a fresh tree must fetch them.
 PARALLEL_GS = ("https://github.com/Arntzen-Software/parallel-gs", "cc6184af7e0c03da603045ca371ffa5dae9b0655")
 XXHASH = ("https://raw.githubusercontent.com/Cyan4973/xxHash/v0.8.2", {
@@ -453,11 +453,11 @@ def diagnostic_counts(log: Path) -> dict[str, int]:
 SOFT_FLOAT_DOUBLE_LIBM = frozenset({"atan", "cos", "fabs", "floor", "sin"})
 # Game functions whose runtime stub has different semantics: newlib's rand
 # (0x105438) is a 64-bit LCG returning 0..0x7FFFFFFF, the stub returns
-# std::rand() & 0x7FFF (README "rand: wrong range stub"). The newlib heap
+# std::rand() & 0x7FFF (DEVLOG "rand: wrong range stub"). The newlib heap
 # (dlmalloc) places blocks differently from the runtime's first-fit stub, and
-# the game reads a table from a freed block (README "Lordlake colour wash");
+# the game reads a table from a freed block (DEVLOG "Lordlake colour wash");
 # its own allocator runs instead, with sbrk below the runtime's private heap
-# (tools/ee-guest-heap.cmake).
+# (tools/cmake/ee-guest-heap.cmake).
 GUEST_SEMANTICS = frozenset({
     "rand",
     # newlib's float sine/cosine kernels: the stubs' results differ from the
@@ -577,11 +577,11 @@ def fix_count_instructions(text: str) -> tuple[str, int]:
     the game's task list walk (0x229470) crossed two backward branches per task and
     took about 60% of all charged cycles, so emulated time ran ahead, the game
     missed VBlanks and fell to about 23 frames per second while the host thread was
-    idle 40% of the time (README "Forest speed: EE cycle charge"). Each basic block
+    idle 40% of the time (DEVLOG "Forest speed: EE cycle charge"). Each basic block
     (function entry, every label, the fall-through after each branch or call
     block) now adds its instruction count to g_suikodenEeInstructions; the
     scheduler's checkpoint charges that count instead of the flat amount
-    (tools/runtime-integration.cmake). One instruction counts as one cycle.
+    (tools/cmake/runtime-integration.cmake). One instruction counts as one cycle.
     """
     lines = text.split("\n")
     try:
@@ -623,7 +623,7 @@ _FPS60_WALK_SITE = re.compile(
 
 
 def fix_fps60_walk_speed(text: str) -> tuple[str, int]:
-    """Opt-in 60 fps: halve the field walk speed factor (README "60 fps").
+    """Opt-in 60 fps: halve the field walk speed factor (DEVLOG "60 fps").
 
     0x247664 loads 1.0f as the factor of the player's per-frame field movement
     (after x2 when running). The community PCSX2 60 fps code for SLUS-21291 sets it
@@ -647,7 +647,7 @@ _WIDESCREEN_FMV_SITE = re.compile(
 
 
 def fix_widescreen(text: str) -> tuple[str, int]:
-    """Opt-in 16:9 (README "Display aspect and widescreen").
+    """Opt-in 16:9 (DEVLOG "Display aspect and widescreen").
 
     Same changes as the widescreen code of PCSX2's SLUS-21291_BCD0B7CD.pnach
     (author nemesis2000): 0x1B8800 stores the camera's horizontal projection scale
@@ -675,7 +675,7 @@ _SJ_NULL_METHOD_SITE = re.compile(
 
 
 def fix_sj_null_method(text: str) -> tuple[str, int]:
-    """Skip a call through a cleared CRI method (README "Boat-transition freeze").
+    """Skip a call through a cleared CRI method (DEVLOG "Boat-transition freeze").
 
     0x2C1788 walks a list of CRI stream entries and calls method +0x20 of each entry's
     ring-buffer object (0x2C17FC). Once in 18 real-time runs at the Options -> boat
@@ -798,7 +798,7 @@ def recompile(tools: Path, ghidra_csv: Path | None = None, update: bool = False)
         )
     if ghidra_csv:
         # One game function cut into several ranges costs a dispatcher round trip at
-        # every branch between the pieces (README "Forest speed: split functions").
+        # every branch between the pieces (DEVLOG "Forest speed: split functions").
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from split_functions import merge_split_functions
         merged_csv = config_dir / "instruction-ranges.merged.csv"

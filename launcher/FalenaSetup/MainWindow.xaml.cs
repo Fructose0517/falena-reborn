@@ -20,7 +20,7 @@ public partial class MainWindow : Window
     bool stopping;
 
     // Build progress: setup.ps1's steps (@@STEP ids) with their weight in seconds, measured on a
-    // fresh setup (README "Setup for players"); the long compiles report "[n/total]" lines.
+    // fresh setup (DEVLOG "Setup for players"); the long compiles report "[n/total]" lines.
     sealed class Phase
     {
         public string Label = "";
@@ -52,10 +52,10 @@ public partial class MainWindow : Window
                 (_, _) => { if (page == 3) Shot($"4-build-{(int)(DateTime.Now - buildStarted).TotalMinutes:00}min"); }, Dispatcher).Start();
     }
 
-    // Test switches (README "Setup window"): FALENA_SETUP_SHOT=<dir> saves a PNG of the window at
+    // Test switches (DEVLOG "Setup window"): FALENA_SETUP_SHOT=<dir> saves a PNG of the window at
     // each page and every minute of the build; FALENA_SETUP_AUTO=<iso> goes through the pages by
     // itself (disc, tools, options with their defaults, build); FALENA_SETUP_AUTO_EXIT=1 closes it
-    // on the Ready page, =tools after the tools check. FALENA_SETUP_INSTALL_DIR and
+    // on the Ready page, =tools after the tools check, =options on the Options page. FALENA_SETUP_INSTALL_DIR and
     // FALENA_SETUP_SOURCE_URL (a .zip path) test the released exe's download (SourceDownload).
     readonly string? shotDir = Environment.GetEnvironmentVariable("FALENA_SETUP_SHOT") is { Length: > 0 } d ? d : null;
     readonly string? auto = Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO") is { Length: > 0 } a ? a : null;
@@ -111,7 +111,9 @@ public partial class MainWindow : Window
                 ImportSaves.IsChecked = File.Exists(pcsx2);
             }
             Shot("3-options");
-            if (auto != null)
+            if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "options")
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
+            else if (auto != null)
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => Build_Click(this, new RoutedEventArgs()));
         }
         if (index == 4)
@@ -270,7 +272,7 @@ public partial class MainWindow : Window
             ShowPage(2);
     }
 
-    // The released exe downloads the project's build scripts first (SourceDownload; README "Setup window").
+    // The released exe downloads the project's build scripts first (SourceDownload; DEVLOG "Setup window").
     async Task<bool> EnsureSource()
     {
         if (SourceDownload.UpToDate())

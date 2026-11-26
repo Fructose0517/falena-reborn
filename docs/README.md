@@ -1,0 +1,10 @@
+# Documentation
+
+- [README](../README.md): what Falena Reborn is, features, installing and playing.
+- [CONTRIBUTING](../CONTRIBUTING.md): layout, building, testing, the rules for changes.
+- [DEVLOG](DEVLOG.md): the development log, oldest first. Every fix with its diagnosis and
+  evidence; code comments cite it as `DEVLOG "Section title"`. Search it for a symptom before
+  debugging one.
+- [ROADMAP](../ROADMAP.md): planned work and its status.
+- [address-lists](../address-lists/README.md): the function ranges the recompiler needs.
+- [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md): every third-party component and its licence.

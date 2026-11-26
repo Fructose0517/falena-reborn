@@ -30,7 +30,7 @@ if ($Stage -eq "Tools") {
 }
 # Only what the build uses (Android/Vita/Studio folders are not built; an IDE may edit them).
 $dirty = @($dirty | Where-Object { $_.Substring(3) -match '^(CMakeLists\.txt$|ps2xAnalyzer/|ps2xRecomp/|ps2xRuntime/|ps2xIOP/)' })
-# Our patch series (patches/ps2recomp, README "PS2Recomp patch series") is the one allowed change:
+# Our patch series (patches/ps2recomp, DEVLOG "PS2Recomp patch series") is the one allowed change:
 # its files must equal the pinned revision plus the patches, byte for byte.
 $patches = @(Get-ChildItem (Join-Path $root "patches\ps2recomp\*.patch") | Sort-Object Name)
 $patched = @($patches | ForEach-Object { Select-String -Path $_.FullName -Pattern '^diff --git a/(\S+) b/' |
@@ -116,7 +116,7 @@ if ($Stage -eq "Tools") {
 } else {
     $options += @(
         "-DPS2X_BUILD_RECOMP=OFF", "-DPS2X_BUILD_ANALYZER=OFF",
-        "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'runtime-integration.cmake')",
+        "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'cmake\runtime-integration.cmake')",
         "-DSUIKODEN_GENERATED_DIR=$(Join-Path $root 'private\generated')",
         "-DSUIKODEN_ELF=$(Join-Path $root 'private\game\SLUS_212.91')",
         "-DSUIKODEN_REVISION=$revision",

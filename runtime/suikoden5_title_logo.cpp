@@ -1,4 +1,4 @@
-// Title screen subtitle (ROADMAP "Name: Falena Reborn"; README "Title subtitle").
+// Title screen subtitle (ROADMAP "Name: Falena Reborn"; DEVLOG "Title subtitle").
 //
 // The HD texture pack's title logo (UI/6a9c4fa580d9dbc8-bbb0f7352f823b2e-*.dds, 2048x512
 // BC3) reads "Suikoden" with "HD REMASTER" between two rules. The pack cannot be shipped,

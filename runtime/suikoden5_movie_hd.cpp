@@ -1,4 +1,4 @@
-// HD movies (README "HD movies"): AI-upscaled copies of the disc's movies replace the decoded
+// HD movies (DEVLOG "HD movies"): AI-upscaled copies of the disc's movies replace the decoded
 // pictures on the GPU renderer.
 //
 // The game still decodes the original MPEG (timing, sound, game logic unchanged). For each
@@ -11,7 +11,7 @@
 // (<movie>.mkv), which a background thread decodes ahead with libavcodec.
 //
 // Files: %LOCALAPPDATA%\Suikoden5-PC\movies\index.txt ("NAME LBA SECTORS" per line, written by
-// tools/hd_movie_index.py) and NAME.mkv (tools/upscale_movie.py). SUIKODEN_HD_MOVIES=1 turns it
+// tools/movies/hd_movie_index.py) and NAME.mkv (tools/movies/upscale_movie.py). SUIKODEN_HD_MOVIES=1 turns it
 // on (off by default), SUIKODEN_HD_MOVIES_DIR moves the folder.
 
 extern "C"
@@ -383,7 +383,7 @@ void suikodenMovieHdDecoded(const void *decoder, const uint8_t *rgba, int w, int
     g_state.stream->want(record.index);
 }
 
-// The MPEG HLE gave the game a movie picture (sceMpegGetPicture, tools/ee-mpeg-nodata.cmake).
+// The MPEG HLE gave the game a movie picture (sceMpegGetPicture, tools/cmake/ee-mpeg-nodata.cmake).
 // Frame interpolation leaves movie frames alone; its texture test alone (a 1024x512 PSMCT32
 // texture) also matched full-screen effects outside movies (the harbour, boat-ff-seqend-1330).
 namespace

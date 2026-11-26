@@ -1,4 +1,4 @@
-"""Check the corrected MMI permutation macros in tools/mmi-macros.cmake against
+"""Check the corrected MMI permutation macros in tools/cmake/mmi-macros.cmake against
 the R5900 instruction definitions, by compiling them with the host C compiler."""
 
 import pathlib
@@ -49,7 +49,7 @@ def flatten(ws):
 class MmiMacroTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("cc"), "needs a host C compiler")
     def test_permutations_match_r5900(self):
-        text = (ROOT / "tools" / "mmi-macros.cmake").read_text()
+        text = (ROOT / "tools" / "cmake" / "mmi-macros.cmake").read_text()
         defines = "\n".join(m.group(1) for m in re.finditer(r'set\(SUIKODEN_MMI_\w+ "(#define [^"]+)"\)', text))
         self.assertEqual(defines.count("#define"), 5)
         cvt_fn = re.search(r'set\(SUIKODEN_FPU_CVT_W_S_FN \[=\[(.*?)\]=\]\)', text, re.S).group(1)

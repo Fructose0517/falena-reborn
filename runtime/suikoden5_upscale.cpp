@@ -1,4 +1,4 @@
-// Window upscaling of the GPU renderer's picture (README "Upscaling: FSR 1").
+// Window upscaling of the GPU renderer's picture (DEVLOG "Upscaling: FSR 1").
 //
 // paraLLEl-GS supersamples (x16 = 2x8 sparse samples per PS2 pixel) and scans out at most
 // twice the PS2 size (1280x896); it has no higher native resolution. The window used to
@@ -26,7 +26,7 @@
 extern std::mutex g_suikodenToastMutex; // runtime/suikoden5_savestate.cpp
 extern std::string g_suikodenToast;
 extern std::atomic<int64_t> g_suikodenToastUntilMs;
-extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/runtime-integration.cmake
+extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
 
 namespace
 {
