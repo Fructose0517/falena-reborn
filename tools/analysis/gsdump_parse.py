@@ -1,6 +1,6 @@
 """Parse a PCSX2 GS dump (.gs, decompressed) and report draws with their GS state.
 
-Usage: gsdump_parse.py DUMP.gs [--tbp HEX] [--max N] [--kicks [--state] [--z]] [--xfers] [--markers]
+Usage: gsdump_parse.py DUMP.gs [--tbp HEX] [--max N] [--kicks [--state] [--z]] [--xfers] [--markers] [--vsync]
 (--z appends each vertex's Z to --kicks; markers: MSCAL value ~0 = MSCNT, code 7 = bytes an
 unmask window released)
 Tracks register writes from PATH transfers (PACKED/REGLIST/IMAGE GIF tags) and
@@ -162,8 +162,10 @@ def main():
             code = d[pos]; value = struct.unpack_from('<I', d, pos + 1)[0]; pos += 5
             if '--markers' in sys.argv:
                 print(f"M {['', 'MSKPATH3', 'FLUSH', 'MSCAL', '', 'P3QUEUE', 'P3FLUSH'][code] if code < 7 else code} {value:X}")
-        elif kind == 1:
+        elif kind == 1:  # vsync
             pos += 1
+            if '--vsync' in sys.argv:
+                print('VSYNC')
         elif kind == 2:
             pos += 4
         elif kind == 3:

@@ -703,6 +703,27 @@ def fix_sj_null_method(text: str) -> tuple[str, int]:
     return out, n
 
 
+_FADE_RESTART_SITE = re.compile(
+    r"(// 0x2388d4: 0xac609348  sw          \$zero, -0x6CB8\(\$v1\)\n[ \t]*ctx->pc = 0x2388d4u;\n"
+    r"[ \t]*do \{ uint32_t _value = )static_cast<uint32_t>\(GPR_U32\(ctx, 0\)\);")
+
+
+def fix_fade_restart(text: str) -> tuple[str, int]:
+    """Screen fade-out restarted from a black screen (DEVLOG "Black flashes at scene changes").
+
+    The fade-out setup stores 0 into the fade level at 0x799348 (0 clear, 255 black). When a
+    second fade-out is requested while the first has already reached black (pressing X during
+    the black screen after a cutscene skips the wait and fades out again), the old scene was
+    redrawn at full brightness and faded out over 8 frames: a flash. The level now stays at
+    black then (suikodenFadeOutStart, runtime/suikoden5_overrides.cpp; SUIKODEN_FADE_FIX=0 off).
+    """
+    out, n = _FADE_RESTART_SITE.subn(lambda m: m.group(1) + "suikodenFadeOutStart(rdram);", text)
+    if n:
+        body = next(line for line in out.split("\n") if line.startswith("void code_") and line.endswith("{"))
+        out = out.replace(body, "uint32_t suikodenFadeOutStart(uint8_t *rdram);\n" + body, 1)
+    return out, n
+
+
 GENERATED_FIXES = (
     ("basic blocks counted for EE timing", "    // 0x", fix_count_instructions),
     ("SQRT.S operands (R5900 uses ft)", "FPU_SQRT_S(", fix_r5900_sqrt),
@@ -713,6 +734,7 @@ GENERATED_FIXES = (
     ("opt-in widescreen field of view and movie size", "// 0x1b8820: 0xe4820068", fix_widescreen),
     ("opt-in widescreen movie size", "// 0x256e08: 0x46800360", fix_widescreen),
     ("null CRI method skipped at 0x2C17FC", "jumpTarget, 0x2C17FCu", fix_sj_null_method),
+    ("fade-out from black keeps black (0x2388D4)", "// 0x2388d4: 0xac609348", fix_fade_restart),
 )
 
 

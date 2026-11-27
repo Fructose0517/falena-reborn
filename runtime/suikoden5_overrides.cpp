@@ -42,6 +42,21 @@ namespace ps2x::iop::detail
 // Opt-in 60 fps (SUIKODEN_FPS60=1): read by the generated walk-speed constant at
 // 0x247664 (tools/project.py fix_fps60_walk_speed).
 int g_suikodenFps60 = 0;
+// Start level of a screen fade-out (generated code at 0x2388D4, tools/project.py fix_fade_restart;
+// DEVLOG "Black flashes at scene changes"). The game stores 0 (clear); when the screen is already
+// fully faded out (level 255.0f at 0x799348) by a previous fade-out (step at 0x799358 positive),
+// keep it black, so a second fade-out does not redraw the old scene. SUIKODEN_FADE_FIX=0: the game's 0.
+uint32_t suikodenFadeOutStart(uint8_t *rdram)
+{
+    static const bool on = [] { const char *v = std::getenv("SUIKODEN_FADE_FIX"); return !(v && v[0] == '0'); }();
+    if (!on)
+        return 0u;
+    uint32_t level = 0, step = 0;
+    std::memcpy(&level, rdram + 0x799348u, 4);
+    std::memcpy(&step, rdram + 0x799358u, 4);
+    const bool stepPositive = (step & 0x80000000u) == 0u && (step & 0x7FFFFFFFu) != 0u;
+    return level == 0x437F0000u && stepPositive ? 0x437F0000u : 0u;
+}
 // 16:9 (default; SUIKODEN_WIDESCREEN=0 for 4:3): read by the generated code at 0x1B8820 and
 // 0x256E08 (tools/project.py fix_widescreen) and by the window's display aspect.
 // Default on since 2026-11-23 (user decision); SUIKODEN_WIDESCREEN=0 gives the original 4:3.

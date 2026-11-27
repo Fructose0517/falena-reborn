@@ -7005,3 +7005,65 @@ Measuring tips from this investigation:
   steps in quick succession.
 - `SUIKODEN_WINDOW_SHOT` counts window frames, not game frames, and each shot stalls the window.
 - `SUIKODEN_PROBE_DIR` puts an attempt folder elsewhere, for example on a Windows disk.
+
+## Black flashes at scene changes (2026-11-27, user report)
+
+The user saw a "double black flash" at the end of cutscenes, at 30 fps too: between the Lordlake
+arrival and the Talgeyl scene, and at the end of the Queen's audience. State
+`play30-lordlake-1823/quick-1.state`.
+
+**New tool: `SUIKODEN_LUMA_LOG=1`** (`runtime/suikoden5_pgs.cpp`). It prints the mean brightness of
+every scanout (`[LUMA] v= f= m= d=`, plus PMODE, DISPFB1/2 and BGCOLOR) from 16 rows copied to the
+host and read one VBlank later, so the game is not slowed. `--present-dump` and `--gs-record` to the
+WSL disk slow the game enough to change these transitions, so do not use them here.
+
+What the flash is (`luma-1884`, `luma2-1885`, `luma-en-1887`):
+- The cutscene fades out over 9 frames (brightness 132 → 0 in tenths).
+- The screen is cleared black, with nothing drawn, for exactly 12 frames.
+- Then the same fade-out plays again from full brightness over 8 frames: the old scene reappears.
+- PMODE stays 0x8003, and the game flips throughout. Both double fades in a run look the same.
+- The third transition of the route fades once.
+
+What it depends on:
+- Present in every run at normal speed, with Japanese or English voices, with the host audio
+  device off (`SUIKODEN_AUDIO=0`, 3 of 4 transitions), and with the IOP given twice its cycles.
+- Absent with sound off (`--no-sound`), and when the host is slowed by extra logging
+  (`SUIKODEN_RPC_LOG=1`, `rpcflash-1889`) or by a `--gs-record` to the WSL disk.
+
+So it is a race in the game's transition logic, affected by how the EE, the sound driver and host
+pacing line up. The 12-frame and 8-frame lengths never change; only whether the scene is visible
+during the second fade does.
+
+Not found:
+- the fade itself: there is no full-screen overlay quad or sprite (the only full-screen passes are
+  the white and black buffer clears, `flashrec`);
+- a float fade level in EE RAM (write-watch of 0.9/0.8, `fadewatch-1894`).
+
+**Cause: a second fade-out requested from a black screen.**
+- Snapshots of EE RAM along the double fade (`SUIKODEN_LUMA_EEDUMP=1`, `fadesnap-1899`; taken from
+  the brightness log, so the right moments are caught) found the fade level: a float at `0x799348`,
+  0 clear to 255 black, step at `0x799358` (±25.5 per frame).
+- A write watch (`fadew-1900`) shows the sequence. The cutscene's fade-out is set up at `0x2388C4`
+  (level 0, step +25.5; requested from `0x252CD0`) and reaches 255. During the black interval the same
+  caller requests a fade-out again, which restarts from 0: the old scene is drawn at full brightness and
+  fades out over 8 frames. Then `0x256600` starts the new scene's fade-in.
+- The second request comes from pressing X during the black screen. Without that press there is one
+  fade and the game waits about 190 frames before the new scene; with it the wait is skipped, through
+  the second fade-out (`fadepress-1901`). So it is the game's own skip path. Mashing X through dialogue
+  hits it, and whether a press lands in that window explains why it seemed random.
+
+**Fix (`tools/project.py` `fix_fade_restart`, `runtime/suikoden5_overrides.cpp` `suikodenFadeOutStart`):**
+the fade-out setup's store of 0 at `0x2388D4` now keeps 255 when the level is already 255 from a
+previous fade-out (positive step). The skip still works, without the flash. `SUIKODEN_FADE_FIX=0`
+restores the game's behaviour.
+
+Verified with a write watch on the level, counting fade-out requests per run:
+- two requests without the fix: flash (`fadev0`);
+- two requests with the fix: one black stretch, new scene at frame 30031 (`fadev1`);
+- one request: no flash either way;
+- the three transitions of the long route with the fix: each fades out, stays black and fades in,
+  no flash and no abrupt cut (`fadelong-1911`), where they flashed before (`luma-1884`).
+
+Fade-outs requested while one is still running still restart from 0, as in the original game.
+
+Note: `gsdump_parse.py --vsync` prints PCSX2 dumps' vsync records; our `--gs-record` has none.

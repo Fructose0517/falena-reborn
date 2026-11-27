@@ -37,11 +37,13 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <array>
 #include <functional>
 #include <vector>
 
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
+extern uint8_t *g_suikodenWatchRdram; // EE RAM, set by runtime/suikoden5_diagnostics.cpp
 
 #include "suikoden5_interp.h"
 bool suikodenMovieHdActive(); // runtime/suikoden5_movie_hd.cpp
@@ -216,6 +218,106 @@ namespace
         g_presenting = state->present;
         g_pgs = std::move(state);
         return g_pgs.get();
+    }
+
+    // SUIKODEN_LUMA_EEDUMP=1 (with SUIKODEN_LUMA_LOG=1): EE RAM snapshots along a fade-out, black,
+    // second fade-out sequence (DEVLOG "Black flashes at scene changes"), written by a background
+    // thread to <dump dir>/luma-<n>-<phase>.bin. The copy is taken one VBlank after the measured one.
+    void lumaEeSnapshots(double mean, uint64_t tick)
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_LUMA_EEDUMP"); return v && v[0] == '1'; }();
+        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        if (!on || !g_suikodenWatchRdram || !dir || !dir[0])
+            return;
+        static int phase = 0, count = 0, index = 0;
+        const bool dark = mean < 3.0, bright = mean >= 120.0;
+        auto snap = [&](const char *tag) {
+            auto copy = std::make_shared<std::vector<uint8_t>>(g_suikodenWatchRdram, g_suikodenWatchRdram + 32u * 1024u * 1024u);
+            const std::string path = std::string(dir) + "/luma-" + std::to_string(index++) + "-" + tag + ".bin";
+            std::fprintf(stderr, "[LUMA] snapshot %s v=%llu m=%.1f\n", path.c_str(), static_cast<unsigned long long>(tick), mean);
+            std::thread([copy, path] {
+                if (FILE *f = std::fopen(path.c_str(), "wb"))
+                {
+                    std::fwrite(copy->data(), 1, copy->size(), f);
+                    std::fclose(f);
+                }
+            }).detach();
+        };
+        ++count;
+        switch (phase)
+        {
+        case 0: if (!bright && !dark) { snap("fade1-start"); phase = 1; count = 0; } break;
+        case 1: if (count == 6) snap("fade1-mid"); if (dark) { snap("black-start"); phase = 2; count = 0; } break;
+        case 2: if (count == 10) snap("black-mid"); if (!dark) { snap("fade2-start"); phase = 3; count = 0; } break;
+        case 3: if (count == 6) snap("fade2-mid"); if (dark) { snap("black2-start"); phase = 4; } break;
+        default: break;
+        }
+    }
+
+    // SUIKODEN_LUMA_LOG=1 (diagnosis of black flashes, DEVLOG "Black flashes at scene changes"):
+    // the mean brightness of every scanout, from 16 rows copied to the host and read one VBlank
+    // later (no GPU wait, unlike --present-dump, which slowed transitions enough to change them).
+    // Prints "[LUMA] v=VBLANK f=FLIP m=MEAN d=DARK%".
+    void lumaLog(Pgs &p, const Vulkan::ImageHandle &image, uint64_t tick, const uint64_t *privRegs)
+    {
+        struct Slot
+        {
+            Vulkan::BufferHandle buffer;
+            Vulkan::Fence fence;
+            uint64_t tick = 0, flip = 0, pmode = 0, dispfb1 = 0, dispfb2 = 0, bg = 0;
+            uint32_t w = 0;
+        };
+        static Slot slots[2];
+        static unsigned next = 0;
+        constexpr uint32_t kRows = 16;
+        Slot &prev = slots[(next + 1) & 1];
+        if (prev.fence)
+        {
+            prev.fence->wait();
+            const auto *px = static_cast<const uint8_t *>(p.device.map_host_buffer(*prev.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+            uint64_t sum = 0, dark = 0, n = 0;
+            for (uint32_t i = 0; i < kRows * prev.w; ++i, ++n)
+            {
+                const uint32_t l = (px[i * 4] * 54u + px[i * 4 + 1] * 183u + px[i * 4 + 2] * 19u) >> 8;
+                sum += l;
+                dark += l < 12u;
+            }
+            p.device.unmap_host_buffer(*prev.buffer, Vulkan::MEMORY_ACCESS_READ_BIT);
+            lumaEeSnapshots(n ? double(sum) / n : 0.0, prev.tick);
+            std::fprintf(stderr, "[LUMA] v=%llu f=%llu m=%.1f d=%.0f pmode=%llx fb1=%llx fb2=%llx bg=%llx\n", static_cast<unsigned long long>(prev.tick),
+                         static_cast<unsigned long long>(prev.flip), n ? double(sum) / n : 0.0, n ? 100.0 * dark / n : 0.0,
+                         (unsigned long long)prev.pmode, (unsigned long long)prev.dispfb1, (unsigned long long)prev.dispfb2,
+                         (unsigned long long)prev.bg);
+            prev.fence.reset();
+        }
+        Slot &slot = slots[next & 1];
+        const uint32_t w = image->get_width(), h = image->get_height();
+        if (!slot.buffer || slot.w != w)
+        {
+            Vulkan::BufferCreateInfo info = {};
+            info.domain = Vulkan::BufferDomain::CachedHost;
+            info.size = VkDeviceSize(w) * kRows * 4u;
+            info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+            slot.buffer = p.device.create_buffer(info);
+            slot.w = w;
+        }
+        auto cmd = p.device.request_command_buffer();
+        for (uint32_t r = 0; r < kRows; ++r)
+        {
+            const int32_t y = int32_t((h * (2u * r + 1u)) / (2u * kRows));
+            cmd->copy_image_to_buffer(*slot.buffer, *image, VkDeviceSize(r) * w * 4u, {0, y, 0}, {w, 1, 1}, 0, 0,
+                                      {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
+        }
+        cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                     VK_ACCESS_HOST_READ_BIT);
+        p.device.submit(cmd, &slot.fence);
+        slot.tick = tick;
+        slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
+        slot.pmode = privRegs[0];
+        slot.dispfb1 = privRegs[7];
+        slot.dispfb2 = privRegs[9];
+        slot.bg = privRegs[14];
+        ++next;
     }
 
     void writeFrame(Pgs &p, const Vulkan::ImageHandle &image, uint64_t tick)
@@ -1291,6 +1393,11 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     }
     if (p->dump && result.image && seconds >= p->dumpStart && seconds < p->dumpEnd)
         writeFrame(*p, result.image, tick);
+    {
+        static const bool luma = [] { const char *v = std::getenv("SUIKODEN_LUMA_LOG"); return v && v[0] == '1'; }();
+        if (luma && result.image && p == g_pgs.get())
+            lumaLog(*p, result.image, tick, privRegs);
+    }
     if (p->present && result.image)
     {
         auto &slot = p->ring[p->ringIndex];
