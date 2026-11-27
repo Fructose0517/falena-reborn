@@ -60,9 +60,34 @@ function(suikoden_patch_dma_chain_log runtime_root)
     # GS-record ordering markers (tools/cmake/gs-packet-record.cmake).
     suikoden_replace_once(memory "#include <atomic>\n#include <cstdio>\n"
         "#include <atomic>\n#include <cstdio>\nvoid suikodenGsRecordMarker(uint8_t code, uint32_t value);\n")
+    # Masked PATH3 data is queued as one entry per EOP-terminated GIF packet (DEVLOG "60 fps:
+    # the PATH3 queue"): each unmask window releases one packet (tools/cmake/vif-unpack-log.cmake),
+    # and with a frame's whole texture chain in one entry every release moved the rest of the
+    # chain forward (std::vector::erase), ~25% of the game thread in the throne room.
     suikoden_replace_once(memory
         "            m_path3MaskedFifo.emplace_back(data, data + sizeBytes);\n"
-        "            m_path3MaskedFifo.emplace_back(data, data + sizeBytes);\n            suikodenGsRecordMarker(5u, sizeBytes);\n")
+        [=[            for (uint32_t at = 0; at < sizeBytes;)
+            {
+                uint32_t end = at;
+                bool eop = false;
+                while (end + 16u <= sizeBytes && !eop)
+                {
+                    uint64_t tag = 0;
+                    std::memcpy(&tag, data + end, sizeof(tag));
+                    const uint64_t nloop = tag & 0x7FFFu;
+                    const uint64_t flg = (tag >> 58) & 3u;
+                    const uint64_t nreg = ((tag >> 60) & 0xFu) ? ((tag >> 60) & 0xFu) : 16u;
+                    const uint64_t qwords = (flg == 0u) ? nloop * nreg : (flg == 1u) ? (nloop * nreg + 1u) / 2u : nloop;
+                    end = static_cast<uint32_t>(std::min<uint64_t>(sizeBytes, end + 16u + qwords * 16u));
+                    eop = ((tag >> 15) & 1u) != 0u;
+                }
+                if (!eop || end <= at)
+                    end = sizeBytes;
+                m_path3MaskedFifo.emplace_back(data + at, data + end);
+                at = end;
+            }
+            suikodenGsRecordMarker(5u, sizeBytes);
+]=])
     suikoden_replace_once(memory
         "    for (const auto &packet : m_path3MaskedFifo)\n"
         "    suikodenGsRecordMarker(6u, static_cast<uint32_t>(m_path3MaskedFifo.size()));\n    for (const auto &packet : m_path3MaskedFifo)\n")
@@ -234,13 +259,101 @@ namespace
         "#include <map>\n#include <string>\n#include <vector>\nconst std::vector<uint8_t> &suikodenWidescreenHud(uint8_t *data, uint32_t sizeBytes, bool path1);\nconst std::vector<uint8_t> &suikodenWidescreenHudPre();\n")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_widescreen_hud.cpp")
     target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_widescreen_backdrop.cpp")
-    # EE timers advance at every scheduler checkpoint (DEVLOG "60 fps: batched paraLLEl-GS
-    # packets"): the GIF_STAT lookup is cached (the register map is only cleared at
-    # initialisation, and unordered_map nodes do not move) and the whole-second split
-    # is skipped for the usual short intervals.
+    # EE timers advance at every scheduler checkpoint (~3M calls/s; DEVLOG "60 fps: batched
+    # EE timers"). Cycles are batched until they reach the exact distance to the next
+    # enabled timer interrupt (cyclesUntilNextEeTimerInterrupt), so every interrupt is
+    # raised at the same checkpoint as before and a flush below the horizon never raises
+    # one; tick counts, remainders and zero-return wraps are additive, so one large step
+    # leaves the same state as many small ones. Timer reads/writes, the scheduler's wait
+    # and save states flush first (advanceEeTimers(0)). GIF_STAT's FQC field is still
+    # cleared at the first advance after it was set, through a flag instead of a map
+    # lookup per call (the cached pointer this replaces dangled after state loads, whose
+    # podMap rebuilds the register map). The whole-second split is skipped for the usual
+    # short intervals.
+    suikoden_replace_once(memory "void PS2Memory::resetEeTimers() noexcept\n{\n    m_eeTimers = {};\n}\n"
+        [=[namespace
+{
+    uint64_t g_suikodenTimerPending = 0u;
+    uint64_t g_suikodenTimerHorizon = 0u; // 0: recompute at the next advance
+    bool g_suikodenGifFqcSet = true;
+}
+
+void suikodenEeTimerBatchReset() noexcept
+{
+    g_suikodenTimerPending = 0u;
+    g_suikodenTimerHorizon = 0u;
+    g_suikodenGifFqcSet = true;
+}
+
+void PS2Memory::resetEeTimers() noexcept
+{
+    m_eeTimers = {};
+    suikodenEeTimerBatchReset();
+}
+]=])
     suikoden_replace_once(memory
-        "    auto gifStatIt = m_ioRegisters.find(kGifStat);\n    if (gifStatIt != m_ioRegisters.end())\n        gifStatIt->second &= ~kGifFqcMask;\n"
-        "    static uint32_t *suikodenGifStat = nullptr;\n    if (!suikodenGifStat)\n    {\n        auto gifStatIt = m_ioRegisters.find(kGifStat);\n        if (gifStatIt != m_ioRegisters.end())\n            suikodenGifStat = &gifStatIt->second;\n    }\n    if (suikodenGifStat)\n        *suikodenGifStat &= ~kGifFqcMask;\n")
+        [=[uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
+{
+    if (eeCycles == 0u)
+    {
+        return 0u;
+    }
+
+    constexpr uint32_t kGifStat = 0x10003020u;
+    constexpr uint32_t kGifFqcMask = 0x1F000000u;
+    auto gifStatIt = m_ioRegisters.find(kGifStat);
+    if (gifStatIt != m_ioRegisters.end())
+        gifStatIt->second &= ~kGifFqcMask;
+]=]
+        [=[uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
+{
+    constexpr uint32_t kGifStat = 0x10003020u;
+    constexpr uint32_t kGifFqcMask = 0x1F000000u;
+    if (eeCycles != 0u && g_suikodenGifFqcSet)
+    {
+        g_suikodenGifFqcSet = false;
+        auto gifStatIt = m_ioRegisters.find(kGifStat);
+        if (gifStatIt != m_ioRegisters.end())
+            gifStatIt->second &= ~kGifFqcMask;
+    }
+    static const bool suikodenBatch = [] { const char *v = std::getenv("SUIKODEN_EE_TIMER_BATCH"); return !v || v[0] != '0'; }();
+    if (eeCycles == 0u)
+    {
+        if (g_suikodenTimerPending == 0u)
+            return 0u;
+    }
+    else
+    {
+        g_suikodenTimerPending += eeCycles;
+        if (suikodenBatch && g_suikodenTimerPending < g_suikodenTimerHorizon)
+            return 0u;
+    }
+    eeCycles = g_suikodenTimerPending;
+    g_suikodenTimerPending = 0u;
+    struct SuikodenHorizon
+    {
+        PS2Memory *memory;
+        ~SuikodenHorizon()
+        {
+            g_suikodenTimerHorizon = std::min<uint64_t>(memory->cyclesUntilNextEeTimerInterrupt(), 1ull << 24);
+        }
+    } suikodenHorizon{this};
+]=])
+    suikoden_replace_once(memory
+        "uint64_t PS2Memory::cyclesUntilNextEeTimerInterrupt() const noexcept\n{\n"
+        "uint64_t PS2Memory::cyclesUntilNextEeTimerInterrupt() const noexcept\n{\n    const_cast<PS2Memory *>(this)->advanceEeTimers(0u);\n")
+    suikoden_replace_once(memory
+        "        EeTimer &timer = m_eeTimers[timerIndex];\n        switch (timerOffset)\n"
+        "        advanceEeTimers(0u);\n        g_suikodenTimerHorizon = 0u;\n        EeTimer &timer = m_eeTimers[timerIndex];\n        switch (timerOffset)\n")
+    suikoden_replace_once(memory
+        "        const EeTimer &timer = m_eeTimers[timerIndex];\n        switch (timerOffset)\n"
+        "        advanceEeTimers(0u);\n        const EeTimer &timer = m_eeTimers[timerIndex];\n        switch (timerOffset)\n")
+    suikoden_replace_once(memory
+        "    suikodenKickFollowUp(address, true);\n"
+        "    suikodenKickFollowUp(address, true);\n    if (address == 0x10003020u)\n        g_suikodenGifFqcSet = true;\n")
+    suikoden_replace_once(memory
+        "        gifStat = (gifStat & ~kGifFqcMask) | (observedGifQwc << 24u);\n"
+        "        gifStat = (gifStat & ~kGifFqcMask) | (observedGifQwc << 24u);\n        g_suikodenGifFqcSet = true;\n")
     suikoden_replace_once(memory
         "        const uint64_t wholeSeconds = eeCycles / kEeClockHz;\n        const uint64_t remainingCycles = eeCycles % kEeClockHz;\n"
         "        const uint64_t wholeSeconds = eeCycles < kEeClockHz ? 0u : eeCycles / kEeClockHz;\n        const uint64_t remainingCycles = eeCycles < kEeClockHz ? eeCycles : eeCycles % kEeClockHz;\n")

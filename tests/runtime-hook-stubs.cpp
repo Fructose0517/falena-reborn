@@ -63,7 +63,7 @@ void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, u
 void suikodenPgsRegister(uint8_t, uint64_t) {}
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
 uint64_t suikodenPgsTakenFlip() { return 0u; }
-bool suikodenHdReplacedTbp(uint32_t) { return false; }
+bool suikodenHdReplacedTex(uint64_t) { return false; }
 void suikodenGsDispfbWrite(uint64_t) {}
 
 // Presentation: upscaling and frame generation (suikoden5_upscale.cpp, suikoden5_framegen.cpp).

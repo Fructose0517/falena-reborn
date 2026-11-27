@@ -1642,6 +1642,33 @@ namespace
                 continue;
             }
             key.bits = uint32_t(bits) & kHdBitsMask;
+            // Pack files that are not used (DEVLOG "Black shadows on the palace floor"):
+            // 8666a920cc89db43, the palace hall's 64x64 floor tile, turned whole floor triangles
+            // black in the throne room's wide shots (found by bisection, hb-n3-1712). Leaving it
+            // out keeps the game's own tile. SUIKODEN_HD_SKIP=HASH[,HASH...] (TEX0 hashes, hex)
+            // adds files, to find which one causes a problem; SUIKODEN_HD_SKIP=none uses all.
+            static const std::vector<uint64_t> skipList = [] {
+                std::vector<uint64_t> v;
+                const char *user = std::getenv("SUIKODEN_HD_SKIP");
+                if (!(user && std::strcmp(user, "none") == 0))
+                    v.push_back(0x8666a920cc89db43ull);
+                if (const char *e = std::getenv("SUIKODEN_HD_SKIP"))
+                    for (const char *q = e; *q;)
+                    {
+                        char *end = nullptr;
+                        const uint64_t x = std::strtoull(q, &end, 16);
+                        if (end == q)
+                            break;
+                        v.push_back(x);
+                        q = *end == ',' ? end + 1 : end;
+                    }
+                return v;
+            }();
+            if (std::find(skipList.begin(), skipList.end(), key.tex) != skipList.end())
+            {
+                ++skipped;
+                continue;
+            }
             if (!keepFont && (key.tex == 0xd2e41745c8547fa8ull || key.tex == 0xeee4ff343ceb3219ull))
             {
                 ++fonts;
@@ -1852,24 +1879,35 @@ namespace
     }
 }
 
-// Texture base pointers (TBP0) whose last looked-up texture had an HD replacement, for the 2D
-// pass (runtime/suikoden5_widescreen_hud.cpp: replaced flat 2D is drawn per sample).
-namespace { std::atomic<uint64_t> g_hdReplacedTbp[0x4000 / 64]; }
-bool suikodenHdReplacedTbp(uint32_t tbp)
+// Textures whose last lookup had an HD replacement, for the 2D pass
+// (runtime/suikoden5_widescreen_hud.cpp: replaced flat 2D is drawn per sample). Keyed by TBP,
+// PSM, TW and TH, not by TBP alone: streamed 3D textures without a replacement share the
+// font's and the portraits' addresses, and each of their lookups had switched the per-sample
+// drawing of the font off until its next lookup (pixelated text "at times", DEVLOG
+// "HD 2D detail: keyed by texture").
+namespace
 {
-    tbp &= 0x3FFFu;
-    return (g_hdReplacedTbp[tbp / 64u].load(std::memory_order_relaxed) >> (tbp % 64u)) & 1u;
+    std::mutex g_hdReplacedMutex;
+    std::unordered_map<uint64_t, bool> g_hdReplaced;
+    uint64_t hdReplacedKey(uint64_t tex0)
+    {
+        // TBP0 (0-13), PSM (20-25), TW (26-29), TH (30-33). Not CBP: paraLLEl-GS's descriptor
+        // does not keep the game's CBP (it caches palettes separately), so the keys never met.
+        return tex0 & ((0x3FFFull) | (0x3Full << 20) | (0xFull << 26) | (0xFull << 30));
+    }
+}
+bool suikodenHdReplacedTex(uint64_t tex0)
+{
+    std::lock_guard<std::mutex> lock(g_hdReplacedMutex);
+    const auto it = g_hdReplaced.find(hdReplacedKey(tex0));
+    return it != g_hdReplaced.end() && it->second;
 }
 namespace
 {
-    void markReplacedTbp(uint32_t tbp, bool replaced)
+    void markReplacedTex(uint64_t tex0, bool replaced)
     {
-        tbp &= 0x3FFFu;
-        const uint64_t bit = 1ull << (tbp % 64u);
-        if (replaced)
-            g_hdReplacedTbp[tbp / 64u].fetch_or(bit, std::memory_order_relaxed);
-        else
-            g_hdReplacedTbp[tbp / 64u].fetch_and(~bit, std::memory_order_relaxed);
+        std::lock_guard<std::mutex> lock(g_hdReplacedMutex);
+        g_hdReplaced[hdReplacedKey(tex0)] = replaced;
     }
 }
 
@@ -1912,7 +1950,7 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
             if (g_hd.log && g_hd.missed.insert(key).second)
                 std::fprintf(stderr, "[HD] miss %016llx-%016llx-%08x TBP %04x TBW %u CBP %04x CSA %u\n", (unsigned long long)key.tex,
                              (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0), uint32_t(t.TBW), g_suikodenPgsTexCbp, uint32_t(t.CSA));
-            markReplacedTbp(uint32_t(t.TBP0), false);
+            markReplacedTex(desc.tex0.bits, false);
             return {};
         }
         // The pack's title logo gets the edition subtitle (runtime/suikoden5_title_logo.cpp).
@@ -1947,7 +1985,7 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
             std::fprintf(stderr, "[HD] use %016llx-%016llx-%08x TBP %04x\n", (unsigned long long)key.tex,
                          (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0));
     }
-    markReplacedTbp(uint32_t(t.TBP0), bool(cached->second));
+    markReplacedTex(desc.tex0.bits, bool(cached->second));
     // SUIKODEN_HD_TRACE=1 (probe.sh --free sets it): one line whenever the replacement used at a
     // TBP changes, with the game frame, so a wrong texture seen in play can be traced to the
     // moment and the file it came from (DEVLOG "Queen's face: the Prince's outfit").

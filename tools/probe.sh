@@ -163,7 +163,7 @@ fi
 if ((skip_intro)); then
     steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
 fi
-iso="$(ls "$root"/private/disc/*.iso | head -1)"
+iso="${SUIKODEN_PROBE_ISO:-$(ls "$root"/private/disc/*.iso | head -1)}" # SUIKODEN_PROBE_ISO: e.g. a copy on a Windows disk (reads over \\wsl.localhost are slower)
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
 exe="$local_app\\Falena-Reborn\\build\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe"
 win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"

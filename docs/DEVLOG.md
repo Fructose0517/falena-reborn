@@ -6777,3 +6777,178 @@ device plays. A 6-minute run with the user's settings and a 2560x1440 window fro
 (`harbour-snd-1661`) had 14 underruns and one 0.5 s drop; its game output showed no screech, only
 speech sibilants. `--free` now also records `played-audio.raw` and the audio stats, so the next
 screech can be found in what was actually played.
+
+## User session 2026-11-27 (play-1669): "?" line, pixelated text, floor shadows, flashes, dips
+
+Played from boot to Lordlake with 60 fps, geometric interpolation, Japanese voices and full screen.
+
+### Thin white line after "?": the next HD glyph
+
+The pack's font (`d2e41745c8547fa8-…-00002214`, 1024x1024 for the game's 256x256 PSMT4 font)
+draws "@" so close to "?" that its leftmost curve lies inside the "?" glyph's UV rectangle. The
+HD 2D detail pass draws replaced flat 2D per sample, so a glyph reads its whole rectangle at 4x
+and the "@" edge shows as a line (`qmark-def-1677`); without the detail pass the line is gone but
+the text is blocky (`qmark-nodet-1679`); the widescreen bilinear switch is not involved
+(`qmark-nolin-1678`). Glyphs are drawn as flat ST triangles of 3 vertices (`primlog-1684`, three
+corners of the glyph rectangle). The detail pass now pulls each glyph's UVs (4-bit 256x256 texture,
+3- or 4-vertex tags) in by half a texel, which is where native sampling at pixel centres stays:
+line gone, glyphs intact (`qmark-inset-1685` vs `qmark-noinset-1686`).
+`SUIKODEN_HD_FONT_INSET` (texels, default 0.5; 0 off).
+
+### Pixelated text and portraits "at times": HD flag keyed by address
+
+The detail pass applies to textures whose last lookup had an HD replacement. That was one bit per
+TBP, and streamed 3D textures without a replacement share the font's and portraits' TBPs (the font
+was at 2EC0, also used by 3D strips, `primlog-1684`); each of their lookups switched the font's
+per-sample drawing off until its next lookup. The flag is now keyed by TBP, PSM, TW and TH
+(`suikodenHdReplacedTex`). CBP was tried in the key and broke it: paraLLEl-GS's descriptor does not
+keep the game's CBP (`qmark-key-1691` blocky, `-1692` sharp).
+The interpolation's in-between pictures were checked as a cause: they are half-resolution but
+keep portraits sharp enough (`pixel-1689`).
+
+### Black shadows on the palace floor: one HD floor tile
+
+In the throne room's wide shots, dark hard-edged polygons covered parts of the floor with the GPU
+renderer and HD textures; HD off and the CPU rasteriser showed none (`hall-nohd-1701`,
+`hall-cpu-1699`), 4:3 did (`hall-4x3-1700`). With the flip clock the shot is repeatable (floor
+brightness 61-62 in three runs). A bisection with the new `SUIKODEN_HD_SKIP` over the 40
+replacements in the shot (`hb-*-1707..1712`) found one file: `8666a920cc89db43-00001980`, the hall's
+64x64 PSMCT32 floor tile (CLAMP clamp/clamp, nearest). Its alpha equals the original's (mean 125.5
+both). The floor is drawn in two passes, ALPHA 0x02 (Cs·(1−As), written) then 0x48 (Cs·As + Cd), so
+the cause inside paraLLEl-GS is not understood; the file is now on a built-in skip list
+(`SUIKODEN_HD_SKIP=none` uses it again): floor 125 vs 61 (`hb-deny-1717`, `hb-denynone-1718`).
+An alpha-tolerance check written first never triggered and was removed.
+
+### Double black flash at the end of the audience
+
+The window's pictures across the transition (`flash-1722`, 60 fps, `SUIKODEN_SHOW_DUMP`) show the
+fade-out run three times: brightness 129 -> 0 over 21 frames, back to 122.6 the next frame, fade
+again, and again, then black for 353 frames. Not yet compared with 30 fps (the shown-picture dump
+needs the 60 fps interpolation path, and the present dump's shadow mode slows the game too much to
+hit the transition, `fade30-1726..1728`). 60 fps mode is the suspect (DEVLOG "60 fps mode: game
+speed checked" did not cover fades).
+
+### Frame-rate dips
+
+At 60 fps the throne room drops to ~40-45 fps with or without interpolation (30 fps holds); the
+game thread is fully busy (memcpy in VIF1 data 18%, the rest the game's own code,
+`prof-throne-1674`). The session's deeper dips (17-26 fps at the same frames) were full screen at
+2560x1440/240 Hz. The `--free` HD trace costs little (`trace-1`/`trace-0`).
+
+## 60 fps: compiler optimisation (2026-11-27)
+
+User request: stable 60 fps everywhere. The game thread is saturated at 60 fps in heavy cutscenes
+(throne room); 30 fps holds. First step tried: LTO and PGO.
+
+Benchmark: `tools/analysis/bench60.sh LABEL [REPEATS] [-B]`, three scenes from save states at
+`SUIKODEN_FPS60=1` (no interpolation, sound on, presses on the frame clock): Lordlake street walk
+(`lordlake-street-spu2`), palace hall cutscene (`p100`), throne-room audience (`p150`); mean
+flips/s after 6 s and the worst one-second window.
+
+| Build | street | hall | throne | attempts |
+|---|---|---|---|---|
+| baseline, first measurement | 56.4 (min 53.4) | 59.6 (57.9) | 53.7 (42.0-42.8) | `bench-base-*` 1729-1734 |
+| whole-program LTO | link did not finish in 90 min (single core, 8 GB) | | | |
+| runtime-library LTO (`-Lto`) | 58.8 (54.5) | 59.8 (58.4) | 56.8 (46.6-47.9) | `bench-rlto-*` 1735-1740 |
+| + PGO (`-Lto -Pgo optimize`) | 59.9 (59.2-59.5) | 59.8 (58.4-58.9) | 57.0-57.4 (49.0-51.1) | `bench-pgo-*`, `bench-pgo2-*` 1752-1769 |
+| baseline, remeasured with the same code | 59.6-59.7 (58.4) | 59.8 (58.4) | 56.0-56.5 (46.4-47.3) | `bench-base2-*` 1758-1763 |
+
+The first baseline was slower for a reason not identified (same code apart from what the later
+builds share; conditions on the machine at the time), so the honest comparison is with the
+remeasured baseline: runtime-library LTO gives nothing measurable; PGO gives about +1 flip/s mean
+and +3 on the worst second in the throne room, and holds the street at 60.
+
+- Whole-program LTO: `/GL` on the translated code makes LTCG code generation run for over 90
+  minutes on one core; not usable (players build on their own PCs).
+- `-Lto` now means LTO of the runtime libraries only (`SUIKODEN_RUNTIME_LTO`: `/GL` on
+  `ps2_runtime` and `ps2_iop`, `/LTCG` at the game's link): +80 s of build.
+- `-Pgo instrument|optimize` (`SUIKODEN_PGO`): the instrumented game needs `pgort140.dll` beside it
+  (from VS `bin/Hostx64/x64`; without it the game exits at once, silently) and runs at ~1 flip/s;
+  counts are written only on a clean exit (`quit` step), so training runs are
+  "load, wait 25 s, quit" from the three states (4 `.pgc` files).
+- Player builds stay as they were: PGO needs a training run and a profile made by the same compiler
+  version, and the PGD is a build artefact that is not committed.
+- The throne room still averages ~57 with seconds near 49: the next steps are the VIF data copies
+  (memcpy in `processVIF1Data`, ~18% of the game thread) and the per-block bookkeeping.
+
+## 60 fps: the PATH3 queue (2026-11-27)
+
+The throne-room profile's biggest item, "memcpy" (`_NLG_Return2`) at 12-18% of the game thread, was
+not data being copied to the VU1. Two checks: with the VU1 JIT off (`PS2X_VU1_JIT=0`) it was still
+there at 9.4% (so not JIT code named after a nearby symbol, `jitprof-0-1772`); and the VIF1 data
+volumes are modest (115-197 MB/s, of it microprogram uploads 42-51 MB/s, DIRECT 0, temporary
+counters in the build copy, `vifprobe-1770`). The profile's caller chains
+(`SUIKODEN_HOST_PROFILE_CALLERS=_NLG_Return2`, `nlgcallers-1773`) named it:
+`std::vector<uint8_t>::erase` in `processVIF1Data`, 65 samples of ~100.
+
+That is our own PATH3 window fix (`tools/cmake/vif-unpack-log.cmake`, DEVLOG "Harbour visuals
+fixed"): each unmask window releases one EOP-terminated GIF packet from the masked PATH3 queue and
+erased it from the front of its entry. The game queues a frame's whole texture chain as one entry
+and opens one window per draw batch, so every release moved the rest of the chain (megabytes)
+forward: quadratic in the number of batches.
+
+Fix: `PS2Memory::submitGifPacket` now queues masked PATH3 data as one entry per EOP-terminated
+packet (`tools/cmake/dma-chain-log.cmake`); a release then drops whole entries. The bytes and their
+order are unchanged (the save state keeps a list of entries, which stays compatible); the hall shot
+shows the same textures (`hb-p3-1774`).
+
+| (plain build, no LTO/PGO) | street | hall | throne |
+|---|---|---|---|
+| before (`bench-base2-*`) | 59.6-59.7 (min 58.4) | 59.8 (58.4) | 56.0-56.5 (46.4-47.3) |
+| after (`bench-path3-*`, 1775-1780) | 59.8-59.9 (59.0-59.9) | 59.8 (58.4-58.5) | 59.7 (56.9) |
+
+With the user's settings (60 fps, geometric interpolation, Japanese voices, 2560x1440 window) the
+throne room averages 59.3-59.6 (worst second 53.7-56.4, `userset-*`).
+
+## 60 fps: batched EE timers, the harbour (2026-11-27)
+
+A fourth benchmark scene, the Sol-Falena harbour arrival (`private/states/harbour60.state`, presses
+on the frame clock from 12186; `tools/analysis/bench60.sh`), averaged 50.4-53.9 fps after the PATH3
+fix (`bench-path3-harbour-1784/1785`). The GS worker was 80% idle (`SUIKODEN_GS_STATS=1`), so the
+game thread was the limit. An unpaced run (`SUIKODEN_HOST_PACE=0@0`, `unpaced-harbour-1787`) gave
+one flip per vblank throughout, except at three seconds (0.72-0.81): the game finishes its frames in
+emulated time, so the steady shortfall was host time.
+
+The game thread's profile was flat; its largest item was `PS2Memory::advanceEeTimers` (4.8%,
+`prof-harbour-1788`), called at every scheduler checkpoint (~3M/s): a register-map lookup for
+GIF_STAT plus a walk over the four timers.
+
+- **Batched timer advance** (`tools/cmake/dma-chain-log.cmake`): cycles accumulate until they reach
+  `cyclesUntilNextEeTimerInterrupt()`, the exact distance to the next enabled timer event (it rounds
+  up, counting the stored remainder). Every interrupt is raised at the same checkpoint as before, and a
+  flush below that horizon never raises one. Tick counts, remainders and zero-return wraps are
+  additive, so one large step gives the same state as many small ones. Timer reads and writes, the
+  scheduler's wait and save states flush first; a load resets the batch. `SUIKODEN_EE_TIMER_BATCH=0`
+  turns the batching off.
+- **Latent bug fixed:** an earlier change had cached a pointer to GIF_STAT's map entry; a state load
+  (`podMap`) rebuilds the map, so after any load the FQC clear wrote into a freed node and the live
+  register was never cleared. FQC is now cleared through a flag set where it is written (the DMA path
+  and guest writes), at the first advance after it was set, as before.
+- **HD detail pass** (`runtime/suikoden5_widescreen_hud.cpp`, 2.4%): tags without PRIM/TEX0/A+D
+  registers (most VU1 3D output) are skipped unless their PRIM is a textured ST triangle draw, and
+  their walk stops at the first differing Z. Only unused work is skipped.
+
+Deterministic check: the harbour state run unpaced on the flip clock gives byte-identical
+framebuffers at frames 13500 and 13600 with batching on, off (twice) and with the HD change
+(`det-batch-1789/1792`, `det-nobatch-1790/1791`, `det-hdfast-1802`). `advanceEeTimers` fell to 0.6%
+of the game thread (`prof-harbour-1801`).
+
+| plain build | street | hall | throne | harbour |
+|---|---|---|---|---|
+| PATH3 fix (`bench-path3-*`) | 59.8-59.9 | 59.8 | 59.7 | 50.4-53.9 (min 30.5-33.5) |
+| + timers (`bench-timers-*`, 1793-1800) | 59.9 | 59.8 | 59.7 | 54.8-55.5 (29.5-39.8) |
+| + HD pass (`bench-hdfast-*`, 1803-1810) | 59.9 | 59.8 | 59.7 | 56.0-56.1 (29.4-39.0) |
+
+The harbour's steady parts now run at 58-60. Its remaining dips are two short stretches at scene
+changes: one second at 31-42 fps, and a few seconds around 46-55. In each, the game reads about 1,700 sectors (3.4 MB, against 40-100 in
+other seconds; `--cd-log`, `cdlog-harbour-1814`), and the screen is black at the deepest one (frame
+13600, `det-hdfast-1802/b-gpu.png`). They are not:
+- disc I/O: the same dips with the ISO on a Windows disk (`winiso-harbour-1816/1817`;
+  `probe.sh` now takes `SUIKODEN_PROBE_ISO`);
+- HD texture loading: the same with `SUIKODEN_HD_TEXTURES=0` (`hd0-harbour-1811`).
+
+Part of each dip is the game's own work: unpaced, those seconds get 0.72-0.81 flips per vblank. An
+opt-in EE overclock (`SUIKODEN_EE_CYCLE_PCT=N`, the instruction charge scaled to N%) raises that to
+0.83-0.93 at 70% (`unpaced70-harbour-1813`) but leaves the paced dips as they were (47 and 33,
+`oc70-harbour-1815`), so it is not a fix; it stays an experiment. What the host does in those
+seconds is not yet profiled; the profiler window is hard to place, because its print offset varies.

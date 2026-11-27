@@ -819,10 +819,10 @@ namespace
 // once per PS2 pixel, so a 4x HD replacement (the pack's portraits, its font) was read at 1x
 // detail. The game draws them as flat triangle fans at Z 65535 with ST coordinates
 // (primlog-1463). For flat textured ST triangles (lists, strips, fans) whose texture address has
-// an HD replacement (suikodenHdReplacedTbp, runtime/suikoden5_pgs.cpp), every third vertex gets
+// an HD replacement (suikodenHdReplacedTex, runtime/suikoden5_pgs.cpp), every third vertex gets
 // S, T, Q scaled alike: same texture position, non-constant Q, so paraLLEl-GS interpolates the
 // triangle per sample. SUIKODEN_HD_2D_DETAIL=0 turns it off.
-bool suikodenHdReplacedTbp(uint32_t tbp);
+bool suikodenHdReplacedTex(uint64_t tex0);
 namespace
 {
     void hdDetailPass(uint8_t *data, uint32_t sizeBytes)
@@ -857,11 +857,30 @@ namespace
                 prim = (tagLo >> 47) & 0x7FFu;
             const uint32_t count = nloop * nreg;
             const uint32_t end = count > (sizeBytes - pos) / 16u ? sizeBytes : pos + count * 16u;
+            // Tags without PRIM/TEX0/A+D registers (most VU1 3D output) keep one PRIM: skip
+            // them unless it is a textured, ST triangle draw, and stop their walk at the first
+            // differing Z (60 fps harbour: the full walk of every 3D vertex was 2.4% of the
+            // game thread). Results are unchanged: only unused work is skipped.
+            bool stateRegs = false;
+            for (uint32_t r = 0; r < nreg; ++r)
+            {
+                const uint32_t reg = uint32_t((tagHi >> (4u * r)) & 0xFu);
+                stateRegs |= reg == 0x0u || reg == 0x6u || reg == 0x7u || reg == 0xEu;
+            }
+            if (!stateRegs)
+            {
+                const uint32_t type = uint32_t(prim & 7u);
+                if (!(type == 3u || type == 4u || type == 5u) || !((prim >> 4) & 1u) || ((prim >> 8) & 1u))
+                {
+                    pos = end;
+                    continue;
+                }
+            }
             // First walk: state changes, and whether the tag's vertices share one Z.
             uint64_t z0 = ~0ull;
             bool flat = true;
             uint32_t verts = 0;
-            for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)
+            for (uint32_t i = 0, at = pos; at + 16u <= end && (flat || stateRegs); ++i, at += 16u)
             {
                 const uint32_t reg = uint32_t((tagHi >> (4u * (i % nreg))) & 0xFu);
                 uint64_t a, b;
@@ -892,8 +911,75 @@ namespace
             // constant, and the triangle is interpolated per sample. Z is left alone: lowering it
             // made the triangles fail the depth test against earlier 2D at 65535 (hd2d-1466).
             if (verts >= 3u && flat && triangles && ((prim >> 4) & 1u) && !((prim >> 8) & 1u) &&
-                suikodenHdReplacedTbp(uint32_t(tex0[(prim >> 9) & 1u] & 0x3FFFu)))
+                suikodenHdReplacedTex(tex0[(prim >> 9) & 1u]))
             {
+                // Font glyphs (the one 4-bit 256x256 texture, PSMT4): sampled per sample, a glyph
+                // reads its whole UV rectangle at 4x, and the HD pack's wider glyphs reach into
+                // their neighbour's cell (a thin line after "?": the edge of the next "@",
+                // qmark-def-1677). Native sampling at pixel centres stays half a texel inside the
+                // rectangle; the glyph's UVs are pulled in by that much (SUIKODEN_HD_FONT_INSET,
+                // texels, default 0.5; 0 off). Each glyph comes as triangles of 3 vertices (three corners of
+                // its rectangle, primlog-1684), so a tag's UV bounds are the glyph's.
+                static const float inset = [] {
+                    const char *v = std::getenv("SUIKODEN_HD_FONT_INSET");
+                    return v && v[0] ? float(std::atof(v)) : 0.5f;
+                }();
+                const uint64_t t0 = tex0[(prim >> 9) & 1u];
+                const uint32_t psm = uint32_t((t0 >> 20) & 0x3Fu), tw = uint32_t((t0 >> 26) & 0xFu), th = uint32_t((t0 >> 30) & 0xFu);
+                if (inset > 0.0f && psm == 0x14u && (verts == 3u || verts == 4u) && tw == 8u && th == 8u)
+                {
+                    uint32_t stAt[4] = {};
+                    float u[4] = {}, v[4] = {};
+                    uint32_t n = 0, lastSt = 0;
+                    bool ok = true;
+                    for (uint32_t i = 0, at = pos; at + 16u <= end && n < 4u; ++i, at += 16u)
+                    {
+                        const uint32_t reg = uint32_t((tagHi >> (4u * (i % nreg))) & 0xFu);
+                        if (reg == 0x2u)
+                            lastSt = at;
+                        else if (reg == 0x4u || reg == 0x5u || reg == 0xCu || reg == 0xDu)
+                        {
+                            float stq[3];
+                            if (!lastSt)
+                            {
+                                ok = false;
+                                break;
+                            }
+                            std::memcpy(stq, data + lastSt, 12);
+                            if (!(stq[2] > 0.0f))
+                            {
+                                ok = false;
+                                break;
+                            }
+                            stAt[n] = lastSt;
+                            u[n] = stq[0] / stq[2];
+                            v[n] = stq[1] / stq[2];
+                            ++n;
+                            lastSt = 0;
+                        }
+                    }
+                    if (ok && n == verts)
+                    {
+                        const float du = inset / float(1u << tw), dv = inset / float(1u << th);
+                        float umin = u[0], umax = u[0], vmin = v[0], vmax = v[0];
+                        for (uint32_t k = 1; k < n; ++k)
+                        {
+                            umin = std::min(umin, u[k]), umax = std::max(umax, u[k]);
+                            vmin = std::min(vmin, v[k]), vmax = std::max(vmax, v[k]);
+                        }
+                        if (umax - umin > 2.0f * du && vmax - vmin > 2.0f * dv)
+                            for (uint32_t k = 0; k < n; ++k)
+                            {
+                                float stq[3];
+                                std::memcpy(stq, data + stAt[k], 12);
+                                const float nu = u[k] <= (umin + umax) * 0.5f ? u[k] + du : u[k] - du;
+                                const float nv = v[k] <= (vmin + vmax) * 0.5f ? v[k] + dv : v[k] - dv;
+                                stq[0] = nu * stq[2];
+                                stq[1] = nv * stq[2];
+                                std::memcpy(data + stAt[k], stq, 8);
+                            }
+                    }
+                }
                 uint32_t vi = 0, st = 0;
                 bool haveSt = false;
                 for (uint32_t i = 0, at = pos; at + 16u <= end; ++i, at += 16u)

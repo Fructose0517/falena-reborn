@@ -5,7 +5,15 @@ param(
     [int]$Jobs = 2,
     [string]$BuildRoot = "",
     # Development hotkeys (F1, F4/Space, F5/F9, F6, F7); player builds (setup.ps1) leave them out.
-    [switch]$DebugKeys
+    [switch]$DebugKeys,
+    # Link-time optimisation (/GL + /LTCG) of the runtime libraries (ps2_runtime, ps2_iop), not of
+    # the translated game code: whole-program LTCG did not finish in 90 minutes (DEVLOG "60 fps:
+    # compiler optimisation").
+    [switch]$Lto,
+    # Profile-guided optimisation with -Lto: "instrument" (then run tools/analysis/bench60.sh),
+    # then "optimize" (relinks with the collected counts).
+    [ValidateSet("off", "instrument", "optimize")]
+    [string]$Pgo = "off"
 )
 
 $ErrorActionPreference = "Stop"
@@ -130,7 +138,9 @@ if ($Stage -eq "Tools") {
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
         "-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8",
         "-DPS2X_ENABLE_SCCACHE=OFF",
-        "-DFALENA_DEBUG_KEYS=$(if ($DebugKeys) { 'ON' } else { 'OFF' })"
+        "-DFALENA_DEBUG_KEYS=$(if ($DebugKeys) { 'ON' } else { 'OFF' })",
+        "-DSUIKODEN_RUNTIME_LTO=$(if ($Lto) { 'ON' } else { 'OFF' })",
+        "-DSUIKODEN_PGO=$Pgo"
     )
     $targets = @("ps2EntryRunner")
 }

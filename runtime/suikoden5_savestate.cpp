@@ -39,6 +39,7 @@
 
 void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/cmake/runtime-integration.cmake)
 void suikodenBattleHintReset(); // runtime/suikoden5_battle_hint.cpp
+void suikodenEeTimerBatchReset() noexcept; // EE memory build copy (tools/cmake/dma-chain-log.cmake)
 
 // Defined in the appendices and our own files.
 void suikodenIopSubsystemSave(ps2x::iop::IopSubsystem &subsystem, ps2x::StateWriter &out);
@@ -251,6 +252,7 @@ struct PS2StateAccess
             std::lock_guard<std::mutex> lock(memory.m_completedDmacMutex);
             out.podVector(memory.m_completedDmacCauses);
         }
+        memory.advanceEeTimers(0u); // flush batched timer cycles (tools/cmake/dma-chain-log.cmake)
         out.pod(memory.m_eeTimers);
         const GifArbiter &arbiter = runtime.m_gifArbiter;
         out.u64(arbiter.m_queue.size());
@@ -318,6 +320,7 @@ struct PS2StateAccess
             in.podVector(memory.m_completedDmacCauses);
         }
         in.pod(memory.m_eeTimers);
+        suikodenEeTimerBatchReset();
         GifArbiter &arbiter = runtime.m_gifArbiter;
         arbiter.m_queue.clear();
         const size_t queued = in.count(11u);

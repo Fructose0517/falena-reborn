@@ -878,7 +878,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # the flat charge. SUIKODEN_EE_COUNT=0 restores the flat charges.
     suikoden_replace_once(scheduler
         "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter"
-        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = std::getenv(\"SUIKODEN_EE_COUNT\"); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n    }\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter")
+        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = std::getenv(\"SUIKODEN_EE_COUNT\"); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n        static const uint32_t pct = [] { const char *v = std::getenv(\"SUIKODEN_EE_CYCLE_PCT\"); const long p = v ? std::strtol(v, nullptr, 10) : 100; return p > 0 && p < 100 ? static_cast<uint32_t>(p) : 100u; }();\n        if (pct != 100u)\n        {\n            static uint32_t carry = 0u;\n            const uint64_t scaled = static_cast<uint64_t>(cycles) * pct + carry;\n            cycles = static_cast<uint32_t>(scaled / 100u);\n            carry = static_cast<uint32_t>(scaled % 100u);\n            if (cycles == 0u)\n                cycles = 1u;\n        }\n    }\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter")
     # Opt-in speed multiplier (SUIKODEN_SPEED=N, 1-16): host-time deadlines
     # (VBlank, alarms, timers) are compressed N times, so emulated time runs up
     # to N times faster when the host keeps up. Cycle deadlines are unchanged.
@@ -1021,6 +1021,31 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_battle_hint.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp")
     suikoden_add_parallel_gs(ps2EntryRunner)
+    # Link-time optimisation of the runtime libraries only (DEVLOG "60 fps: compiler
+    # optimisation"): /GL on ps2_runtime and ps2_iop, /LTCG at the game's link. The translated
+    # game code stays out: whole-program LTCG did not finish in 90 minutes.
+    option(SUIKODEN_RUNTIME_LTO "LTO of the runtime libraries" OFF)
+    if(MSVC AND SUIKODEN_RUNTIME_LTO)
+        foreach(lib ps2_runtime ps2_iop)
+            target_compile_options(${lib} PRIVATE /GL)
+            set_property(TARGET ${lib} APPEND PROPERTY STATIC_LIBRARY_OPTIONS /LTCG)
+        endforeach()
+        target_link_options(ps2EntryRunner PRIVATE /LTCG)
+    endif()
+    # Profile-guided optimisation (DEVLOG "60 fps: compiler optimisation"; needs LTO, /GL):
+    # SUIKODEN_PGO=instrument links an instrumented game that writes .pgc counts on exit;
+    # SUIKODEN_PGO=optimize relinks with them (SUIKODEN_PGO_PGD, default beside the exe).
+    set(SUIKODEN_PGO "off" CACHE STRING "off, instrument or optimize")
+    if(MSVC AND SUIKODEN_PGO STREQUAL "instrument")
+        target_link_options(ps2EntryRunner PRIVATE /GENPROFILE)
+    elseif(MSVC AND SUIKODEN_PGO STREQUAL "optimize")
+        set(SUIKODEN_PGO_PGD "" CACHE FILEPATH "PGD file for SUIKODEN_PGO=optimize")
+        if(SUIKODEN_PGO_PGD)
+            target_link_options(ps2EntryRunner PRIVATE "/USEPROFILE:PGD=${SUIKODEN_PGO_PGD}")
+        else()
+            target_link_options(ps2EntryRunner PRIVATE /USEPROFILE)
+        endif()
+    endif()
     # Translated overlays (tools/project.py recompile-overlay), one directory each;
     # overlay_tables.inc lists them for runtime/suikoden5_overlays.cpp.
     set(suikoden_ovl_dir "${SUIKODEN_GENERATED_DIR}/../generated-ovl")
