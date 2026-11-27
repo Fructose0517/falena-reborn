@@ -1642,16 +1642,12 @@ namespace
                 continue;
             }
             key.bits = uint32_t(bits) & kHdBitsMask;
-            // Pack files that are not used (DEVLOG "Black shadows on the palace floor"):
-            // 8666a920cc89db43, the palace hall's 64x64 floor tile, turned whole floor triangles
-            // black in the throne room's wide shots (found by bisection, hb-n3-1712). Leaving it
-            // out keeps the game's own tile. SUIKODEN_HD_SKIP=HASH[,HASH...] (TEX0 hashes, hex)
-            // adds files, to find which one causes a problem; SUIKODEN_HD_SKIP=none uses all.
+            // SUIKODEN_HD_SKIP=HASH[,HASH...] (TEX0 hashes, hex) leaves pack files out, to find which
+            // one causes a problem (bisection, DEVLOG "Black floor at the end of the audience"). The
+            // palace floor files once skipped here were textures the game renders into: paraLLEl-GS
+            // no longer asks for a replacement there (tools/cmake/parallel-gs.cmake).
             static const std::vector<uint64_t> skipList = [] {
                 std::vector<uint64_t> v;
-                const char *user = std::getenv("SUIKODEN_HD_SKIP");
-                if (!(user && std::strcmp(user, "none") == 0))
-                    v.push_back(0x8666a920cc89db43ull);
                 if (const char *e = std::getenv("SUIKODEN_HD_SKIP"))
                     for (const char *q = e; *q;)
                     {

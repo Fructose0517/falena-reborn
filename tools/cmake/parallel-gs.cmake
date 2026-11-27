@@ -43,6 +43,53 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         file(READ "${SUIKODEN_PGS_ROOT}/gs/gs_renderer.cpp" rend)
         suikoden_replace_once(iface "#include \"gs_interface.hpp\"\n"
             "#include \"gs_interface.hpp\"\nnamespace ParallelGS { struct TextureDescriptor; }\nVulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &desc);\nextern thread_local uint32_t g_suikodenPgsTexCbp, g_suikodenPgsTexCsm;\n")
+        # Rendered textures (DEVLOG "HD textures on rendered pages"): the HD hash reads the CPU copy of
+        # VRAM, which in GPU-only mode never sees what the GPU draws. A texture the game renders into
+        # (e.g. the palace floor tiles, composed in 64x64 targets each frame) then still hashed as
+        # its last upload and got a static HD image. Track per 256-byte block whether VRAM was last
+        # written by drawing (or by a local copy of drawn data) rather than by an upload, per
+        # instance thread, and never replace a texture that covers such blocks.
+        suikoden_replace_once(iface "namespace ParallelGS { struct TextureDescriptor; }\n"
+            [=[namespace ParallelGS { struct TextureDescriptor; }
+namespace
+{
+	thread_local uint32_t g_suikodenRenderedBlocks[512]; // per page (32 blocks), bit = drawn since upload
+	bool suikodenRenderedOff()
+	{
+		static const bool off = [] { const char *v = getenv("SUIKODEN_HD_RENDERED"); return v && v[0] == '0'; }();
+		return off;
+	}
+	template <typename Rect>
+	void suikodenMarkRendered(const Rect &rect, bool rendered)
+	{
+		for (unsigned y = 0; y < rect.page_height; y++)
+			for (unsigned x = 0; x < rect.page_width; x++)
+			{
+				uint32_t &bits = g_suikodenRenderedBlocks[(rect.base_page + y * rect.page_stride + x) & 511u];
+				bits = rendered ? (bits | rect.block_mask) : (bits & ~rect.block_mask);
+			}
+	}
+	template <typename Rect>
+	bool suikodenAnyRendered(const Rect &rect)
+	{
+		for (unsigned y = 0; y < rect.page_height; y++)
+			for (unsigned x = 0; x < rect.page_width; x++)
+				if (g_suikodenRenderedBlocks[(rect.base_page + y * rect.page_stride + x) & 511u] & rect.block_mask)
+					return true;
+		return false;
+	}
+}
+]=])
+        suikoden_replace_once(iface "\t\ttracker.mark_fb_write(fb_rect);\n"
+            "\t\ttracker.mark_fb_write(fb_rect);\n\t\tsuikodenMarkRendered(fb_rect, true);\n")
+        suikoden_replace_once(iface "\t\t\t\ttracker.mark_fb_write(z_rect);\n"
+            "\t\t\t\t{ tracker.mark_fb_write(z_rect); suikodenMarkRendered(z_rect, true); }\n")
+        suikoden_replace_once(iface "\t\t\t\ttracker.commit_host_write(dst_rect);\n"
+            "\t\t\t\t{ tracker.commit_host_write(dst_rect); suikodenMarkRendered(dst_rect, false); }\n")
+        suikoden_replace_once(iface "\t\t\ttracker.mark_transfer_write(dst_rect);\n"
+            "\t\t\ttracker.mark_transfer_write(dst_rect);\n\t\t\tsuikodenMarkRendered(dst_rect, false);\n")
+        suikoden_replace_once(iface "\t\ttransfer_state.copy.needs_shadow_vram = tracker.mark_transfer_copy(dst_rect, src_rect);\n"
+            "\t\ttransfer_state.copy.needs_shadow_vram = tracker.mark_transfer_copy(dst_rect, src_rect);\n\t\tsuikodenMarkRendered(dst_rect, suikodenAnyRendered(src_rect));\n")
         # The descriptor drops CBP/CSM (the palette lives in a palette bank); the HD hash reads
         # the palette from VRAM at the texture's CBP, so keep them for suikodenPgsReplacement.
         suikoden_replace_once(iface
@@ -50,7 +97,7 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
             "\t// Only affects palette upload\n\tg_suikodenPgsTexCbp = uint32_t(desc.tex0.desc.CBP);\n\tg_suikodenPgsTexCsm = uint32_t(desc.tex0.desc.CSM);\n\tdesc.tex0.desc.CBP = 0;\n")
         suikoden_replace_once(iface
             "\t\t\tdesc.hash = hasher.get();\n\t\t\timage = renderer.create_cached_texture(desc);\n"
-            "\t\t\tdesc.hash = hasher.get();\n\t\t\tVulkan::ImageHandle suikodenHd = desc.samples == 1 && desc.rect.levels == 1 ? suikodenPgsReplacement(desc) : Vulkan::ImageHandle{};\n\t\t\tif (suikodenHd)\n\t\t\t{\n\t\t\t\timage = suikodenHd;\n\t\t\t\tif (long_term_cache_texture)\n\t\t\t\t\t(void)tracker.register_cached_texture(state_tracker.tex.page_rects, desc.rect.levels, csa_mask, render_pass.clut_instance, hasher.get(), image);\n\t\t\t\telse\n\t\t\t\t\ttracker.register_short_term_cached_texture(state_tracker.tex.page_rects, desc.rect.levels, hasher.get());\n\t\t\t}\n\t\t\telse\n\t\t\t{\n\t\t\timage = renderer.create_cached_texture(desc);\n")
+            "\t\t\tdesc.hash = hasher.get();\n\t\t\tconst bool suikodenRendered = !suikodenRenderedOff() && suikodenAnyRendered(compute_page_rect(uint32_t(desc.tex0.desc.TBP0), 0, 0, 1u << uint32_t(desc.tex0.desc.TW), 1u << uint32_t(desc.tex0.desc.TH), uint32_t(desc.tex0.desc.TBW), uint32_t(desc.tex0.desc.PSM)));\n\t\t\tVulkan::ImageHandle suikodenHd = desc.samples == 1 && desc.rect.levels == 1 && !suikodenRendered ? suikodenPgsReplacement(desc) : Vulkan::ImageHandle{};\n\t\t\tif (suikodenHd)\n\t\t\t{\n\t\t\t\timage = suikodenHd;\n\t\t\t\tif (long_term_cache_texture)\n\t\t\t\t\t(void)tracker.register_cached_texture(state_tracker.tex.page_rects, desc.rect.levels, csa_mask, render_pass.clut_instance, hasher.get(), image);\n\t\t\t\telse\n\t\t\t\t\ttracker.register_short_term_cached_texture(state_tracker.tex.page_rects, desc.rect.levels, hasher.get());\n\t\t\t}\n\t\t\telse\n\t\t\t{\n\t\t\timage = renderer.create_cached_texture(desc);\n")
         suikoden_replace_once(iface
             "\t\t\trenderer.commit_cached_texture(render_pass.tex_infos.size(),\n\t\t\t                               desc.rect.levels == 1 && !long_term_cache_texture &&\n\t\t\t                               !debug_mode.disable_sampler_feedback);\n"
             "\t\t\trenderer.commit_cached_texture(render_pass.tex_infos.size(),\n\t\t\t                               desc.rect.levels == 1 && !long_term_cache_texture &&\n\t\t\t                               !debug_mode.disable_sampler_feedback);\n\t\t\t}\n")

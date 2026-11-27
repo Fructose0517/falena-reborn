@@ -192,6 +192,9 @@ else
 fi
 last=$(ls "$root/private/attempts" | sed -n 's/.*-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
 out="$root/private/attempts/$name-$(( ${last:-0} + 1 ))"
+# SUIKODEN_PROBE_DIR: put this attempt folder there instead (e.g. under /mnt/c: large --present-dump
+# files written over \\wsl.localhost slow the game down enough to change what is measured)
+[[ -n "${SUIKODEN_PROBE_DIR:-}" ]] && out="$SUIKODEN_PROBE_DIR/$(basename "$out")"
 mkdir -p "$out"
 printf '%s\n' "$steps" >"$out/steps.txt"
 export SUIKODEN_PAD_RECORD="$out/pad.txt"

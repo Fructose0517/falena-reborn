@@ -6952,3 +6952,56 @@ opt-in EE overclock (`SUIKODEN_EE_CYCLE_PCT=N`, the instruction charge scaled to
 0.83-0.93 at 70% (`unpaced70-harbour-1813`) but leaves the paced dips as they were (47 and 33,
 `oc70-harbour-1815`), so it is not a fix; it stays an experiment. What the host does in those
 seconds is not yet profiled; the profiler window is hard to place, because its print offset varies.
+
+## Black floor at the end of the audience (2026-11-27, user report)
+
+The user reproduced a "black polygon" every time from `private/states/pre-lordlake.state` (end of
+the Queen's audience; video of the session). When Arshtat asks "What's the matter?", the camera
+moves, and for a moment the floor nearest the camera is drawn flat black below a sharp horizontal
+edge (`seq9-1841/s10-gpu.png`). With `SUIKODEN_HD_TEXTURES=0` the floor is correct
+(`seq9nohd-1842`), so an HD pack file is the cause.
+
+A detector (fraction of near-black pixels in the bottom 8% of the capture: 0.54 broken, 0.05
+correct) and `SUIKODEN_HD_SKIP` bisection over the 41 pack files traced in the scene
+(`SUIKODEN_HD_TRACE=1`, `seq9tr-1843`; runs `skip64-1844` to `bisH-1853`) found two culprits:
+- `2d5428a6010ab926`, the carpet;
+- `436915d193a47d4d`, a floor tile.
+
+Both are 64x64 32-bit textures (`-00001980`, BC3), the same kind as the floor tile `8666a920cc89db43`
+already left out (DEVLOG "Black shadows on the palace floor"). Their alpha is not the cause: the
+carpet's alpha is 128 everywhere, in the pack file and in VRAM.
+
+**Root cause: HD images on textures the game renders into.** The carpet's near-camera
+triangles use CLAMP in both directions and a black vertex colour with alpha 0x33, a darkening
+layer (`gsrec-1856`, VRAM dump `rawv-1858`). Refusing the HD image for clamped draws removed the band
+(`noclamp-1860`), but widening the shader's clamp region for HD images did not (`probe1-1867`), so the
+clamp math was not at fault.
+
+The same GS recording shows why. 3FC0 and 3F80, the carpet's and the tile's addresses, are render
+targets: FRAME `…01FE`/`…01FC`, 64x64, FBMSK 0x7F000000. The game builds these textures on the GPU
+every frame, then draws the floor with them. The HD hook hashes the CPU copy of VRAM, which in GPU-only
+mode never sees GPU drawing. It still held the last upload, matched the pack file and put a static
+image in place of the rendered texture. PCSX2 does not replace render-target textures either.
+
+Fix (`tools/cmake/parallel-gs.cmake`): the paraLLEl-GS build copy keeps, per 256-byte block, whether
+VRAM was last written by drawing rather than by an upload.
+- Draws (`mark_fb_write`, colour and Z) set the block's flag.
+- Uploads (`commit_host_write`, `mark_transfer_write`) clear it.
+- Local copies take the source's state.
+- A texture covering any flagged block gets no replacement (`SUIKODEN_HD_RENDERED=0` turns this off).
+
+The 64x64 clamp rule tried first and the built-in skip list are removed. All three floor files
+(`8666a920cc89db43`, `2d5428a6010ab926`, `436915d193a47d4d`) are used again wherever their pages hold
+uploaded data: the audience shot loads 42 pack files, against 38 with the clamp rule. Verified with
+defaults:
+- audience shot, `rendfix-1870`: 0.055;
+- hall wide shot, `hallrendfix-1871`: bottom-third brightness 93.1, against 79.6 broken.
+
+This covers every texture kind and scene, not only the palace floors.
+
+Measuring tips from this investigation:
+- `--present-dump` (shadow mode, plus `pgs-frames.bin`, up to 18 MB a frame at 4x) slows the game
+  enough to stall it at scene loads, so it skips the fades it is meant to record. Prefer `cap:`
+  steps in quick succession.
+- `SUIKODEN_WINDOW_SHOT` counts window frames, not game frames, and each shot stalls the window.
+- `SUIKODEN_PROBE_DIR` puts an attempt folder elsewhere, for example on a Windows disk.
