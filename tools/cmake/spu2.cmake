@@ -61,6 +61,7 @@ function(suikoden_setup_spu2)
     # Registered as a game override: compiled into the runner, like the other override files.
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_audio.cpp")
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_upscale.cpp") # window upscaling (FSR 1)
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_colour.cpp") # colour pass (Vibrant)
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_framegen.cpp") # frame generation
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_movie_hd.cpp") # HD movies
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_turbo.cpp") # fast-forward, cutscene skip

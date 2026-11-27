@@ -69,6 +69,7 @@ void suikodenGsDispfbWrite(uint64_t) {}
 // Presentation: upscaling and frame generation (suikoden5_upscale.cpp, suikoden5_framegen.cpp).
 bool suikodenUpscaleDraw(Texture, Rectangle, Rectangle) { return false; }
 bool suikodenFramegenDraw(Texture, Rectangle, Rectangle) { return false; }
+void suikodenColourDraw(Texture tex, Rectangle src, Rectangle dst) { DrawTexturePro(tex, src, dst, Vector2{0.0f, 0.0f}, 0.0f, WHITE); }
 void suikodenFramegenBeforeUpdate(Texture, uint64_t) {}
 void suikodenFramegenAfterUpdate(Texture, uint64_t) {}
 void suikodenFramegenTest(Texture, uint64_t) {}

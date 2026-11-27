@@ -1948,5 +1948,23 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
                          (unsigned long long)key.clut, key.bits, uint32_t(t.TBP0));
     }
     markReplacedTbp(uint32_t(t.TBP0), bool(cached->second));
+    // SUIKODEN_HD_TRACE=1 (probe.sh --free sets it): one line whenever the replacement used at a
+    // TBP changes, with the game frame, so a wrong texture seen in play can be traced to the
+    // moment and the file it came from (DEVLOG "Queen's face: the Prince's outfit").
+    static const bool trace = [] { const char *v = std::getenv("SUIKODEN_HD_TRACE"); return v && v[0] == '1'; }();
+    if (trace && cached->second && !second)
+    {
+        static std::unordered_map<uint32_t, HdKey> lastAt;
+        auto it = lastAt.find(uint32_t(t.TBP0));
+        if (it == lastAt.end() || !(it->second == key))
+        {
+            lastAt[uint32_t(t.TBP0)] = key;
+            const auto file = g_hd.files.find(key);
+            std::fprintf(stderr, "[HDTRACE] flip %llu TBP %04x TBW %u %ux%u psm %02x CBP %04x -> %s\n",
+                         (unsigned long long)g_suikodenFlipCount.load(std::memory_order_relaxed), uint32_t(t.TBP0),
+                         uint32_t(t.TBW), 1u << tw, 1u << th, psm, g_suikodenPgsTexCbp,
+                         file != g_hd.files.end() ? file->second.filename().string().c_str() : "?");
+        }
+    }
     return cached->second;
 }

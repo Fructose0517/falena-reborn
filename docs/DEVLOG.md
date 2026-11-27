@@ -6668,3 +6668,112 @@ files contain none of the keys' strings (F4 fast-forward message, F6/F7 notices,
 variable); the development ones do. Only the development window loop calls the save-state hotkeys
 (the scripted `save:` step and the save-state code itself are in both). The development build still
 runs (`devkeys-1625`).
+
+## Vibrant colours (2026-11-26)
+
+User idea: a ReShade-style "more vibrant colours" option. PC Settings > Graphics > Colours:
+Original (default) or Vibrant (`SUIKODEN_COLOURS=vibrant`), applied live.
+
+`runtime/suikoden5_colour.cpp` holds one GLSL function, `grade()`:
+- vibrance as in ReShade's Vibrance.fx: the colour moves away from its luma by
+  `1 + saturation + vibrance * (1 - chroma)`, so dull colours gain more than saturated ones;
+- then a blend toward a smoothstep S-curve (`contrast`), which keeps black, mid grey and white.
+
+Defaults: vibrance 0.35, saturation 0.05, contrast 0.15. `SUIKODEN_VIBRANCE`, `SUIKODEN_SATURATION`
+and `SUIKODEN_CONTRAST` tune them. With colours off, all three uniforms are 0 and the function
+returns its input.
+
+The picture reaches the window by several routes, and all of them get the grade:
+- FSR's RCAS pass, the last pass of the upscaler (`grade()` is spliced into its source);
+- `suikodenColourDraw` for every other draw of the game picture: the bilinear fallback in the
+  window loop, the no-sharpening path, frame generation's pictures and the static 2D overlay of
+  frame interpolation.
+
+Window overlays (F3, toasts, the battle speed hint) are drawn after it and keep their colours.
+
+Checked with window shots at the same game frame (`SUIKODEN_WINDOW_SHOT`, 1920x1080):
+- forest (`col-original-1647`, `col-vibrant-1648`): mean HSV saturation 0.273 -> 0.369 (+35%);
+- bridge (`col-original-1643`, `col-vibrant-1644`): 0.290 -> 0.378 (+30%), luma spread
+  0.130 -> 0.132, fully clipped channels 1.45% -> 2.62% (bright water highlights).
+
+The street shots (`-1645`/`-1646`) fell on a black fade frame. The two forest shots are not framed
+identically (run-to-run timing).
+
+While building this, `runtime-integration.cmake` still listed `runtime/suikoden5_camera.cpp` from
+a third-person camera prototype that had since been undone (its source and hooks were gone); the
+line was removed so the build configures again.
+
+
+## User session 2026-11-26: Queen's face, lip-sync, sound (play-1650)
+
+The user played from boot to the palace audience (60 fps, geometric interpolation, Japanese
+voices, full screen 2560x1440, screen recording on, fast-forward used several times) and reported
+three things, with a recording of Arshtat's line "I wasn't quite so worried about the Prince...".
+
+### Queen's face: the Prince's outfit (not reproduced)
+
+In the recording, the Queen's face (not her eyes, which are a separate texture) shows an orange
+texture with white flame shapes and gold trim, sharp-edged: an HD replacement. The session's HD
+log has the Prince's outfit textures (`d6682da139131931-…-00006213`, `dc491f7fb5a89fff-…-00005993`,
+decoded with texture2ddecoder; BC3/BC7 inside DX10 DDS), which match it. Every frame of the 67 s
+shows it, and the interpolation statistics of those minutes show no in-between pictures (all
+"risky"), so it came from the main paraLLEl-GS instance.
+
+Not reproduced in seven attempts:
+- the palace state `solfalena-spu2` pressed through the audience (`queen-1651`, `-1652`);
+- a lockstep replay of the session's pad recording (`replay-1653`, `-1654`): it diverged at name
+  entry (the session used fast-forward), so it never reached the palace;
+- the route from `pre-boat` through boat, harbour and palace with the user's settings
+  (`route-1655`; its states p100-p300 are in `private/states/`);
+- fast-forward through the audience transition (`ffqueen-1656`);
+- 2560x1440 window from `pre-boat` (`harbour-snd-1661`), and from boot with fast-forward until frame
+  2200 as in the session, 2560x1440, through the audience to Lordlake (`boot-route-1668`: face
+  correct in both close-ups, no audio underruns).
+
+What was ruled out or checked:
+- paraLLEl-GS keys cached textures by register state (TEX0/TEX1/CLAMP/palette bank), not
+  content, and invalidates them on page writes; its CPU-upload shortcut only applies to textures of
+  one page (the face is 256x256 PSMT8, several pages).
+- The HD hook hashes the CPU VRAM on the GS worker, which receives the CPU uploads in stream order
+  with the batched paraLLEl-GS packets (every queued command flushes the batch first).
+- One ordering flaw was found, probably not this one: `GS::processNativePackedGIFPacket` hands its
+  packet to paraLLEl-GS after processing it, so register writes in it that change VRAM on the CPU
+  side (a TRXDIR=2 local copy) would be applied before that packet's draws. The traced scenes only
+  use host-to-local transfers.
+- The other way to get exactly this picture is the class of bug fixed in "Prince's cheek": a draw
+  that samples a streamed slot before its texture arrives (PATH3 order), which depends on DMA
+  timing and so could depend on host load.
+
+For the next occurrence, `tools/probe.sh --free` now records `[HDTRACE]` lines
+(`SUIKODEN_HD_TRACE=1`): one line whenever the replacement file used at a TBP changes, with the game
+frame. The Prince's outfit file moves between streamed slots constantly (3AE0 -> 3000 within two
+frames, `hdtrace-1664`), so the trace shows which slot the face used and when the wrong file
+arrived.
+
+### Lip-sync: the mouths follow the script, not the voice
+
+On the user's line, with every shown picture of the mouth dumped (`SUIKODEN_SHOW_DUMP_CROP`,
+`lipq-ja-1665`, `lipq-en-1666`): open-mouth frames 475 (Japanese voices) vs 476 (English),
+correlation 0.93 frame by frame, while the clips differ (EC000C_007_R 1.25 s vs 2.21 s,
+PC021C_012_R 5.52 s vs 6.05 s, EC000C_002_R 6.91 s vs 7.49 s). The mouth animation comes from the
+event script and ignores the voice. Whether the US release re-timed mouths for English (so the
+Japanese voices now play over English mouth timing) is not known; the Japanese disc's event data
+would tell. In the recording the "mouth" also flickered for a minute because the mouth shapes are
+regions of the (wrong) face texture.
+
+### Sound: clicks at underruns and drops
+
+The session log (no audio stats then) shows long slow stretches after the boat movie (17-24 ms per
+frame at 60 fps, lines 717-904) and 50+ `[CDSTALL]` after fast-forward was turned off during the
+movie (as in `boat-ffoff-1359..1361`). The recording's own sound has broadband clicks (vertical
+lines in its spectrogram) and the voice's resampling sizzle (energy to 18 kHz, DEVLOG "Voices
+checked"; PC Settings > Voice filter removes it). Our output path cut to silence on an underrun and
+jumped when it dropped queued samples on overflow; both are steps, heard as clicks.
+
+`runtime/suikoden5_audio.cpp` now bridges every break (underrun, drop, fast-forward start and end)
+with a 2 ms crossfade from the last sample played (`SUIKODEN_AUDIO_DECLICK=0` for the old
+behaviour; `[AUDIOQ]` counts them as "declicks"). `SUIKODEN_AUDIO_OUT_DUMP=FILE` records what the
+device plays. A 6-minute run with the user's settings and a 2560x1440 window from `pre-boat`
+(`harbour-snd-1661`) had 14 underruns and one 0.5 s drop; its game output showed no screech, only
+speech sibilants. `--free` now also records `played-audio.raw` and the audio stats, so the next
+screech can be found in what was actually played.

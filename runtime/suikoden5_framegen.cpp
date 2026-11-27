@@ -33,6 +33,7 @@ extern std::mutex g_suikodenToastMutex; // runtime/suikoden5_savestate.cpp
 extern std::string g_suikodenToast;
 extern std::atomic<int64_t> g_suikodenToastUntilMs;
 bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect); // runtime/suikoden5_upscale.cpp
+void suikodenColourDraw(Texture2D tex, Rectangle src, Rectangle dst);           // runtime/suikoden5_colour.cpp
 bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, int index, int &count); // runtime/suikoden5_pgs.cpp
 void suikodenPgsSetInterpolation(bool on);
 void suikodenPgsSetInterpolationCount(int count);
@@ -801,7 +802,7 @@ namespace
                 {
                     const Rectangle s2{l, t, r - l, b - t};
                     const Rectangle d2{dstRect.x + (l - srcRect.x) * kx, dstRect.y + (t - srcRect.y) * ky, (r - l) * kx, (b - t) * ky};
-                    DrawTexturePro(cur, s2, d2, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+                    suikodenColourDraw(cur, s2, d2);
                 }
                 cx = run;
             }
@@ -892,7 +893,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
             const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
             const Rectangle midRect{srcRect.x * kx, srcRect.y * ky + midShiftY(), srcRect.width * kx, srcRect.height * ky};
             if (!suikodenUpscaleDraw(g_fg.midTex, midRect, dstRect))
-                DrawTexturePro(g_fg.midTex, midRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+                suikodenColourDraw(g_fg.midTex, midRect, dstRect);
             drawStaticOverlay(cur, srcRect, dstRect);
             return true;
         }
@@ -965,7 +966,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
         const Rectangle midRect{srcRect.x * kx, srcRect.y * ky + midShiftY(), srcRect.width * kx, srcRect.height * ky};
         if (!suikodenUpscaleDraw(g_fg.midTex, midRect, dstRect))
-            DrawTexturePro(g_fg.midTex, midRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+            suikodenColourDraw(g_fg.midTex, midRect, dstRect);
         drawStaticOverlay(cur, srcRect, dstRect);
         return true;
     }
@@ -990,7 +991,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     countShown((uint64_t(1) << 63) | ++g_shownSerial); // every warped picture differs
     ++statGenerated;
     if (!suikodenUpscaleDraw(g_fg.out.rt.texture, srcRect, dstRect))
-        DrawTexturePro(g_fg.out.rt.texture, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        suikodenColourDraw(g_fg.out.rt.texture, srcRect, dstRect);
     return true;
 }
 

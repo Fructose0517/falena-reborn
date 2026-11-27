@@ -151,9 +151,10 @@ function(suikoden_attach_generated_code)
             // GPU renderer picture: FSR 1 upscale when the window is larger (runtime/suikoden5_upscale.cpp).
             bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect);
             bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect);
+            void suikodenColourDraw(Texture2D tex, Rectangle src, Rectangle dst); // runtime/suikoden5_colour.cpp
             if (!(suikodenPgsShown && (suikodenFramegenDraw(suikodenPgsTex, srcRect, dstRect) ||
                                        suikodenUpscaleDraw(suikodenPgsTex, srcRect, dstRect))))
-                DrawTexturePro(suikodenPgsShown ? suikodenPgsTex : frameTex, srcRect, dstRect, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+                suikodenColourDraw(suikodenPgsShown ? suikodenPgsTex : frameTex, srcRect, dstRect);
         }
         {
             extern std::atomic<float> g_suikodenFpsFlips;

@@ -29,6 +29,8 @@ bool suikodenFramegenEnabled();
 void suikodenFramegenSetEnabled(bool on);
 bool suikodenUpscaleFsr();                  // runtime/suikoden5_upscale.cpp
 void suikodenUpscaleSetFsr(bool on);
+bool suikodenColourOn();                    // runtime/suikoden5_colour.cpp
+void suikodenColourSet(bool on);
 bool &suikodenShowFps();                    // below (F3 and the menu)
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
@@ -119,6 +121,7 @@ namespace
         Volume,
         BattleSpeed,
         Prompts,
+        Colours,
     };
 
     struct Item
@@ -170,6 +173,7 @@ namespace
             {"Display", "Show frame rate", "SUIKODEN_SHOW_FPS", {{"Off", ""}, {"On", "1"}}, Live::ShowFps},
             {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart},
             {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart},
+            {"Graphics", "Colours", "SUIKODEN_COLOURS", {{"Original", ""}, {"Vibrant", "vibrant"}}, Live::Colours},
             {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart},
             {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation},
             {"Sound", "Volume", "SUIKODEN_VOLUME",
@@ -186,6 +190,8 @@ namespace
                 item.current = IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE) ? 1 : 0;
             else if (item.live == Live::Upscale)
                 item.current = suikodenUpscaleFsr() ? 0 : 1;
+            else if (item.live == Live::Colours)
+                item.current = suikodenColourOn() ? 1 : 0;
             else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
             else if (item.live == Live::Volume)
@@ -223,6 +229,9 @@ namespace
             break;
         case Live::Upscale:
             suikodenUpscaleSetFsr(item.current == 0);
+            break;
+        case Live::Colours:
+            suikodenColourSet(item.current == 1);
             break;
         case Live::ShowFps:
             suikodenShowFps() = item.current == 1;

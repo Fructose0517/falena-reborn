@@ -28,6 +28,11 @@ extern std::string g_suikodenToast;
 extern std::atomic<int64_t> g_suikodenToastUntilMs;
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
 
+// The colour pass (runtime/suikoden5_colour.cpp).
+const char *suikodenColourGlsl();
+void suikodenColourUniforms(Shader shader);
+void suikodenColourDraw(Texture2D tex, Rectangle src, Rectangle dst);
+
 namespace
 {
     void toast(const std::string &text)
@@ -154,6 +159,7 @@ out vec4 finalColor;
 uniform sampler2D texture0;
 uniform vec2 inputSize;
 uniform float sharpness; // exp2(-stops)
+//GRADE
 
 vec3 tap(ivec2 p) { return texelFetch(texture0, clamp(p, ivec2(0), ivec2(inputSize) - 1), 0).rgb; }
 
@@ -180,7 +186,8 @@ void main()
     float lobe = max(-(0.25 - 1.0 / 16.0), min(max(max(lobeRGB.r, lobeRGB.g), lobeRGB.b), 0.0)) * sharpness;
     lobe *= nz;
     float rcpL = 1.0 / (4.0 * lobe + 1.0);
-    finalColor = vec4(clamp((lobe * (b + d + f + h) + e) * rcpL, 0.0, 1.0), 1.0);
+    // The colour pass (runtime/suikoden5_colour.cpp) is applied here: RCAS is the last pass.
+    finalColor = vec4(grade(clamp((lobe * (b + d + f + h) + e) * rcpL, 0.0, 1.0)), 1.0);
 }
 )";
 
@@ -204,7 +211,9 @@ void main()
         if (const char *s = std::getenv("SUIKODEN_SHARPEN"); s && s[0])
             g_up.sharpenStops = static_cast<float>(std::atof(s));
         g_up.easu = LoadShaderFromMemory(nullptr, kEasu);
-        g_up.rcas = LoadShaderFromMemory(nullptr, kRcas);
+        std::string rcas = kRcas;
+        rcas.replace(rcas.find("//GRADE"), 7, suikodenColourGlsl());
+        g_up.rcas = LoadShaderFromMemory(nullptr, rcas.c_str());
         g_up.ok = IsShaderValid(g_up.easu) && IsShaderValid(g_up.rcas);
         if (!g_up.ok)
         {
@@ -331,12 +340,17 @@ bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2
         const float sharpness = std::exp2(-g_up.sharpenStops);
         SetShaderValue(g_up.rcas, g_up.rcasInputSize, outSize, SHADER_UNIFORM_VEC2);
         SetShaderValue(g_up.rcas, g_up.rcasSharpness, &sharpness, SHADER_UNIFORM_FLOAT);
+        suikodenColourUniforms(g_up.rcas);
     }
-    DrawTexturePro(g_up.target.texture, Rectangle{0.0f, 0.0f, static_cast<float>(outW), -static_cast<float>(outH)},
-                   Rectangle{std::round(dstRect.x), std::round(dstRect.y), static_cast<float>(outW), static_cast<float>(outH)},
-                   Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+    const Rectangle outSrc{0.0f, 0.0f, static_cast<float>(outW), -static_cast<float>(outH)};
+    const Rectangle outDst{std::round(dstRect.x), std::round(dstRect.y), static_cast<float>(outW), static_cast<float>(outH)};
     if (sharpen)
+    {
+        DrawTexturePro(g_up.target.texture, outSrc, outDst, Vector2{0.0f, 0.0f}, 0.0f, WHITE);
         EndShaderMode();
+    }
+    else
+        suikodenColourDraw(g_up.target.texture, outSrc, outDst);
     if (finalTarget)
         EndTextureMode();
     return true;

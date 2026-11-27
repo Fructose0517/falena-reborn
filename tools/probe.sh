@@ -45,7 +45,8 @@
 #   --game [SECS]    run the steps inside the game on emulated time (end with
 #                    "quit"); the host waits up to SECS (default 1200) for exit
 #   --free           play by hand: no time limit, the run ends when the window is
-#                    closed (Esc); -s / --skip-intro steps still run first
+#                    closed (Esc); -s / --skip-intro steps still run first; also
+#                    records audio stats, played-audio.raw and [HDTRACE] lines
 #   --load FILE|NAME start from a save state (script step save:NAME writes
 #                    <attempt>/NAME.state; F5 in the window writes quick.state, F9
 #                    loads it); a bare NAME means private/states/NAME.state
@@ -195,6 +196,14 @@ mkdir -p "$out"
 printf '%s\n' "$steps" >"$out/steps.txt"
 export SUIKODEN_PAD_RECORD="$out/pad.txt"
 export WSLENV="SUIKODEN_PAD_RECORD/p:${WSLENV:-}"
+if ((free)); then
+    # Play sessions keep what is needed to explain a glitch reported afterwards: the audio
+    # queue each second, what the speakers played (played-audio.raw, 48 kHz stereo s16le,
+    # ~12 MB a minute) and every change of HD texture per address (DEVLOG "Queen's face").
+    export SUIKODEN_AUDIO_STATS="${SUIKODEN_AUDIO_STATS:-1}" SUIKODEN_HD_TRACE="${SUIKODEN_HD_TRACE:-1}"
+    export SUIKODEN_AUDIO_OUT_DUMP="${SUIKODEN_AUDIO_OUT_DUMP:-$out/played-audio.raw}"
+    export WSLENV="SUIKODEN_AUDIO_STATS:SUIKODEN_HD_TRACE:SUIKODEN_AUDIO_OUT_DUMP/p:$WSLENV"
+fi
 if ((sound)); then
     export SUIKODEN_SPU2=1
     export WSLENV="SUIKODEN_SPU2:$WSLENV"
