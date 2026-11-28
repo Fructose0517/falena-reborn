@@ -90,6 +90,8 @@ namespace suikoden
             std::filesystem::path archive;
             if (const char *file = std::getenv("SUIKODEN_VOICES_FILE"); file && *file)
                 archive = file;
+            else if (const char *data = std::getenv("SUIKODEN_DATA_DIR"); data && *data) // (runtime/suikoden5_paths.h)
+                archive = std::filesystem::path(data) / "voices" / "ja" / "GEN5_ADX.AFS";
             else if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
                 archive = std::filesystem::path(local) / "Falena-Reborn" / "voices" / "ja" / "GEN5_ADX.AFS";
             std::ifstream meta(std::filesystem::path(archive).replace_extension(".json"));

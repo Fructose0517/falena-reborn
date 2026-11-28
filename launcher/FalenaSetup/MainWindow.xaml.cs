@@ -793,7 +793,7 @@ public partial class MainWindow : Window
             return oem.GetString(bytes, 0, count);
         }
     }
-    static async Task PumpLines(Stream stream, Action<string?> onLine)
+    internal static async Task PumpLines(Stream stream, Action<string?> onLine)
     {
         // Lines end at \n, \r\n or a lone \r (winget's progress), like StreamReader.ReadLine.
         var buffer = new byte[8192];

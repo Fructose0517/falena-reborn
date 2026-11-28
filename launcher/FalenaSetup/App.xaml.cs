@@ -5,9 +5,26 @@ namespace FalenaSetup;
 public partial class App : Application
 {
     // "FalenaRebornSetup --collect-logs": the zip of "Collect logs" without the window (support).
-    void App_Startup(object sender, StartupEventArgs e)
+    // "--prepare" / "--play": the windowless modes RecompLauncher runs (Cli.cs).
+    async void App_Startup(object sender, StartupEventArgs e)
     {
+        Cli.UseLauncherData();
         Paths.MigrateOldData();
+        if (e.Args.Contains("--prepare") || e.Args.Contains("--play"))
+        {
+            int code;
+            try
+            {
+                code = e.Args.Contains("--prepare") ? await Cli.Prepare(e.Args) : await Cli.Play(e.Args);
+            }
+            catch (Exception ex)
+            {
+                Console.Out.WriteLine("Falena Reborn Setup stopped: " + ex.Message);
+                code = 1;
+            }
+            Shutdown(code);
+            return;
+        }
         if (e.Args.Contains("--collect-logs"))
         {
             try

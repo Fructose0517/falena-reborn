@@ -20,6 +20,7 @@
 // game's own 2D (PS2 pixels are 1/480 of the height wide and 1/448 high). Without the pack (or
 // with SUIKODEN_HD_TEXTURES=0 or SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers
 // keep their plain panels.
+#include "suikoden5_paths.h"
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -73,10 +74,10 @@ namespace
     {
         if (const char *v = std::getenv("SUIKODEN_HD_DIR"); v && *v)
             return v;
-        const char *local = std::getenv("LOCALAPPDATA");
-        if (!local || !*local)
+        const auto data = suikodenDataDir(); // (SUIKODEN_DATA_DIR under RecompLauncher)
+        if (data.empty())
             return {};
-        return std::filesystem::path(local) / "Falena-Reborn" / "textures" / "SLUS-21291" / "replacements";
+        return data / "textures" / "SLUS-21291" / "replacements";
     }
 
     std::filesystem::path findFile(const std::filesystem::path &dir, const std::string &name)
