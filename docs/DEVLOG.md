@@ -7568,6 +7568,9 @@ as compressed OpenGL textures (`glCompressedTexImage2D` through `glfwGetProcAddr
 in OpenGL 4.2). Layout is in the game's 640x448 space mapped to the centred 4:3 area, so text and
 frame have the game's size. The quick-resume prompt uses the same panel (not captured yet).
 Without the pack (or `SUIKODEN_HD_TEXTURES=0`, `SUIKODEN_GAME_UI=0`) the plain panel stays.
+User report: Esc closed a hand-played probe at once. `tools/probe.sh` turned the dialog off for
+every run; it now stays on in `--free` runs and off only in scripted ones (`free-quit-2069`:
+asked, then quit).
 Captures: `quit-game-ui-2065` (next to the game's own text box: same frame, font and
 translucency), `quit-plain-2066` (fallback).
 

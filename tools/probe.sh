@@ -100,8 +100,6 @@ export SUIKODEN_DEBUG="${SUIKODEN_DEBUG:-1}"; export WSLENV="SUIKODEN_DEBUG:${WS
 # Quick resume (DEVLOG "Quick resume") is off in probes unless SUIKODEN_RESUME is given: probes must
 # neither stop at the resume prompt nor replace the player's resume.state.
 export SUIKODEN_RESUME="${SUIKODEN_RESUME:-0}"; export WSLENV="SUIKODEN_RESUME:${WSLENV:-}"
-# The quit dialog (DEVLOG "Quit dialog") is off too: Esc quits a probe at once.
-export SUIKODEN_QUIT_CONFIRM="${SUIKODEN_QUIT_CONFIRM:-0}"; export WSLENV="SUIKODEN_QUIT_CONFIRM:${WSLENV:-}"
 while (($#)); do
     case "$1" in
         -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;s/^#$//;p}' "$0"; exit 0 ;;
@@ -164,6 +162,10 @@ while (($#)); do
 done
 
 if ((free)) && ((!steps_given)); then steps=""; fi
+# The quit dialog (DEVLOG "Quit dialog") is off in scripted probes (Esc quits at once) and on in
+# --free runs played by hand, as for players. SUIKODEN_QUIT_CONFIRM overrides both.
+if ((free)); then quit_default=1; else quit_default=0; fi
+export SUIKODEN_QUIT_CONFIRM="${SUIKODEN_QUIT_CONFIRM:-$quit_default}"; export WSLENV="SUIKODEN_QUIT_CONFIRM:${WSLENV:-}"
 # --present-dump reads the CPU rasteriser's frames: run both renderers unless one was chosen.
 if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
     export SUIKODEN_PGS=shadow
