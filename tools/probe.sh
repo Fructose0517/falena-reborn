@@ -86,7 +86,10 @@
 # Steps (comma-separated). Host steps, wall-clock: wait:S, cap:NAME,
 # key:NAME[:MS]. With --game they run inside the game on emulated time and also
 # accept untilf:N (wait for game frame N), waitload (after --load), save:NAME
-# (<attempt>/NAME.state), key:NAME:#N (hold for N pad reads) and quit.
+# (<attempt>/NAME.state), key:NAME:#N (hold for N pad reads) and quit; also closeask (one close
+# request: the quit dialog), close (closes like the window, no dialog), dlog (opens the dialogue
+# log, writes dialogue-log.png) and toast:TEXT (shows an on-screen message; SUIKODEN_TOAST_SHOT=1
+# saves the window with it as toast-N.png).
 # Keys: ENTER=Start X=Cross C=Circle V=Triangle Z=Square TAB=Select, UP DOWN
 # LEFT RIGHT; combos with + (key:DOWN+LEFT:#300).
 set -euo pipefail

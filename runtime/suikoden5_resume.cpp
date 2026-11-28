@@ -90,9 +90,7 @@ namespace
         const float x = (640.0f - w) / 2.0f, y = (448.0f - h) / 2.0f;
         if (!suikodenUiBegin(width, height))
             return false; // no art: the plain panel draws its own dim layer
-        suikodenUiEnd();
         DrawRectangle(0, 0, width, height, Color{0, 0, 0, 110});
-        suikodenUiBegin(width, height);
         suikodenUiWindow(x, y, w, h);
         float cy = y + 24.0f;
         suikodenUiText(x + (w - suikodenUiTextWidth(title)) / 2.0f, cy, title, WHITE);

@@ -3,6 +3,9 @@
 // speaker, already expanded by the game ($N: the Prince's name) and in the game's Latin-1. The
 // window keeps the last kMaxEntries lines.
 //
+// Drawn with the game's window frame and font from the HD pack (runtime/suikoden5_game_ui.cpp);
+// without the pack, a plain panel with a Windows font.
+//
 // L (keyboard) or R3 (controller) opens the log; the game is paused meanwhile
 // (g_suikodenPauseGame). Up/Down scroll a line, Page Up/Page Down or L1/R1 a page, Home/End jump;
 // L, R3, Esc, Backspace or Circle close it. #Name# and [Place] keep the game's highlights.
@@ -495,7 +498,6 @@ namespace
         static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
         if (!on || !suikodenUiBegin(width, height))
             return false;
-        suikodenUiEnd();
         constexpr float wx = 32, wy = 18, ww = 576, wh = 412, lineH = 22;
         const float tx = wx + 24, top = wy + 46, bottom = wy + wh - 42, view = bottom - top;
         gameLayout(int((ww - 48) / 10));
@@ -506,7 +508,6 @@ namespace
         scrollInput(lineH, view, maxScroll);
 
         DrawRectangle(0, 0, width, height, Color{0, 0, 0, 130});
-        suikodenUiBegin(width, height);
         // Twice: the frame's fill is translucent (the game's boxes show the scene through it), and
         // the text underneath showed through a full-screen log (dlog-game-2080).
         suikodenUiWindow(wx, wy, ww, wh);

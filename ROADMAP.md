@@ -84,7 +84,7 @@ the next N frames against an uninterrupted run.
 | Texture uploads without a full barrier (~1,400/s, most frequent remaining) | todo; GS is no longer the limit (attempt 450) |
 | VIF1/VU1/GS front end on its own thread (EE thread is now the limit: ~1.1 s of each 2 s in VIF1 kicks) | todo; structural, as transformers-armada-recomp (GIF_STAT catch-up) |
 | IOP emulation on its own thread (~12% of the EE thread) | todo; structural |
-| On-screen FPS overlay (F3, `SUIKODEN_SHOW_FPS=1`) | done |
+| On-screen FPS overlay (F3, `SUIKODEN_SHOW_FPS=1`): players see only the number of pictures shown per second, top right (DEVLOG "Frame-rate counter"); development runs keep the detailed line | done |
 | GS rasterisation on a worker thread (`runtime/suikoden5_gs_async.cpp`) | done; with the VU1 work 3.2x VU1 throughput at the harbour (attempt 365); batching the queue was slower (373/374) |
 | VU1+VIF1 on a worker thread (MTVU-style) | set aside: the game reads GIF_STAT right after each VIF1 kick, so it would sync immediately (attempts 375-377) |
 | Block-level VU1 translation (`tools/vu1/vu1_blocks.py`, `runtime/suikoden5_vu1_lean.h`) | done but disabled by default: exact, no gain in game (attempt 378); engine floor ~40 ns per VU1 cycle |

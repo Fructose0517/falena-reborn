@@ -102,7 +102,9 @@ game there. Run it again at any time to rebuild, change the disc or collect logs
 | Tab | Select |
 
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
-full screen and F3 shows the frame rate.
+full screen. F3 shows the frame rate at the top right: the number of pictures reaching the screen
+each second, in-between pictures included when frame interpolation is on. Closing the window
+(its X button, Alt+F4 or Esc) asks before quitting and shows when your place was last auto-saved.
 
 **Auto-save:** after every scene change (and when you close the window) the game saves your
 place; the next start offers to resume there. It does not replace the game's own save points.
@@ -113,9 +115,9 @@ dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/D
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-button prompts, window mode and size, aspect ratio, upscaling, rendering resolution, HD textures,
-colours (Original or a more vivid Vibrant),
-frame rate, frame interpolation, volume and the voice language. They are saved in
+auto-save, button prompts, window mode and size, aspect ratio, upscaling, rendering resolution,
+HD textures, colours (Original or a more vivid Vibrant), colour-blind modes (protanopia,
+deuteranopia, tritanopia), frame rate, frame interpolation and the voice language. They are saved in
 `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
