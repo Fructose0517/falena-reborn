@@ -236,10 +236,9 @@ if ((free)); then
     export SUIKODEN_AUDIO_OUT_DUMP="${SUIKODEN_AUDIO_OUT_DUMP:-$out/played-audio.raw}"
     export WSLENV="SUIKODEN_AUDIO_STATS:SUIKODEN_HD_TRACE:SUIKODEN_AUDIO_OUT_DUMP/p:$WSLENV"
 fi
-if ((sound)); then
-    export SUIKODEN_SPU2=1
-    export WSLENV="SUIKODEN_SPU2:$WSLENV"
-fi
+# The game has sound by default (SUIKODEN_SPU2=0 turns the model off): --no-sound says so.
+if ((sound)); then export SUIKODEN_SPU2=1; else export SUIKODEN_SPU2=0; fi
+export WSLENV="SUIKODEN_SPU2:$WSLENV"
 if [[ -n "$load_state" ]]; then
     export SUIKODEN_LOAD_STATE="$load_state"
     export WSLENV="SUIKODEN_LOAD_STATE/p:$WSLENV"

@@ -1,4 +1,4 @@
-// Host playback of the SPU2 model's output (SUIKODEN_SPU2=1; SUIKODEN_AUDIO=0 keeps the
+// Host playback of the SPU2 model's output (on by default, SUIKODEN_SPU2=0 off; SUIKODEN_AUDIO=0 keeps the
 // device closed; SUIKODEN_AUDIO_DUMP=FILE also writes the raw samples). The IOP emulator hands interleaved stereo 16-bit samples at 48 kHz to
 // g_suikodenAudioSink (runtime/suikoden5_spu2_glue.cpp) in bursts, at the emulated
 // machine's pace; a raylib audio stream pulls them steadily.
