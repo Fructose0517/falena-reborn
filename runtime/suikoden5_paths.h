@@ -5,6 +5,7 @@
 // SUIKODEN_DATA_DIR replaces the folder (RecompLauncher's {data}, set by the setup exe's --play;
 // DEVLOG "RecompLauncher"): nothing is moved then.
 #pragma once
+#include "suikoden5_switch.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -14,7 +15,7 @@ inline std::filesystem::path suikodenDataDir()
 {
     namespace fs = std::filesystem;
     static const fs::path dir = [] {
-        if (const char *data = std::getenv("SUIKODEN_DATA_DIR"); data && data[0])
+        if (const char *data = suikodenSwitch(suikoden_switch::DATA_DIR); data && data[0])
         {
             std::error_code ec;
             fs::create_directories(data, ec);

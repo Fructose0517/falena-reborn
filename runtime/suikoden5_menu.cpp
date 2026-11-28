@@ -8,6 +8,7 @@
 // SUIKODEN_SETTINGS names; nothing is written with SUIKODEN_SETTINGS=0); choosing an option's
 // default removes its line. Options marked "restart" take effect at the next start; the others
 // apply at once.
+#include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include <algorithm>
 #include <atomic>
@@ -46,7 +47,7 @@ namespace
 
     std::string settingsPath()
     {
-        if (const char *v = std::getenv("SUIKODEN_SETTINGS"); v && v[0])
+        if (const char *v = suikodenSwitch(suikoden_switch::SETTINGS); v && v[0])
             return std::strcmp(v, "0") == 0 ? std::string() : std::string(v);
         if (const auto dir = suikodenDataDir(); !dir.empty())
             return (dir / "settings.ini").string();
@@ -160,7 +161,7 @@ namespace
 
     float volumeFromEnv()
     {
-        const char *v = std::getenv("SUIKODEN_VOLUME");
+        const char *v = suikodenSwitch(suikoden_switch::VOLUME);
         return v && v[0] ? std::clamp(float(std::atof(v)) / 100.0f, 0.0f, 1.0f) : 1.0f;
     }
 
@@ -285,13 +286,13 @@ namespace
         if (done)
             return;
         done = true;
-        if (const char *v = std::getenv("SUIKODEN_WINDOW_SIZE"); v && v[0] && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
+        if (const char *v = suikodenSwitch(suikoden_switch::WINDOW_SIZE); v && v[0] && !IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))
         {
             int w = 0, h = 0;
             if (std::sscanf(v, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
                 SetWindowSize(w, h);
         }
-        if (std::getenv("SUIKODEN_VOLUME"))
+        if (suikodenSwitchSet(suikoden_switch::VOLUME))
             SetMasterVolume(volumeFromEnv());
     }
 
@@ -378,7 +379,7 @@ namespace
 
 bool &suikodenShowFps()
 {
-    static bool show = [] { const char *v = std::getenv("SUIKODEN_SHOW_FPS"); return v && v[0] == '1'; }();
+    static bool show = [] { const char *v = suikodenSwitch(suikoden_switch::SHOW_FPS); return v && v[0] == '1'; }();
     return show;
 }
 

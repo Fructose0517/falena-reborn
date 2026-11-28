@@ -16,6 +16,7 @@
 // answer while skipping. Sound is muted while either is active (the stream would run N times
 // too fast). Scripted probe input does not go through this filter.
 
+#include "suikoden5_switch.h"
 #include <atomic>
 #include <algorithm>
 #include <cstring>
@@ -80,7 +81,7 @@ namespace
     // remembered in settings.ini (SUIKODEN_BATTLE_SPEED). Sound keeps its pitch; the audio output
     // drops what it cannot play (user decision).
     std::atomic<int> g_battleSpeed{[] {
-        const char *v = std::getenv("SUIKODEN_BATTLE_SPEED");
+        const char *v = suikodenSwitch(suikoden_switch::BATTLE_SPEED);
         const int n = v && v[0] ? std::atoi(v) : 1;
         return n < 1 ? 1 : (n > 3 ? 3 : n);
     }()};
@@ -132,7 +133,7 @@ namespace
     void updateSpeed()
     {
         static const int turbo = envInt("SUIKODEN_TURBO_SPEED", 3, 1, 16);
-        static const int skip = envInt("SUIKODEN_SKIP_SPEED", 4, 1, 16);
+        static const int skip = suikodenSwitchInt(suikoden_switch::SKIP_SPEED, 4, 1, 16);
         bool fast = false;
         int speed = baseSpeed();
         if (IsWindowReady())
@@ -171,7 +172,7 @@ float suikodenSkipHoldProgress()
     const int64_t sinceNs = g_holdSinceNs.load(std::memory_order_relaxed);
     if (sinceNs == 0)
         return -1.0f;
-    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 3000, 0, 10000);
+    static const int holdMs = suikodenSwitchInt(suikoden_switch::SKIP_HOLD_MS, 3000, 0, 10000);
     const int64_t nowNs = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const int64_t ms = (nowNs - sinceNs) / 1000000;
     return holdMs > 0 ? std::min(1.0f, float(ms) / float(holdMs)) : 1.0f;
@@ -320,7 +321,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
                     toast(next == 1 ? "Battle speed: normal" : (next == 2 ? "Battle speed: x2" : "Battle speed: x3"));
                 std::fprintf(stderr, "[BATTLE] speed x%d (buttons %04x)\n", next, unsigned(buttons));
                 const char value[2] = {char('0' + next), 0};
-                suikodenWriteSettingValue("SUIKODEN_BATTLE_SPEED", next == 1 ? "" : value);
+                suikodenWriteSettingValue(suikoden_switch::BATTLE_SPEED.name, next == 1 ? "" : value);
             }
             buttons = static_cast<uint16_t>(buttons & ~kL2);
         }
@@ -330,14 +331,14 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
     // item, ROADMAP); Start then reaches the game directly. SUIKODEN_SKIP=1 (or a
     // SUIKODEN_SKIP_TEST) turns the hold-Start skip on.
     static const bool enabled = [] {
-        const char *v = std::getenv("SUIKODEN_SKIP");
+        const char *v = suikodenSwitch(suikoden_switch::SKIP);
         const char *t = std::getenv("SUIKODEN_SKIP_TEST");
         return (v && v[0] == '1') || (t && t[0]);
     }();
     if (!enabled)
         return buttons;
     constexpr uint16_t kStart = 0x0008u, kCross = 0x4000u;
-    static const int holdMs = envInt("SUIKODEN_SKIP_HOLD_MS", 3000, 0, 10000);
+    static const int holdMs = suikodenSwitchInt(suikoden_switch::SKIP_HOLD_MS, 3000, 0, 10000);
     // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls
     // (the filter runs ~6 times per game pad read).
     static const std::pair<uint64_t, uint64_t> test = [] {
@@ -619,7 +620,7 @@ void suikodenSetBattleSpeed(int speed)
 // any input: a connected gamepad counts as used (its type by name), else the keyboard.
 std::atomic<int> g_suikodenInputDevice{-1};
 std::atomic<int> g_suikodenPromptStyle{[] {
-    const char *v = std::getenv("SUIKODEN_BUTTON_PROMPTS");
+    const char *v = suikodenSwitch(suikoden_switch::BUTTON_PROMPTS);
     if (!v || !v[0])
         return -1;
     return v[0] == 'k' ? 0 : (v[0] == 'p' ? 2 : (v[0] == 'x' ? 1 : -1));

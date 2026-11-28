@@ -13,20 +13,34 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 QUOTED = re.compile(r'\\?"(SUIKODEN_[A-Z0-9_]+)\\?"')
+TOKEN = re.compile(r"suikoden_switch::([A-Z0-9_]+)")
+GENERATED = {"suikoden5_switches.inc", "suikoden5_switch_list.inc", "suikoden5_switch.h"}
 
 
 def registry():
     return json.loads((ROOT / "runtime" / "switches.json").read_text(encoding="utf-8"))["switches"]
 
 
-def names_in_code():
-    """Switch names quoted in runtime code and in the C++ the build patches insert."""
+def code_files():
+    files = [p for p in (ROOT / "runtime").rglob("*") if p.suffix in {".cpp", ".h"} and p.name not in GENERATED]
+    return files + sorted((ROOT / "tools" / "cmake").glob("*.cmake")) + sorted((ROOT / "tools" / "cmake").glob("*.h"))
+
+
+def quoted_in_code():
+    """Switch names written as string literals (raw getenv and the like) in runtime code and patches."""
     found = {}
-    files = [p for p in (ROOT / "runtime").rglob("*") if p.suffix in {".cpp", ".h"}]
-    files += sorted((ROOT / "tools" / "cmake").glob("*.cmake")) + sorted((ROOT / "tools" / "cmake").glob("*.h"))
-    for path in files:
+    for path in code_files():
         for name in QUOTED.findall(path.read_text(encoding="utf-8", errors="replace")):
             found.setdefault(name, str(path.relative_to(ROOT)))
+    return found
+
+
+def names_in_code():
+    """Switch names the code reads: string literals and the reader's suikoden_switch:: constants."""
+    found = quoted_in_code()
+    for path in code_files():
+        for short in TOKEN.findall(path.read_text(encoding="utf-8", errors="replace")):
+            found.setdefault("SUIKODEN_" + short, str(path.relative_to(ROOT)))
     return found
 
 
@@ -45,6 +59,20 @@ class SwitchRegistryTest(unittest.TestCase):
         used = names_in_code()
         stale = [e["name"] for e in registry() if e["tier"] != "player" and e["name"] not in used]
         self.assertEqual(stale, [], "no code reads these any more: remove them from runtime/switches.json")
+
+    def test_non_debug_switches_use_the_reader(self):
+        # Player, experimental and system switches are read with suikodenSwitch(suikoden_switch::NAME)
+        # (runtime/suikoden5_switch.h), never as a string: a typo then fails to compile.
+        tiers = {e["name"]: e["tier"] for e in registry()}
+        raw = {n: where for n, where in quoted_in_code().items() if tiers.get(n, "debug") != "debug"}
+        self.assertEqual(raw, {}, "read these through runtime/suikoden5_switch.h")
+
+    def test_player_docs_name_only_player_facing_switches(self):
+        tiers = {e["name"]: e["tier"] for e in registry()}
+        docs = [ROOT / "README.md"] + sorted((ROOT / "docs" / "release-notes").glob("*.md"))
+        wrong = {(d.name, n) for d in docs for n in re.findall(r"SUIKODEN_[A-Z0-9_]+", d.read_text(encoding="utf-8"))
+                 if tiers.get(n) not in {"player", "experimental"}}
+        self.assertEqual(wrong, set(), "player documents mention debug, system or unknown switches")
 
     def test_readme_names_every_player_setting(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8").lower()

@@ -13,6 +13,7 @@
 // SUIKODEN_FRAMEGEN_TEST=FLIP (with SUIKODEN_VRAM_DUMP_DIR, best with SUIKODEN_FPS60=1):
 // pictures FLIP and FLIP+2 are interpolated at the midpoint and compared with the real
 // picture FLIP+1 and with a plain 50% blend (PSNR printed, PNGs written).
+#include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -279,7 +280,7 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
     void init()
     {
         g_fg.tried = true;
-        const char *v = std::getenv("SUIKODEN_FRAMEGEN");
+        const char *v = suikodenSwitch(suikoden_switch::FRAMEGEN);
         g_fg.geometry = v && (std::strcmp(v, "geometry") == 0 || std::strcmp(v, "2") == 0);
         g_fg.enabled = v && (v[0] == '1' || g_fg.geometry);
         g_fg.copy = load(kCopy);

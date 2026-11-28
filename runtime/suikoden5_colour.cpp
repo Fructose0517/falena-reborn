@@ -17,6 +17,7 @@
 // The same GLSL function runs in two places: at the end of FSR's RCAS pass
 // (runtime/suikoden5_upscale.cpp) and in a plain bilinear shader that the other picture draws use
 // (suikodenColourDraw: the bilinear fallback, frame generation and its static 2D overlay).
+#include "suikoden5_switch.h"
 #include "raylib.h"
 
 #include <cstdio>
@@ -104,14 +105,14 @@ void main()
     void init()
     {
         g_colour.tried = true;
-        const char *mode = std::getenv("SUIKODEN_COLOURS");
+        const char *mode = suikodenSwitch(suikoden_switch::COLOURS);
         g_colour.on = mode && std::strcmp(mode, "vibrant") == 0;
-        g_colour.vibrance = envFloat("SUIKODEN_VIBRANCE", g_colour.vibrance);
-        g_colour.saturation = envFloat("SUIKODEN_SATURATION", g_colour.saturation);
-        g_colour.contrast = envFloat("SUIKODEN_CONTRAST", g_colour.contrast);
-        if (const char *cb = std::getenv("SUIKODEN_COLOUR_BLIND"); cb && cb[0])
+        g_colour.vibrance = suikodenSwitchFloat(suikoden_switch::VIBRANCE, g_colour.vibrance);
+        g_colour.saturation = suikodenSwitchFloat(suikoden_switch::SATURATION, g_colour.saturation);
+        g_colour.contrast = suikodenSwitchFloat(suikoden_switch::CONTRAST, g_colour.contrast);
+        if (const char *cb = suikodenSwitch(suikoden_switch::COLOUR_BLIND); cb && cb[0])
             g_colour.cvd = std::strcmp(cb, "protan") == 0 ? 1 : std::strcmp(cb, "deutan") == 0 ? 2 : std::strcmp(cb, "tritan") == 0 ? 3 : 0;
-        g_colour.cvdStrength = envFloat("SUIKODEN_COLOUR_BLIND_STRENGTH", g_colour.cvdStrength);
+        g_colour.cvdStrength = suikodenSwitchFloat(suikoden_switch::COLOUR_BLIND_STRENGTH, g_colour.cvdStrength);
         if (const char *v = std::getenv("SUIKODEN_COLOUR_BLIND_SIMULATE"); v && v[0] == '1')
             g_colour.cvdStrength = -1.0f;
         std::string source = kDrawShader;

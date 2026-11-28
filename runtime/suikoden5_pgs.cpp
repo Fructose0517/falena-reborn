@@ -11,6 +11,7 @@
 // SUIKODEN_PGS=present shows its picture in the window; SUIKODEN_PGS=gpu also stops the CPU
 // rasteriser's drawing (DEVLOG "GPU renderer: paraLLEl-GS", GPU-only mode).
 // SUIKODEN_PGS_SS=1|2|4|8|16 sets its supersampling (4 and up scan out at twice the size).
+#include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include "context.hpp"
 #include "device.hpp"
@@ -181,7 +182,7 @@ namespace
         // 4x output (DEVLOG "4x output"): the scanout keeps all 16 samples of the ordered x16 grid
         // (2560x1792) instead of averaging them 2x2. Default with x16; SUIKODEN_PGS_4X=0 for 2x.
         {
-            const char *v = std::getenv("SUIKODEN_PGS_4X");
+            const char *v = suikodenSwitch(suikoden_switch::PGS_4X);
             const bool want = !(v && v[0] == '0');
             g_suikodenPgsOutputScale = want && factor == 16 ? 4 : 2;
             options.ordered_super_sampling = true;
@@ -1685,7 +1686,7 @@ namespace
         const char *log = std::getenv("SUIKODEN_HD_LOG");
         g_hd.log = log && log[0] == '1';
         std::filesystem::path dir;
-        const char *env = std::getenv("SUIKODEN_HD_TEXTURES");
+        const char *env = suikodenSwitch(suikoden_switch::HD_TEXTURES);
         if (env && env[0] == '0' && env[1] == 0)
             return;
         if (env && env[0])

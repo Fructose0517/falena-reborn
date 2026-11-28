@@ -2,10 +2,10 @@ function(suikoden_patch_runtime_disc_image input output)
     file(READ "${input}" source)
     suikoden_replace_once(source
         "#include \"ps2_runtime.h\""
-        "#include \"ps2_runtime.h\"\n#include <cstdlib>")
+        "#include \"ps2_runtime.h\"\n#include <cstdlib>\n#include \"suikoden5_switch.h\"")
     suikoden_replace_once(source
         "    setIoPaths(paths);\n}\n\nnamespace\n{\n    bool generatedFunctionTableSlot"
-        "    if (const char *image = std::getenv(\"SUIKODEN_DISC_IMAGE\"); image && *image)\n        paths.cdImage = std::filesystem::path(image);\n    setIoPaths(paths);\n}\n\nnamespace\n{\n    bool generatedFunctionTableSlot")
+        "    if (const char *image = suikodenSwitch(suikoden_switch::DISC_IMAGE); image && *image)\n        paths.cdImage = std::filesystem::path(image);\n    setIoPaths(paths);\n}\n\nnamespace\n{\n    bool generatedFunctionTableSlot")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
     endif()

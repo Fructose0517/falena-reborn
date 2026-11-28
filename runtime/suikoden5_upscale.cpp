@@ -11,6 +11,7 @@
 // SUIKODEN_UPSCALE=fsr (default) | bilinear; SUIKODEN_SHARPEN=STOPS (RCAS sharpness, 0 = most,
 // default 0.25; a negative value disables RCAS). F6 toggles FSR and bilinear in the window.
 // Only the GPU renderer's picture is upscaled, and only when the window is larger than it.
+#include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -206,9 +207,9 @@ void main()
     void init()
     {
         g_up.tried = true;
-        const char *mode = std::getenv("SUIKODEN_UPSCALE");
+        const char *mode = suikodenSwitch(suikoden_switch::UPSCALE);
         g_up.fsr = !(mode && std::string(mode) == "bilinear");
-        if (const char *s = std::getenv("SUIKODEN_SHARPEN"); s && s[0])
+        if (const char *s = suikodenSwitch(suikoden_switch::SHARPEN); s && s[0])
             g_up.sharpenStops = static_cast<float>(std::atof(s));
         g_up.easu = LoadShaderFromMemory(nullptr, kEasu);
         std::string rcas = kRcas;

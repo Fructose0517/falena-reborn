@@ -1,12 +1,13 @@
 function(suikoden_patch_experimental_cd_service runtime_root)
     set(stubs "${runtime_root}/src/lib/Kernel/Stubs")
     file(READ "${stubs}/SIF.cpp" sif)
+    suikoden_replace_once(sif "#include \"SIF.h\"" "#include \"SIF.h\"\n#include \"suikoden5_switch.h\"")
     suikoden_replace_once(sif
         "    void sceSifRebootIop(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)\n    {\n        PS2IopTransport::reset(runtime);\n        setReturnS32(ctx, 1);"
         [=[    void sceSifRebootIop(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         PS2IopTransport::reset(runtime);
-        const char *enabled = std::getenv("SUIKODEN_EXPERIMENTAL_CDVD");
+        const char *enabled = suikodenSwitch(suikoden_switch::EXPERIMENTAL_CDVD);
         if (enabled && std::string_view(enabled) == "1")
         {
             const std::string image = readPs2CStringBounded(rdram, getRegU32(ctx, 4), 260);

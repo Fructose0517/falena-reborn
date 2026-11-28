@@ -20,6 +20,7 @@
 // game's own 2D (PS2 pixels are 1/480 of the height wide and 1/448 high). Without the pack (or
 // with SUIKODEN_HD_TEXTURES=0 or SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers
 // keep their plain panels.
+#include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -185,7 +186,7 @@ namespace
     {
         g_ui.tried = true;
         const char *off = std::getenv("SUIKODEN_GAME_UI");
-        const char *hd = std::getenv("SUIKODEN_HD_TEXTURES");
+        const char *hd = suikodenSwitch(suikoden_switch::HD_TEXTURES);
         if ((off && off[0] == '0') || (hd && hd[0] == '0'))
             return false;
         const std::filesystem::path dir = packDir();

@@ -7,6 +7,7 @@
 //
 // Applied in the library initialisation segment, before the ordinary static initialisers of
 // the other files, some of which read their variables at startup.
+#include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include <cctype>
 #include <cstdio>
@@ -46,7 +47,7 @@ namespace
         Settings()
         {
             std::string path;
-            if (const char *v = std::getenv("SUIKODEN_SETTINGS"); v && v[0])
+            if (const char *v = suikodenSwitch(suikoden_switch::SETTINGS); v && v[0])
             {
                 if (std::strcmp(v, "0") == 0)
                     return;

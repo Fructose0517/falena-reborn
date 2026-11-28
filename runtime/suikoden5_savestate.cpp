@@ -23,6 +23,7 @@
 // decision 2026-11-28, DEVLOG "Quick resume and auto-save hidden for v0.1.0"); the auto-save
 // below needs it too.
 
+#include "suikoden5_switch.h"
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
 #include "ps2_iop_host.h"
@@ -110,7 +111,7 @@ std::atomic<bool> g_suikodenPauseGame{false};
 // Quick resume and auto-save are experimental (hidden for v0.1.0): only SUIKODEN_RESUME=1 turns them on.
 bool suikodenResumeExperimental()
 {
-    static const bool on = [] { const char *v = std::getenv("SUIKODEN_RESUME"); return v && std::strcmp(v, "1") == 0; }();
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::RESUME); return v && std::strcmp(v, "1") == 0; }();
     return on;
 }
 
@@ -140,7 +141,7 @@ namespace
         static Resume *r = [] {
             Resume *out = new Resume;
             out->enabled = suikodenResumeExperimental();
-            if (const char *v = std::getenv("SUIKODEN_RESUME_FILE"); v && v[0])
+            if (const char *v = suikodenSwitch(suikoden_switch::RESUME_FILE); v && v[0])
                 out->path = v;
             else if (const auto dir = suikodenDataDir(); !dir.empty())
                 out->path = (dir / "resume.state").string();
@@ -153,7 +154,7 @@ namespace
 
 // Auto-save after scene changes (DEVLOG "Auto-save"): only with the experimental quick resume
 // (SUIKODEN_RESUME=1); then PC Settings > Gameplay > Auto-save, SUIKODEN_AUTOSAVE=0 off. Live.
-std::atomic<bool> g_suikodenAutoSave{[] { const char *v = std::getenv("SUIKODEN_AUTOSAVE"); return !(v && v[0] == '0'); }()};
+std::atomic<bool> g_suikodenAutoSave{[] { const char *v = suikodenSwitch(suikoden_switch::AUTOSAVE); return !(v && v[0] == '0'); }()};
 void suikodenAutoSaveSet(bool on)
 {
     g_suikodenAutoSave.store(on, std::memory_order_release);

@@ -175,7 +175,7 @@ function(suikoden_attach_generated_code)
                 if (!fullscreenChecked)
                 {
                     fullscreenChecked = true;
-                    const char *v = std::getenv("SUIKODEN_FULLSCREEN");
+                    const char *v = suikodenSwitch(suikoden_switch::FULLSCREEN);
                     if (v && v[0] == '1')
                         ToggleBorderlessWindowed();
                 }
@@ -1008,6 +1008,9 @@ static void suikodenCountFrames(uint64_t dispfb1)
     target_sources(ps2_runtime PRIVATE "${patched_source}" "${patched_thread}" "${patched_scheduler}"
         "${patched_rpc}")
     target_include_directories(ps2_runtime PRIVATE "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib")
+    # runtime/suikoden5_switch.h (the switch reader) for the patched runtime sources; ps2_iop gets it
+    # in tools/cmake/iop-cd-buffer.cmake.
+    target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
 
     # Test and tool executables: the game-side hooks of ps2_runtime as no-ops
     # (tests/runtime-hook-stubs.cpp; the game links runtime/suikoden5_*.cpp).

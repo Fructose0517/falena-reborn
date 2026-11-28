@@ -17,6 +17,7 @@
 // underrun, samples dropped on overflow, the end of fast-forward) is bridged by a 2 ms
 // crossfade from the last sample played, instead of a step that is heard as a click.
 // SUIKODEN_AUDIO_OUT_DUMP=FILE writes what the device plays (raw 48 kHz stereo s16le).
+#include "suikoden5_switch.h"
 #include "raylib.h"
 
 #include <algorithm>
@@ -59,7 +60,7 @@ namespace
     size_t targetFrames()
     {
         static const size_t target = [] {
-            const char *v = std::getenv("SUIKODEN_AUDIO_LATENCY_MS");
+            const char *v = suikodenSwitch(suikoden_switch::AUDIO_LATENCY_MS);
             const double ms = v && v[0] ? std::atof(v) : 60.0;
             return size_t(std::clamp(ms, 5.0, 200.0) * kRate / 1000.0);
         }();

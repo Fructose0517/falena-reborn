@@ -20,6 +20,7 @@
 // still busy (the caller retries every frame). The caller tells what the string is: the show-
 // message command (return 0x24DBE4) sets the text, 0x258294 / 0x2522CC the speaker's name box.
 // Successful calls are passed to runtime/suikoden5_dialogue_log.cpp with the last name set.
+#include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 
 #include <algorithm>
@@ -114,7 +115,7 @@ namespace
 
     void loadPatch()
     {
-        const char *path = std::getenv("SUIKODEN_TEXT_PATCH");
+        const char *path = suikodenSwitch(suikoden_switch::TEXT_PATCH);
         if (!path || !path[0])
             return;
         std::ifstream in(path, std::ios::binary);

@@ -16,6 +16,7 @@
 
 extern "C"
 {
+#include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -273,7 +274,7 @@ namespace
 
     fs::path defaultDir()
     {
-        if (const char *v = std::getenv("SUIKODEN_HD_MOVIES_DIR"); v && *v)
+        if (const char *v = suikodenSwitch(suikoden_switch::HD_MOVIES_DIR); v && *v)
             return fs::path(v);
         if (const auto dir = suikodenDataDir(); !dir.empty())
             return dir / "movies";
@@ -287,7 +288,7 @@ namespace
         g_state.initialised = true;
         // Opt-in since 2026-11-24 (user decision: original movies by default; upscaling and
         // outpainting are a later, low-priority item, ROADMAP).
-        const char *v = std::getenv("SUIKODEN_HD_MOVIES");
+        const char *v = suikodenSwitch(suikoden_switch::HD_MOVIES);
         if (!(v && v[0] == '1'))
             return;
         g_state.dir = defaultDir();

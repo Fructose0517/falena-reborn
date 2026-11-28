@@ -361,5 +361,6 @@ function(suikoden_patch_iop_cd_buffer iop_root)
     target_include_directories(ps2_iop PRIVATE
         "${iop_root}/src/emulator"
         "${iop_root}/src/emulator/imports"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime") # disc-voices.h reads switches (runtime/suikoden5_switch.h)
 endfunction()

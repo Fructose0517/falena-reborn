@@ -8,6 +8,7 @@
 // driver). Module loading is already handled by runtime bindings; these route
 // stop/unload to the same runtime module state instead of an absent RPC server.
 
+#include "suikoden5_switch.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
@@ -60,7 +61,7 @@ uint32_t suikodenFadeOutStart(uint8_t *rdram)
 // 16:9 (default; SUIKODEN_WIDESCREEN=0 for 4:3): read by the generated code at 0x1B8820 and
 // 0x256E08 (tools/project.py fix_widescreen) and by the window's display aspect.
 // Default on since 2026-11-23 (user decision); SUIKODEN_WIDESCREEN=0 gives the original 4:3.
-int g_suikodenWidescreen = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN"); return v && v[0] == '0' ? 0 : 1; }();
+int g_suikodenWidescreen = [] { const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN); return v && v[0] == '0' ? 0 : 1; }();
 
 namespace
 {
@@ -267,7 +268,7 @@ namespace
 
     bool fps60Enabled()
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_FPS60"); return v && v[0] == '1'; }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::FPS60); return v && v[0] == '1'; }();
         return enabled;
     }
 
@@ -366,7 +367,7 @@ namespace
         suikoden5BattleHintApply(runtime);
         void suikoden5TextApply(PS2Runtime &runtime); // runtime/suikoden5_text.cpp
         suikoden5TextApply(runtime);
-        if (const char *v = std::getenv("SUIKODEN_TEXT_LANGUAGE"); v && v[0] >= '1' && v[0] <= '4' && v[1] == 0)
+        if (const char *v = suikodenSwitch(suikoden_switch::TEXT_LANGUAGE); v && v[0] >= '1' && v[0] <= '4' && v[1] == 0)
         {
             g_textLanguage = v[0] - '0';
             runtime.replaceFunction(kLanguage, &languageOverride);

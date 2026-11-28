@@ -10,6 +10,7 @@
 // movies/NAME.pcm, at the places listed in movies/NAME.map (tools/jp_voices.py, "Movies").
 
 #include <cstdint>
+#include "suikoden5_switch.h" // runtime/ (DEVLOG "Switch registry")
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -85,12 +86,12 @@ namespace suikoden
     {
         static DiscVoices voices;
         static const bool loaded = [](DiscVoices &v) {
-            const char *language = std::getenv("SUIKODEN_VOICES");
+            const char *language = suikodenSwitch(suikoden_switch::VOICES);
             const bool japanese = language && std::strcmp(language, "ja") == 0;
             std::filesystem::path archive;
             if (const char *file = std::getenv("SUIKODEN_VOICES_FILE"); file && *file)
                 archive = file;
-            else if (const char *data = std::getenv("SUIKODEN_DATA_DIR"); data && *data) // (runtime/suikoden5_paths.h)
+            else if (const char *data = suikodenSwitch(suikoden_switch::DATA_DIR); data && *data) // (runtime/suikoden5_paths.h)
                 archive = std::filesystem::path(data) / "voices" / "ja" / "GEN5_ADX.AFS";
             else if (const char *local = std::getenv("LOCALAPPDATA"); local && *local)
                 archive = std::filesystem::path(local) / "Falena-Reborn" / "voices" / "ja" / "GEN5_ADX.AFS";
