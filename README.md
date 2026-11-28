@@ -40,6 +40,11 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
 - **Japanese voices** from your own Japanese disc (Gensou Suikoden V), movies included, with the
   English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
+- **Auto-save and quick resume**: your place is saved at every scene change and when you close
+  the window, and the next start offers to resume there.
+- **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
+- **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
+  tritanopia).
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
 - **Controller and keyboard**, with button prompts matching your device.
@@ -82,7 +87,9 @@ by the build. It asks first.
 6. Press **Play**.
 
 The setup downloads this project's files into `%LOCALAPPDATA%\Falena-Reborn\game` and builds the
-game there. Run it again at any time to rebuild, change the disc or collect logs.
+game there. Run it again at any time to rebuild, change the disc or collect logs. Its *Report a problem*
+button saves the logs to a zip on your Desktop and opens a bug report on this project's page with
+your version and PC filled in; drag the zip into the report.
 
 **From a clone instead:** with Git, Python 3.11+ and Visual Studio's C++ tools installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso"` in PowerShell, then `Play.bat`.
@@ -115,9 +122,10 @@ dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/D
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-auto-save, button prompts, window mode and size, aspect ratio, upscaling, rendering resolution,
-HD textures, colours (Original or a more vivid Vibrant), colour-blind modes (protanopia,
-deuteranopia, tritanopia), frame rate, frame interpolation and the voice language. They are saved in
+auto-save, button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
+rendering resolution, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
+(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, overall volume and the
+voice language. Music, effect and voice volumes stay on the game's own Options screen. They are saved in
 `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
