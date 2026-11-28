@@ -7067,3 +7067,144 @@ Verified with a write watch on the level, counting fade-out requests per run:
 Fade-outs requested while one is still running still restart from 0, as in the original game.
 
 Note: `gsdump_parse.py --vsync` prints PCSX2 dumps' vsync records; our `--gs-record` has none.
+
+## Gameplay coverage: menus (2026-11-27)
+
+From `private/states/user-lordlake-savepoint.state` (Lordlake, free movement), the field menu opens
+on Select. Cross confirms, Triangle goes back; Circle sorts lists. One scripted run opened each entry
+and confirmed once more (`submenus-1918`): Items, Equipment, Runes, Skills, Formation, Stats and
+Options draw and respond, with no missing code targets or other errors in the log. Swap works too
+(`swapent-1989`: battle members and the entourage list, still empty at this point in the story,
+so Entourage cannot be tested yet). An earlier run with Circle as "back" discarded the Escape
+Scroll in that run's copy only (`submenus-1917`).
+
+**Widescreen: off-screen menu windows showed in the margin (fixed).** The skill list waits beyond
+the right screen edge while "Who will equip?" is asked, then slides in. In 4:3 it is invisible
+(`skills-ws0-1919`, `skills2-ws0`). The widescreen HUD pass narrowed it like every other 2D tag, so
+its cut-off left part showed at the right edge, and a stray gold highlight piece too
+(`skills-ws1-1920`, `skills2-ws1`). Tags whose vertices all lie beyond the original 640-pixel screen
+(left of its left edge or right of its right edge) are no longer narrowed and stay off-screen
+(`runtime/suikoden5_widescreen_hud.cpp`; `SUIKODEN_WIDESCREEN_OFFSCREEN=1` restores the old
+behaviour). Verified on the same three screens (`skills3-1923`). Pieces that only cross an edge are
+unchanged.
+
+## Gameplay coverage: movie endings (2026-11-28)
+
+The 31 movies other than the boat movie play far beyond the reachable story, so a test switch plays
+any of them in its place: `SUIKODEN_MOVIE_SWAP=NAME` (`runtime/suikoden5_movie_hd.cpp`
+`suikodenMovieSwapLbn`, hooked in the EE disc read of `tools/cmake/ee-cd-image.cmake`). While
+MOV1_01's sectors are read, the same offsets of `MOVIE/NAME.PSS` are read instead, over the
+longer of the two extents, taken from the HD movie index.
+
+From `pre-boat.state` (X starts the boat), each movie played through the game's own movie code
+(runner in the session scratchpad; results `private/attempts/movie-endings.txt`, `mend-*-1926..1956`).
+
+Result: all 31 reached their sequence end and program end, drained cleanly ("demux after the
+program end: 0 bytes consumed"), and the game ran on. It went on to the harbour arrival and its
+dialogue, for 1,300-2,700 frames until the script quit.
+
+Two runs (MOV2_01, MOV5_04) logged one `[CDSTALL]`: 200,000 empty polls at the stream's start,
+before any sector was produced. It is a slow first read, not an ending problem.
+
+Movies stream at about 330 sectors per second of playback (the disc rate of 2,700 sectors/s is
+only the read speed), so a movie lasts about sectors/330 seconds.
+
+## Debug room: the developers' menu (2026-11-28)
+
+The US release still contains the developers' debug menu: build tag "Ver 2006.02.09 10:00 DEBUG(US)",
+language and video mode, then 10 top entries.
+
+How it is reached:
+- The main loop `0x23D7C0` is a state machine on `gp+0x3F28` (gp = 0x6E52F0, set at 0x1001C0;
+  the state is at 0x6E9218). States 1, 4, 5, 6 (title), 7, 8, 9, 10 are the normal flow.
+- State 0xB is the debug menu. `0x23DDF0` starts it as a game thread at `0x23DEE0`, which is why
+  nothing calls it. The thread writes the chosen mode into 0x89A6D1 and a sub-mode into 0x89A6D8,
+  and the main loop runs the test as state 0xD-0x1B.
+- Each test returns to state 0xB. No retail path sets 0xB.
+- Every function involved was already translated.
+
+**Entering it** (`runtime/suikoden5_turbo.cpp` `debugRoomPoll`, development builds only, `-DebugKeys`):
+- F8 at the title screen opens the menu (the title, state 6, waits for the state to change).
+- `SUIKODEN_DEBUG_ROOM=1` opens the menu when the title is reached.
+- `SUIKODEN_DEBUG_ROOM=MODE:SUB` writes both bytes and switches straight to that test's state.
+- `tools/probe.sh --debug-room MODE:SUB` (or `1` for the menu) and `--warp AREA:MAP` wrap this. They
+  skip the intro with one Start press only: Start quits the tests, so later presses closed them
+  (`dbgmovie-1958`, `dbgmap-1959`).
+
+**Controls:**
+- In the menu: D-pad, Cross confirms, Triangle goes back.
+- In the tests: usually Start quits.
+- In MAP test: Circle or Square confirms (Square also sets gp+0x40C4, which nothing in the main executable reads back), Cross
+  goes back, Left/Right move 5 areas or 10 maps.
+
+**Entries** (tables at 0x48EDC0-0x48F5A0 of the executable, dumped in
+`private/notes/debugmenu/tables.txt`; code = mode | sub << 8):
+- NEW GAME2 (1)
+- VIEWER (CHARA(Hi), CHARA(Town), MAP, BATTLE, DEMO, EFFECT, 108ENDING)
+- BATTLE (7: BATTLE, BATTLE 2, BATTLE VIEWER, SHINAN TEST, EDL_TEST)
+- WAR (5: WAR 1-17, WAR DEMO0/1, WAR CHAR VIEWER, CUTIN VIEWER; 14: WAR PROG/SHIP DEMO)
+- MINI GAME (fishing variants, Ura no Ura, Ryuba, Feitas, CHECKER)
+- SOUND (6: REAL TEST, SOUND TEST, EDL ENTRY/CHECK, MOVIE TEST, CHECKER, SHOP)
+- IKKIUCH (9, duels)
+- LOADING (13: NOWLOAD 0-7)
+- NEWSPAPER (13:0)
+- MEMORYCARD (9:1)
+
+Further tables reachable only by mode:
+- 8: MAP test, CHARA test, EDL & MAP, the appraiser, blacksmith, trading post, restaurant;
+- 10: 2D tests, 108ENDING, FEITAS, MENU_TEST, SHOP_TEST, MAIN_COMMAND, SOUKO, HENSEI, SEKIBAN;
+- 11: GAM_TEST, EFFECT TEST, races, fishing, Ura no Ura, STAFF ROLL;
+- 15: FORM, STATUS, STATUS2 and DEMO tests.
+
+Decompilations are in `private/notes/debugmenu/`.
+
+**MAP test (8:0) is a map warp.**
+- 60 areas, each with its maps: `private/notes/debugmenu/maps.txt`. Examples: 1 Sol-Falena city,
+  2 Sun Palace, 32 Lordlake, 33 Withered Forest, 53-55 headquarters Lv1-3.
+- The area table is at 0x4ADBD4, 16 bytes per area (folder name, map list, count, next area's
+  display name). Map lists hold (map descriptor, name) pairs.
+- Loading a map gives normal field play: Sol-Falena city (`dbgmap-1962`), headquarters Lv1
+  (`dbgwarp-1963`), Withered Forest with walking (`warp-1964`, `tools/probe.sh --warp 33:0`).
+
+**MOVIE TEST (6:5)** plays a fixed list in a loop: g5title2, mov1_02, mov1_04 (not on the disc),
+mov6_04 (`0x2EC780`, playlist at 0x5078C0). For movies, `SUIKODEN_MOVIE_SWAP` is more useful.
+
+Sampled tests: `--debug-room MODE:SUB`, captures 4 s and 15 s in, `dbg-*-1965..1986`. None logged a
+missing code target.
+
+| Code | Test | Seen |
+|---|---|---|
+| 7:0, 7:1 | BATTLE, BATTLE 2 | battle setup: background, enemy party, own party, start level, Circle for character details |
+| 7:2 | BATTLE VIEWER | list of the 108 Stars |
+| 7:3 | SHINAN TEST | strategist's office: Combat Hall / Train / Check Info |
+| 6:1 | SOUND TEST | SE (SSM), music (ADX), voice (AHX) and rune-sound tests, with button help |
+| 6:0 | REAL TEST | 3D night scene |
+| 8:1 | EDL & MAP | map list with event scripts |
+| 8:2 | CHARA test | character list |
+| 8:4, 8:5 | Appraiser, Blacksmith | working shops, 10,000,000 Potch |
+| 9:0 | CHARA(Hi) | Shift-JIS text through the US build's Western debug font (katakana bytes shown as Latin-1 glyphs); the original's behaviour, not a port bug |
+| 9:6 | IKKIUCH | duel select (the Prince against various opponents) |
+| 10:3 | 108ENDING | the ending's star roll |
+| 10:5 | MENU_TEST | the Prince in a room, debug member list |
+| 11:1 | EFFECT TEST | a field with a chest |
+| 11:13 | STAFF ROLL | a background; credits not reached in 15 s |
+| 13:0 | NEWSPAPER | a restaurant scene |
+| 13:1 | NOWLOAD 0 | "Now Loading" screen |
+| 5:1 | WAR 1 | war map with units |
+| 5:18 | WAR DEMO0 | fleet scene, Bahram's dialogue |
+| 5:20 | WAR CHAR VIEWER | name list |
+| 15:1 | STATUS TEST | late-game roster (Roy, Viki, Byakuren, Marina...) |
+
+## Gameplay coverage: long unattended sessions (2026-11-28)
+
+Two 30-minute scripted sessions (walk left and right with X presses):
+- **`--warp 33:0`, Withered Forest (`longrun-1987`).** 29.5 emulated minutes up to frame 53,316, with
+  no missing targets or errors. One battle ran (Hairballs, battle overlay 0x11, the speed hint shown).
+  The rest of the run sat in the post-battle "Items Acquired" discard screen: MAP test fills the
+  inventory (`0x28D120`), so a warp-started party has a full bag. Use a normal save for battle runs.
+- **`forest-before-battle` state (`longrun2-1988`).** Walking left leaves the forest for Lordlake, so
+  the party crossed between the two maps all session: dozens of map transitions. 842 seconds of
+  `SUIKODEN_FPS` lines averaged 29.1 game frames/s, never below 5. No missing targets, errors or
+  disc stalls, up to frame 76,975.
+
+No stall or crash in either.

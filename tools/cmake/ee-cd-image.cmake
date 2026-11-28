@@ -19,7 +19,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
     file(READ "${stubs}/CD.cpp" cd)
     suikoden_replace_once(cd
         "#include \"CD.h\""
-        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include \"disc-voices.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nvoid suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors);")
+        "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include \"disc-voices.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nvoid suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors);\nuint32_t suikodenMovieSwapLbn(uint32_t lbn);")
     string(REGEX MATCHALL "readCdSectors\\(" calls "${cd}")
     list(LENGTH calls count)
     if(NOT count EQUAL 3)
@@ -30,6 +30,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
         [=[    static bool suikodenReadCdSectors(uint32_t lbn, uint32_t sectors, uint8_t *dst, size_t byteCount)
     {
         static const bool logReads = [] { const char *v = std::getenv("SUIKODEN_CD_LOG"); return v && v[0] == '1'; }();
+        lbn = suikodenMovieSwapLbn(lbn); // SUIKODEN_MOVIE_SWAP (testing): another movie in place of the boat movie
         suikodenMovieHdCdRead(lbn, sectors); // HD movies: which MOVIE/*.PSS is streaming
         if (logReads)
             std::cerr << "[CDLOG] ee lbn=0x" << std::hex << lbn << " sectors=" << std::dec << sectors << " flip=" << g_suikodenFlipCount.load() << std::endl;

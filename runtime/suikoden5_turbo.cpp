@@ -189,9 +189,92 @@ bool suikodenFastForwarding()
     return g_fastNow.load(std::memory_order_relaxed);
 }
 
+// Debug room (DEVLOG "Debug room: the developers' menu"): the US release still contains the
+// developers' debug menu (map, character, battle, movie and sound tests, mini-games), unreachable:
+// the main loop 0x23D7C0 runs it as state 0xB of its state machine (gp+0x3F28 = 0x6E9218; gp is
+// 0x6E52F0, set at 0x1001C0), and no retail path sets that state. Development builds only: F8 at
+// the title screen (state 6, which waits for the state to change) switches to state 0xB;
+// SUIKODEN_DEBUG_ROOM=1 does it as soon as the title is reached (probes). Leaving a test returns
+// to the menu (the main loop sets 0xB again).
+extern uint8_t *g_suikodenWatchRdram; // EE RAM, set by runtime/suikoden5_diagnostics.cpp
+namespace
+{
+    constexpr uint32_t kMainState = 0x6E9218u;
+    constexpr uint32_t kStateTitle = 6u, kStateDebugMenu = 0xBu;
+
+    // Mode byte (0x89A6D1) and sub-mode byte (0x89A6D8) the menu sets, and the main loop state
+    // each mode runs as (its switch in state 0xB).
+    constexpr uint32_t kDebugMode = 0x89A6D1u, kDebugSub = 0x89A6D8u;
+    uint32_t debugStateOfMode(int mode)
+    {
+        switch (mode)
+        {
+        case 0: return 0xDu;
+        case 1: return 0xEu;
+        case 2: return 0xFu;
+        case 5: return 0x11u;
+        case 6: return 0x12u;
+        case 7: return 0x13u;
+        case 8: return 0x14u;
+        case 9: return 0x15u;
+        case 10: return 0x16u;
+        case 11: return 0x17u;
+        case 12: return 0x18u;
+        case 13: return 0x19u;
+        case 14: return 0x1Au;
+        case 15: return 0x1Bu;
+        default: return 0u;
+        }
+    }
+
+    // SUIKODEN_DEBUG_ROOM=1: the menu at the title; =MODE:SUB: that test directly (e.g. 6:5 the
+    // movie test), without the menu.
+    void debugRoomPoll()
+    {
+#ifdef FALENA_DEBUG_KEYS
+        static int directMode = -1, directSub = 0;
+        static bool requested = [] {
+            const char *v = std::getenv("SUIKODEN_DEBUG_ROOM");
+            if (!v || !v[0] || v[0] == '0')
+                return false;
+            if (const char *colon = std::strchr(v, ':'))
+            {
+                directMode = std::atoi(v);
+                directSub = std::atoi(colon + 1);
+            }
+            return true;
+        }();
+        if (debugKeys() && IsWindowReady() && IsKeyPressed(KEY_F8))
+        {
+            requested = true;
+            std::fprintf(stderr, "[DEBUGROOM] requested (F8): opens at the title screen\n");
+        }
+        if (!requested || !g_suikodenWatchRdram)
+            return;
+        uint32_t state = 0;
+        std::memcpy(&state, g_suikodenWatchRdram + kMainState, 4);
+        if (state != kStateTitle)
+            return;
+        requested = false;
+        if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
+        {
+            const uint32_t target = debugStateOfMode(directMode);
+            g_suikodenWatchRdram[kDebugMode] = static_cast<uint8_t>(directMode);
+            g_suikodenWatchRdram[kDebugSub] = static_cast<uint8_t>(directSub);
+            std::memcpy(g_suikodenWatchRdram + kMainState, &target, 4);
+            std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0x%X (mode %d, sub %d)\n", target, directMode, directSub);
+            return;
+        }
+        std::memcpy(g_suikodenWatchRdram + kMainState, &kStateDebugMenu, 4);
+        std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0xB (debug menu)\n");
+#endif
+    }
+}
+
 // Window thread, once per drawn frame: hotkeys (IsKeyPressed needs the thread that polls).
 void suikodenTurboPoll()
 {
+    debugRoomPoll();
     if (debugKeys() && IsWindowReady() && IsKeyPressed(KEY_F4))
     {
         g_toggle = !g_toggle;

@@ -349,6 +349,12 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
             maxY = y > maxY ? y : maxY;
         }
         const bool fullWidth = minX <= kCentre - kHalfWidth + 16 && maxX >= kCentre + kHalfWidth - 16;
+        // Entirely outside the original 640-pixel screen: menus park windows there before they
+        // slide in (the skill list right of the party panels, DEVLOG "Gameplay coverage: menus").
+        // Narrowed, they showed in the widescreen margin; left in place they stay off-screen.
+        // SUIKODEN_WIDESCREEN_OFFSCREEN=1 narrows them too (the old behaviour).
+        static const bool narrowOffscreen = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN_OFFSCREEN"); return v && v[0] == '1'; }();
+        const bool offscreen = !narrowOffscreen && (minX >= kCentre + kHalfWidth || maxX <= kCentre - kHalfWidth);
         // Movie pictures (480x448 with the widescreen movie size, e.g. the boat scene's
         // background) are already 4:3.
         // Any tag at least 400 px tall is a full-screen picture or a background tile (the
@@ -364,7 +370,7 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
         if (anyVertex)
         {
             ++draws;
-            if (allTop && !fullWidth && !picture)
+            if (allTop && !fullWidth && !picture && !offscreen)
             {
                 ++narrowedDraws;
                 const uint64_t prim = ((tagLo >> 46) & 1u) ? ((tagLo >> 47) & 0x7FFu) : 0u;
@@ -376,7 +382,7 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
                 }
             }
         }
-        if (anyVertex && allTop && !fullWidth && !picture)
+        if (anyVertex && allTop && !fullWidth && !picture && !offscreen)
         {
             const uint32_t alpha = fadeAlpha();
             const uint32_t ctxt = ((tagLo >> 46) & 1u) ? static_cast<uint32_t>((tagLo >> (47 + 9)) & 1u) : 0u;

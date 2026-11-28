@@ -14,6 +14,11 @@
 #   -h, --help       print this help
 #   --skip-intro     press Start at 20-32 s to skip the intro movie (title at ~37 s);
 #                    STEPS then continue from there
+#   --debug-room M:S the developers' debug menu (DEVLOG "Debug room"): 1 = the menu, MODE:SUB =
+#                    that test directly (8:0 map select, 6:5 movie test, 7:2 battle viewer...);
+#                    skips the intro with one Start press, STEPS then run in the test
+#   --warp A:M       MAP test warp: area A, map M of private/notes/debugmenu/maps.txt (e.g.
+#                    32:0 Lordlake outside, 53:0 headquarters); STEPS then run on that map
 #   --ee             EE sampler              --iop             IOP sampler
 #   --ee-watch A,B   EE words to print       --iop-watch A,B   IOP words to print
 #   --trace A,B      call tracer             --vram S,S        VRAM dumps at seconds
@@ -88,7 +93,7 @@
 # LEFT RIGHT; combos with + (key:DOWN+LEFT:#300).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; in_game=0; game_timeout=1200
+name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; debug_room=0; warp=""; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
 # Development runs: fast-forward (F4/Space) and the F1 options overlay are debugging tools,
@@ -122,6 +127,8 @@ while (($#)); do
                  shift 2 ;;
         -B) build=0; shift ;;
         --skip-intro) skip_intro=1; shift ;;
+        --debug-room) export SUIKODEN_DEBUG_ROOM="$2"; export WSLENV="SUIKODEN_DEBUG_ROOM:${WSLENV:-}"; debug_room=1; in_game=1; shift 2 ;;
+        --warp) warp="$2"; export SUIKODEN_DEBUG_ROOM=8:0; export WSLENV="SUIKODEN_DEBUG_ROOM:${WSLENV:-}"; debug_room=1; in_game=1; shift 2 ;;
         --ee) args+=(-SampleEe); shift ;;
         --iop) args+=(-SampleIop); shift ;;
         --ee-watch) args+=(-EeWatch "$2"); shift 2 ;;
@@ -159,6 +166,21 @@ if ((free)) && ((!steps_given)); then steps=""; fi
 if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
     export SUIKODEN_PGS=shadow
     export WSLENV="SUIKODEN_PGS:${WSLENV:-}"
+fi
+if ((debug_room)); then
+    # One Start press skips the intro; the debug room opens at the title (more presses would quit it).
+    pre="wait:20,key:ENTER:200,wait:8"
+    if [[ -n "$warp" ]]; then
+        area=${warp%%:*}; map=${warp##*:}
+        for ((i = 0; i < area / 5; i++)); do pre="$pre,key:RIGHT:120,wait:0.3"; done
+        for ((i = 0; i < area % 5; i++)); do pre="$pre,key:DOWN:120,wait:0.3"; done
+        pre="$pre,wait:0.5,key:C:200,wait:1.5"
+        for ((i = 0; i < map / 10; i++)); do pre="$pre,key:RIGHT:120,wait:0.3"; done
+        for ((i = 0; i < map % 10; i++)); do pre="$pre,key:DOWN:120,wait:0.3"; done
+        pre="$pre,wait:0.5,key:C:200,wait:15"
+    fi
+    steps="$pre${steps:+,$steps}"
+    skip_intro=0
 fi
 if ((skip_intro)); then
     steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"

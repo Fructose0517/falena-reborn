@@ -22,6 +22,7 @@ extern "C"
 #include <libswscale/swscale.h>
 }
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -268,6 +269,7 @@ namespace
 
     std::mutex g_mutex;
     MovieHdState g_state;
+    uint32_t g_movieSwapBoat = 0, g_movieSwapBoatSectors = 0;
 
     fs::path defaultDir()
     {
@@ -327,6 +329,45 @@ namespace
             }
         return hash;
     }
+}
+
+// SUIKODEN_MOVIE_SWAP=NAME (testing, DEVLOG "Gameplay coverage: movie endings"): while the boat
+// movie MOV1_01 is read from disc, read MOVIE/NAME.PSS at the same offset instead, so any movie can
+// be played to its end from the boat scene (pre-boat.state). Extents from the HD movie index.
+uint32_t suikodenMovieSwapLbn(uint32_t lbn)
+{
+    static const std::pair<uint32_t, uint32_t> swap = []() -> std::pair<uint32_t, uint32_t> {
+        const char *name = std::getenv("SUIKODEN_MOVIE_SWAP");
+        if (!name || !name[0])
+            return {0u, 0u};
+        std::ifstream index(defaultDir() / "index.txt");
+        std::string line;
+        MovieExtent boat, target;
+        while (std::getline(index, line))
+        {
+            std::istringstream in(line);
+            MovieExtent e;
+            if (!(in >> e.name >> e.lba >> e.sectors))
+                continue;
+            if (e.name == "MOV1_01")
+                boat = e;
+            if (e.name == name)
+                target = e;
+        }
+        if (boat.sectors == 0u || target.sectors == 0u)
+        {
+            std::fprintf(stderr, "[MOVIESWAP] %s or MOV1_01 not in the movie index\n", name);
+            return {0u, 0u};
+        }
+        std::fprintf(stderr, "[MOVIESWAP] MOV1_01 (LBN %u, %u sectors) plays %s (LBN %u, %u sectors)\n", boat.lba,
+                     boat.sectors, name, target.lba, target.sectors);
+        g_movieSwapBoat = boat.lba;
+        g_movieSwapBoatSectors = std::max(boat.sectors, target.sectors); // longer movies keep reading on
+        return {boat.lba, target.lba};
+    }();
+    if (swap.first != 0u && lbn >= g_movieSwapBoat && lbn < g_movieSwapBoat + g_movieSwapBoatSectors)
+        return swap.second + (lbn - swap.first);
+    return lbn;
 }
 
 void suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors)

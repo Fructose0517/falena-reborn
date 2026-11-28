@@ -77,6 +77,7 @@ float suikodenFramegenShownRate() { return 0.0f; }
 
 // Movies (suikoden5_movie_hd.cpp, suikoden5_interp.cpp).
 void suikodenMovieHdCdRead(uint32_t, uint32_t) {}
+uint32_t suikodenMovieSwapLbn(uint32_t lbn) { return lbn; }
 void suikodenMovieHdDecoded(const void *, const uint8_t *, int, int) {}
 void suikodenMovieHdReset(const void *) {}
 void suikodenMpegPictureServed() {}

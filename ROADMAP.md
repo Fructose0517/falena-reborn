@@ -26,8 +26,9 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 | Get past the harbour scene | done; reaches the Sol-Falena panorama and a palace interior (attempt 370, `route-harbour-showall.steps`) |
 | Dialogue-box 1 px steps | done: box geometry matches a PS2 video frame of the same scene within ~1 px (`boat-lyon-743`); the video cannot show single-pixel steps |
 | Prince's face renders cyan on name entry (`CVT.W.S` rounding) | done (attempt 241) |
+| Debug room (developers' menu: map warp, battle/sound/movie tests) | done: dev builds, `tools/probe.sh --warp A:M` / `--debug-room M:S` (DEVLOG "Debug room") |
 | Player-controlled movement on a field map | done: Lordlake field, D-pad walks the Prince (attempt 400) |
-| Menus (status, items, equipment, formation) | opens on Select, cursor moves (attempt 403); submenus untested |
+| Menus (status, items, equipment, formation) | done: every field menu entry opens and works (DEVLOG "Gameplay coverage: menus"); Entourage empty this early |
 | First battle (overlay `OVL/BATLE.ROM`) | done: Withered Forest battles run, eight in a row at ~30 fps (`battles-polish-716`) |
 | Saving and loading (memory card) | done: the user's save loads, saving works, entry times correct (DEVLOG "Memory card saves", attempts 724-728) |
 | Lordlake field colour wash (hue-cycling full-screen haze/glow) | done: game heap + translated float trig kernels; table matches PCSX2 (attempt 422); lamp glow colour: the save point's own 6-colour cycle, not a defect (DEVLOG) |
@@ -35,8 +36,8 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 | Palace freeze on a dialogue line (~900-1140 s, about half the runs) | done: IOP emulator ignored `CpuSuspendIntr`, CRI ADX list went circular; 3/3 runs pass (attempts 393-395) |
 | SPU2 RAM + voice emulation (key-on, ADPCM end/loop flags, ENDX) | done, opt-in (`--sound` / `SUIKODEN_SPU2=1`; DEVLOG "Sound: SPU2 model"): transformers-armada-recomp model under our IOP; the ENDX stopgap stays for the default path |
 | Audio output (BGM, SFX, voices; CRI ADX + SSM) | in progress, opt-in: title music, menu effects, intro and boat-scene movie audio produce output (not yet listened to); harbour/Lordlake silence to check |
-| Other movies end correctly | todo |
-| Longer play sessions without stalls (checkpoint/resume stress) | todo |
+| Other movies end correctly | done: all 31 played to their end via `SUIKODEN_MOVIE_SWAP` (DEVLOG "Gameplay coverage: movie endings") |
+| Longer play sessions without stalls (checkpoint/resume stress) | two 30-minute scripted sessions clean (DEVLOG "Gameplay coverage: long unattended sessions"); longer human sessions still useful |
 | Name-entry background vs a real PS2 reference | todo |
 
 **Alpha criteria (proposal):** a new game can be played from the opening through
