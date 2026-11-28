@@ -43,6 +43,7 @@ void suikodenMenuFrame(int, int) {}
 void suikodenResumeFrame(int, int) {}
 bool suikodenQuitFrame(bool closeEvent) { return closeEvent; }
 bool suikodenUiToast(int, int, const std::string &) { return false; }
+bool suikodenUiCounter(int, int, const char *) { return false; }
 void suikodenTurboPoll() {}
 
 // Save states and diagnostics (suikoden5_savestate.cpp, suikoden5_diagnostics.cpp).

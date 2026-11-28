@@ -337,3 +337,29 @@ bool suikodenUiToast(int width, int height, const std::string &text)
     }
     return true;
 }
+
+// The frame-rate counter for players (PC Settings > Show frame rate, F3): only the number of
+// pictures shown per second, at the window's top right, in the game's font at 80% opacity. No
+// frame, box or shadow (user decision 2026-11-28). False without the art.
+bool suikodenUiCounter(int width, int height, const char *text)
+{
+    static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+    if (!on || !suikodenUiBegin(width, height))
+        return false;
+    const float gh = float(height) / 448.0f * 8.0f;  // glyph cell height: 8 game lines
+    const float gw = gh * 0.5f * (448.0f / 480.0f);  // PS2 pixels are 448/480 as wide as high
+    const float margin = gh * 0.6f;
+    const size_t n = std::strlen(text);
+    const float x0 = float(width) - margin - float(n) * gw, y0 = margin * 0.5f;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c <= 0x20)
+            continue;
+        const int index = c - 0x20;
+        const Rectangle src{float(index % 25) * 40.0f, float(index / 25) * 80.0f, 40.0f, 80.0f};
+        DrawTexturePro(g_ui.font, src, Rectangle{x0 + float(i) * gw, y0, gw, gh}, Vector2{0, 0}, 0.0f, Color{255, 255, 255, 204});
+    }
+    suikodenUiEnd();
+    return true;
+}

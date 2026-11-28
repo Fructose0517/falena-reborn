@@ -7610,6 +7610,20 @@ start resumed from that file at the Lordlake scene (`autosave-resume-2073`). Not
 battles (they do not load an event file, so they do not trigger one), save points, the setting
 switched in game.
 
+## Frame-rate counter (2026-11-28)
+
+User decision: the counter players see (PC Settings > Show frame rate, F3) is only the number of
+pictures that reach the screen per second, top right, in the game's font, half the game's text
+size (8 game lines), 80% opacity, no box and no shadow (`suikodenUiCounter` in
+`runtime/suikoden5_game_ui.cpp`; plain raylib text without the HD pack).
+- The number counts in-between pictures when interpolation or frame generation runs, otherwise it
+  is the game's frame rate. The "Shown" rate used to read 0 without frame generation and kept its
+  last value after it was switched off; `suikodenFramegenShownRate` now returns 0 when no picture
+  has been counted for a second, and the game's rate is used then.
+- Development runs (`SUIKODEN_DEBUG=1`) keep the detailed line (Game / Shown / Speed / Window)
+  unless `SUIKODEN_FPS_DETAIL=0`.
+Captures: `fps-plain-2083`, `fps-interp-2084` (first size, with a shadow), `fps-small-2085` (final).
+
 ## Voice filter removed (2026-11-28)
 
 User decision: the optional voice filter ("Voices checked", PC Settings > Sound > Voice filter,

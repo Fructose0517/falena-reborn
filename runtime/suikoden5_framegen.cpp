@@ -562,6 +562,7 @@ namespace
 
     // Distinct pictures shown per second (F3 overlay): game frames plus in-between pictures.
     std::atomic<float> g_shownRate{0.0f};
+    std::atomic<double> g_shownStamp{0.0}; // when g_shownRate was last updated
     double g_gapSum = 0.0, g_gapSq = 0.0, g_gapMax = 0.0;
     int g_gaps = 0;
     uint64_t g_shownLast = ~0ull, g_shownCount = 0, g_shownSerial = 0;
@@ -758,6 +759,7 @@ namespace
         if (now - g_shownSince >= 0.5)
         {
             g_shownRate.store(float(g_shownCount / (now - g_shownSince)), std::memory_order_relaxed);
+            g_shownStamp.store(now, std::memory_order_relaxed);
             g_shownCount = 0;
             g_shownSince = now;
         }
@@ -996,8 +998,11 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
 }
 
 // Distinct pictures shown per second, game frames plus generated ones (the F3 overlay).
+// 0 when no picture has been counted for a second (interpolation and frame generation off).
 float suikodenFramegenShownRate()
 {
+    if (nowSeconds() - g_shownStamp.load(std::memory_order_relaxed) > 1.0)
+        return 0.0f;
     return g_shownRate.load(std::memory_order_relaxed);
 }
 

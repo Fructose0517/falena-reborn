@@ -247,17 +247,43 @@ function(suikoden_attach_generated_code)
             if (showFps)
             {
                 const float vblanks = g_suikodenFpsVblanks.load(std::memory_order_relaxed);
-                char text[128];
                 // Shown = distinct pictures on screen per second: game frames plus in-between
-                // pictures from frame generation/interpolation (runtime/suikoden5_framegen.cpp).
+                // pictures from frame generation/interpolation (runtime/suikoden5_framegen.cpp);
+                // without those, the game's own frame rate.
                 float suikodenFramegenShownRate();
-                std::snprintf(text, sizeof(text), "Game %.1f fps  Shown %.0f fps  Speed %.0f%%  Window %d fps",
-                              g_suikodenFpsFlips.load(std::memory_order_relaxed), suikodenFramegenShownRate(),
-                              vblanks * 100.0f / 59.94f, GetFPS());
-                const int fontSize = std::max(14, static_cast<int>(screenHeight / 36.0f));
-                const int width = MeasureText(text, fontSize);
-                DrawRectangle(6, 6, width + 12, fontSize + 8, Color{0, 0, 0, 160});
-                DrawText(text, 12, 10, fontSize, Color{255, 255, 120, 255});
+                const float flips = g_suikodenFpsFlips.load(std::memory_order_relaxed);
+                const float generated = suikodenFramegenShownRate();
+                const float shown = generated > 0.0f ? generated : flips;
+                // Players (DEVLOG "Frame-rate counter"): only that number, top right, in the game's
+                // font. Development runs (SUIKODEN_DEBUG=1) keep the detailed line unless
+                // SUIKODEN_FPS_DETAIL=0.
+                static const bool detail = [] {
+                    const char *d = std::getenv("SUIKODEN_DEBUG");
+                    const char *v = std::getenv("SUIKODEN_FPS_DETAIL");
+                    return d && d[0] == '1' && !(v && v[0] == '0');
+                }();
+                if (detail)
+                {
+                    char text[128];
+                    std::snprintf(text, sizeof(text), "Game %.1f fps  Shown %.0f fps  Speed %.0f%%  Window %d fps",
+                                  flips, shown, vblanks * 100.0f / 59.94f, GetFPS());
+                    const int fontSize = std::max(14, static_cast<int>(screenHeight / 36.0f));
+                    const int width = MeasureText(text, fontSize);
+                    DrawRectangle(6, 6, width + 12, fontSize + 8, Color{0, 0, 0, 160});
+                    DrawText(text, 12, 10, fontSize, Color{255, 255, 120, 255});
+                }
+                else
+                {
+                    char text[16];
+                    std::snprintf(text, sizeof(text), "%.0f", shown);
+                    bool suikodenUiCounter(int width, int height, const char *text); // runtime/suikoden5_game_ui.cpp
+                    if (!suikodenUiCounter(static_cast<int>(screenWidth), static_cast<int>(screenHeight), text))
+                    {
+                        const int size = std::max(10, static_cast<int>(screenHeight / 56.0f));
+                        const int x = static_cast<int>(screenWidth) - MeasureText(text, size) - 8;
+                        DrawText(text, x, 6, size, Color{255, 255, 255, 204});
+                    }
+                }
             }
             // Battle speed hint (runtime/suikoden5_turbo.cpp), on the game picture.
             void suikodenBattleHintDraw(float x, float y, float width, float height);
