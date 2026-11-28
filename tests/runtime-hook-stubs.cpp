@@ -40,6 +40,8 @@ uint64_t suikodenIopCycleDivisorQ16(uint64_t) { return 65536u; }
 const char *suikodenBattleSpeedLabel() { return nullptr; }
 void suikodenBattleHintDraw(float, float, float, float) {}
 void suikodenMenuFrame(int, int) {}
+void suikodenResumeFrame(int, int) {}
+bool suikodenQuitFrame(bool closeEvent) { return closeEvent; }
 void suikodenTurboPoll() {}
 
 // Save states and diagnostics (suikoden5_savestate.cpp, suikoden5_diagnostics.cpp).

@@ -7208,3 +7208,103 @@ Two 30-minute scripted sessions (walk left and right with X presses):
   disc stalls, up to frame 76,975.
 
 No stall or crash in either.
+
+## Quality of life and accessibility (2026-11-28)
+
+The user picked three items from a QoL/accessibility list (ROADMAP "Quality of life and
+accessibility"): quick resume, colour-blind modes and separate volumes.
+
+### Colour-blind modes
+
+`SUIKODEN_COLOUR_BLIND=protan|deutan|tritan` (PC Settings > Graphics > Colour blindness, live)
+adds daltonisation to `grade()` (`runtime/suikoden5_colour.cpp`), ahead of the optional Vibrant
+grade. The picture goes to linear light. The deficiency is simulated with the severity-1.0
+matrices of Machado, Oliveira and Fernandes (2009), and the part of the colour the viewer cannot
+see goes into the channels they can (Fidaner et al.): for red-green deficiencies the lost red
+difference goes to green and blue; for tritan the lost blue difference goes to red and green.
+Checked numerically (numpy, same formulas): greys stay grey, and confusable pairs end up further
+apart in the simulated view: red/green 0.09 -> 0.45 (deutan) and 0.32 -> 0.68 (protan),
+blue/teal 0.27 -> 0.67 (tritan). In game (`qol-resume-b-1995`, `window-19830.png`, deutan),
+the Prince's red headband and orange clothes become magenta/pink. That is the intended shift.
+`SUIKODEN_COLOUR_BLIND_STRENGTH` scales the shift. `SUIKODEN_COLOUR_BLIND_SIMULATE=1` shows the
+simulation instead, to check the modes. Window overlays (battle hint, toasts) are not graded.
+Nobody with a colour-vision deficiency has judged it yet.
+
+### Separate volumes: the game already has them
+
+The game's own Options screen has BGM, SFX and Voice volume bars (`0xA49178..0xA49180`, applied
+by `0x3D3CF0` through translated code; private/notes/options). From `pre-boat`
+(`qol-vol-1991`), moving the BGM bar to zero took the SPU2 output RMS from 2,400-3,600 to 0
+within a second (`SUIKODEN_AUDIO_DUMP`, 1 s windows). So nothing needs building. SFX and Voice
+have not been measured. The PC Settings "Volume" stays the master volume.
+
+Note: `SUIKODEN_WINDOW_SHOT` takes absolute game frames. After a state load they must be larger
+than the state's frame, or every shot is taken at once and comes out blank (pink).
+
+### Quick resume
+
+Closing the window saves the session to `%LOCALAPPDATA%\Falena-Reborn\resume.state`. At the next
+start the boot stops at its first clean point and the window asks "Continue where you left off?
+Resume / Title screen" (`runtime/suikoden5_resume.cpp`; Up/Down, Enter or Cross confirms, Esc or
+Circle = title screen; the answering press is held back from the game).
+- Save (`suikodenResumeQuitReady`, called by the window loop's close check, a build-copy patch in
+  `tools/cmake/runtime-integration.cmake`): a normal save-state request to `resume.state.tmp`,
+  renamed once written. The window keeps running for up to 5 s while the EE thread reaches a
+  clean point (31 ms to a local disk, `qol-resume-a-1992`). If the save is refused (a movie decodes)
+  or times out, the old file is removed: it would no longer be where the player left off.
+- Outcome message (user request): after the save the window stays open 1.5 s more with "Auto-save
+  created: choose Resume at the next start" (or "No auto-save: the game could not be saved at
+  this moment"), in the window's message strip at the bottom left (`qol-autosave-msg-1998`,
+  `window-19740.png`). After a resume the strip says "Resumed from the auto-save".
+- Sessions that did not resume and ran less than 5 emulated minutes keep the previous file. With
+  a first 60 s limit, `qol-resume-c-1996` (boot to title, 84 s) replaced a Lordlake state with a
+  title-screen one. A title-screen detection would be more exact (TODO).
+- Resume (`resumeAtBoot` in `runtime/suikoden5_savestate.cpp`): offered only when the file passes
+  a full check (header, version, sections, structure layout) without being applied. While the
+  prompt is open the EE thread waits in the save-state hook, and the IOP waits with it (it runs on
+  EE cycles). The file is renamed `.loading` during the load, so a state that crashes the load is
+  not offered again.
+- Tests: `lordlake-street-spu2` + 64 s + `close` saved (`qol-resume-a-1992`); a fresh boot with
+  `SUIKODEN_RESUME_AUTO=resume` came back on the same dialogue line (`qol-resume-b-1995`);
+  `=title` continued the boot to the title (`qol-resume-c-1996`); a 45 s session wrote nothing
+  (`qol-resume-d-1997`). The prompt itself (keys, pad) has not been tried by hand.
+- Switches: `SUIKODEN_RESUME=0` (PC Settings > Gameplay > Resume on start; `tools/probe.sh` sets
+  0 unless given), `SUIKODEN_RESUME_FILE`, `SUIKODEN_RESUME_AUTO=resume|title`. The new script
+  step `close` acts like closing the window. Scripts waiting after a resume need
+  `SUIKODEN_SCRIPT_CLOCK=flips` + `untilf:` (the load moves the clocks).
+- Limits: a state only loads in the build that wrote it (layout check; a rebuild with the same
+  layout is accepted, as with F9). The in-game memory card stays the real save.
+
+### Quit dialog
+
+User request: closing the window (X button, Alt+F4, Esc) first asks "Quit the game?", with what
+quitting will do ("Your place will be auto-saved for next time.", "Played less than 5 minutes: no
+new auto-save." or "Auto-save is off") and the age of the last auto-save ("Last auto-save: 5 days
+ago", from `resume.state`'s file time). Quit / Keep playing; Esc, Backspace or Circle = keep
+playing; a second close request quits. `runtime/suikoden5_resume.cpp` (`suikodenQuitFrame`, called
+by the window loop's close check), PC Settings > Gameplay > Confirm quit (`SUIKODEN_QUIT_CONFIRM`,
+`tools/probe.sh` sets 0 so Esc still ends probes at once).
+- **Bug found while building it:** raylib's `WindowShouldClose()` is true for one frame only (the
+  GLFW flag is reset at every poll, `rcore_desktop_glfw.c`). The first quick-resume gate only
+  called the save function on that frame, so a real close would have started the save and then
+  never closed the window. The scripted `close` step uses a flag that stays set and hid it. The
+  quit flow now keeps its own state.
+- **Pause:** while the dialog is open the save-state hook holds the EE thread
+  (`g_suikodenPauseGame`), which also stops the IOP. The VBlank deadlines are chained in host
+  time, so without a fix the scheduler ran the missed VBlanks back to back afterwards
+  (`qol-quit-keep-1999`: 104 VBlanks/s, 18 flips/s for a second). They are now moved by the length
+  of the pause: 59.9 VBlanks/s right after it (`qol-quit-keep-2000`). In the second after the
+  pause, 21 game frames/s; then 30.
+- Tests: Keep playing (`qol-quit-keep-2000`, game paused then running), Quit after a short
+  session (`qol-quit-yes-2001`: exits, old file kept), Quit after a 5-minute session at
+  `--speed 4` (`qol-quit-save-2002`: auto-save written). Each run has `quit-dialog.png`.
+  Probe switches: script step `closeask` (one close request), `SUIKODEN_QUIT_AUTO=keep|quit`.
+- The 5-minute count now starts at a `--load`/F9 load too (it counted from boot, so the dialog
+  promised an auto-save after a fresh `--load`).
+
+### Text-to-speech (question)
+
+Possible, and listed as item 13. Windows has SAPI/OneCore voices, so no extra download is needed.
+The work is the text: capture each message when the game opens it and decode the game's encoding
+(the same groundwork as the dialogue log and translations), then skip lines that have a voice clip
+(`[AVLOG]` already sees them).

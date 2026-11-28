@@ -260,8 +260,18 @@ function(suikoden_attach_generated_code)
             // In-game options menu (runtime/suikoden5_menu.cpp): F1 or L3+R3, drawn on top.
             void suikodenMenuFrame(int width, int height);
             suikodenMenuFrame(static_cast<int>(screenWidth), static_cast<int>(screenHeight));
+            // Quick resume prompt at boot (runtime/suikoden5_resume.cpp, DEVLOG "Quick resume").
+            void suikodenResumeFrame(int width, int height);
+            suikodenResumeFrame(static_cast<int>(screenWidth), static_cast<int>(screenHeight));
         }
 ]=])
+    # Quit dialog and quick resume (DEVLOG "Quick resume", "Quit dialog"; runtime/suikoden5_resume.cpp):
+    # closing the window asks first, then saves the session for the next start; the window keeps
+    # running until the save is written (at most ~5 s). raylib reports a close request for one
+    # frame only, so suikodenQuitFrame keeps its own state.
+    suikoden_replace_once(runtime
+        "        if (WindowShouldClose())\n        {\n            RUNTIME_LOG(\"[run] window close requested, breaking out of loop\");"
+        "        bool suikodenQuitFrame(bool closeEvent); // runtime/suikoden5_resume.cpp\n        if (suikodenQuitFrame(WindowShouldClose()))\n        {\n            RUNTIME_LOG(\"[run] window close requested, breaking out of loop\");")
     # paraLLEl-GS in the window (SUIKODEN_PGS=present, runtime/suikoden5_pgs.cpp): its latest
     # scanout replaces the CPU rasteriser's frame, at its own size (supersampled scanouts are
     # larger), in a texture of its own drawn with bilinear filtering.

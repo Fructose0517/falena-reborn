@@ -1,0 +1,255 @@
+// Quick resume, window side (DEVLOG "Quick resume"; state handling in runtime/suikoden5_savestate.cpp).
+// While the boot waits at its first clean point, the window shows "Resume / Title screen":
+// Up/Down choose, Enter or Cross confirms, Esc or Circle picks the title screen. The game sees no
+// input until every button is released afterwards (suikodenMenuHoldInput).
+//
+// Quit dialog (DEVLOG "Quit dialog"): closing the window (its X button, Alt+F4 or Esc) first asks
+// "Quit the game?" with the age of the last auto-save and whether quitting writes a new one;
+// the game is paused meanwhile (g_suikodenPauseGame). Quit / Keep playing; Esc or Circle keeps
+// playing, a second close request quits. SUIKODEN_QUIT_CONFIRM=0 (PC Settings > Gameplay >
+// Confirm quit; tools/probe.sh sets 0) skips it. SUIKODEN_QUIT_AUTO=keep|quit answers after
+// 1.5 s and writes quit-dialog.png into SUIKODEN_VRAM_DUMP_DIR (probes).
+#include "raylib.h"
+#include "rlgl.h"
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+bool suikodenResumePromptOpen();      // runtime/suikoden5_savestate.cpp
+std::string suikodenResumeSavedAt();
+void suikodenResumeAnswer(bool resume);
+void suikodenMenuHoldInput();         // runtime/suikoden5_menu.cpp
+int suikodenResumeQuitPlan();         // runtime/suikoden5_savestate.cpp: 0 saves, 1 off, 2 too short
+long long suikodenResumeAgeSeconds(); // -1: no auto-save
+bool suikodenResumeQuitReady();
+bool suikodenCloseRequested();        // script step close
+extern std::atomic<bool> g_suikodenPauseGame;
+extern std::atomic<bool> g_suikodenCloseAsk; // script step closeask: one close request, like the X button
+
+namespace
+{
+    bool padPressed(int button)
+    {
+        return IsGamepadAvailable(0) && IsGamepadButtonPressed(0, button);
+    }
+
+    // Quit flow: 0 playing, 1 asking, 2 saving / closing.
+    int g_quitStage = 0;
+    int g_quitChoice = 0; // 0 quit, 1 keep playing
+    std::chrono::steady_clock::time_point g_quitOpened;
+    std::atomic<bool> g_quitConfirm{[] { const char *v = std::getenv("SUIKODEN_QUIT_CONFIRM"); return !(v && std::strcmp(v, "0") == 0); }()};
+
+    std::string ageText(long long seconds)
+    {
+        if (seconds < 0)
+            return "No auto-save yet";
+        char text[96];
+        if (seconds < 90)
+            std::snprintf(text, sizeof(text), "Last auto-save: just now");
+        else if (seconds < 90 * 60)
+            std::snprintf(text, sizeof(text), "Last auto-save: %lld minutes ago", (seconds + 30) / 60);
+        else if (seconds < 36 * 3600)
+            std::snprintf(text, sizeof(text), "Last auto-save: %lld hours ago", (seconds + 1800) / 3600);
+        else
+            std::snprintf(text, sizeof(text), "Last auto-save: %lld days ago", (seconds + 43200) / 86400);
+        return text;
+    }
+
+    void drawPanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
+    {
+        const int font = std::max(16, height / 26);
+        const int titleFont = font + font / 4;
+        int textW = MeasureText(title.c_str(), titleFont);
+        for (int i = 0; i < lineCount; ++i)
+            textW = std::max(textW, MeasureText(lines[i].c_str(), font));
+        const int panelW = std::min(width - 32, textW + font * 4);
+        const int panelH = font * 4 + lineCount * font * 3 / 2 + font * 4 + font;
+        const int x = (width - panelW) / 2, y = (height - panelH) / 2;
+        DrawRectangle(0, 0, width, height, Color{0, 0, 0, 150});
+        DrawRectangle(x, y, panelW, panelH, Color{20, 22, 30, 240});
+        DrawRectangleLines(x, y, panelW, panelH, Color{200, 170, 90, 255});
+        int cy = y + font;
+        DrawText(title.c_str(), x + (panelW - MeasureText(title.c_str(), titleFont)) / 2, cy, titleFont, Color{240, 210, 130, 255});
+        cy += font * 2;
+        for (int i = 0; i < lineCount; ++i)
+        {
+            if (!lines[i].empty())
+                DrawText(lines[i].c_str(), x + (panelW - MeasureText(lines[i].c_str(), font)) / 2, cy, font, Color{170, 175, 195, 255});
+            cy += font * 3 / 2;
+        }
+        cy += font / 2;
+        for (int i = 0; i < 2; ++i)
+        {
+            const bool selected = i == choice;
+            const int w = MeasureText(choices[i], font);
+            if (selected)
+                DrawRectangle(x + font, cy - font / 3, panelW - font * 2, font + font * 2 / 3, Color{70, 60, 30, 255});
+            DrawText(choices[i], x + (panelW - w) / 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{200, 200, 200, 255});
+            cy += font * 2;
+        }
+    }
+
+    void drawQuitDialog(int width, int height)
+    {
+        const int plan = suikodenResumeQuitPlan();
+        std::string lines[2];
+        lines[0] = plan == 0   ? "Your place will be auto-saved for next time."
+                   : plan == 1 ? "Auto-save is off (PC Settings > Resume on start)."
+                               : "Played less than 5 minutes: no new auto-save.";
+        lines[1] = ageText(suikodenResumeAgeSeconds());
+        const char *const choices[2] = {"Quit", "Keep playing"};
+        drawPanel(width, height, "Quit the game?", lines, 2, choices, g_quitChoice);
+        // Probe screenshot of the dialog (SUIKODEN_QUIT_AUTO).
+        static bool shot = false;
+        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        if (!shot && std::getenv("SUIKODEN_QUIT_AUTO") && dir && dir[0] &&
+            std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1000))
+        {
+            shot = true;
+            rlDrawRenderBatchActive();
+            Image image = LoadImageFromScreen();
+            const std::string path = std::string(dir) + "/quit-dialog.png";
+            ExportImage(image, path.c_str());
+            UnloadImage(image);
+        }
+    }
+}
+
+bool suikodenQuitConfirmEnabled()
+{
+    return g_quitConfirm.load();
+}
+void suikodenQuitConfirmSet(bool on)
+{
+    g_quitConfirm.store(on);
+}
+
+// Window thread, after EndDrawing, every frame. closeEvent: raylib's close request of this frame
+// (true for one frame only). Returns true when the window loop must end.
+bool suikodenQuitFrame(bool closeEvent)
+{
+    const bool scriptClose = suikodenCloseRequested(); // sticky: no dialog for scripts
+    closeEvent = closeEvent || g_suikodenCloseAsk.exchange(false);
+    if (g_quitStage == 0)
+    {
+        if (!closeEvent && !scriptClose)
+            return false;
+        if (g_quitConfirm.load() && !scriptClose && !g_suikodenPauseGame.load())
+        {
+            g_quitStage = 1;
+            g_quitChoice = 0;
+            g_quitOpened = std::chrono::steady_clock::now();
+            g_suikodenPauseGame.store(true, std::memory_order_release);
+            SetExitKey(KEY_NULL); // Esc answers the dialog
+            std::fprintf(stderr, "[QUIT] asking\n");
+            return false;
+        }
+        g_quitStage = 2;
+    }
+    if (g_quitStage == 1)
+    {
+        bool quit = closeEvent || scriptClose; // a second close request quits
+        bool keep = false;
+        if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT) ||
+            padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN) ||
+            padPressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+            g_quitChoice ^= 1;
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+            (g_quitChoice == 0 ? quit : keep) = true;
+        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+            keep = true;
+        if (const char *a = std::getenv("SUIKODEN_QUIT_AUTO");
+            a && std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1500))
+            (std::strcmp(a, "quit") == 0 ? quit : keep) = true;
+        if (!quit && !keep)
+            return false;
+        SetExitKey(KEY_ESCAPE);
+        suikodenMenuHoldInput();
+        g_suikodenPauseGame.store(false, std::memory_order_release);
+        std::fprintf(stderr, "[QUIT] %s\n", quit ? "quit" : "keep playing");
+        if (!quit)
+        {
+            g_quitStage = 0;
+            return false;
+        }
+        g_quitStage = 2;
+    }
+    return suikodenResumeQuitReady();
+}
+
+// Window thread, every drawn frame, on top of everything else.
+void suikodenResumeFrame(int width, int height)
+{
+    if (g_quitStage == 1)
+    {
+        drawQuitDialog(width, height); // on top of the resume prompt, which waits meanwhile
+        return;
+    }
+    static bool wasOpen = false;
+    static int choice = 0; // 0 resume, 1 title screen
+    const bool open = suikodenResumePromptOpen();
+    if (!open)
+    {
+        if (wasOpen)
+        {
+            wasOpen = false;
+            SetExitKey(KEY_ESCAPE);
+        }
+        return;
+    }
+    if (!wasOpen)
+    {
+        wasOpen = true;
+        choice = 0;
+        SetExitKey(KEY_NULL); // Esc answers "Title screen" instead of closing the game
+        return;               // ignore keys already down when the prompt appears
+    }
+    if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+        choice ^= 1;
+    bool answered = false;
+    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) || padPressed(GAMEPAD_BUTTON_MIDDLE_RIGHT))
+        answered = true;
+    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+    {
+        choice = 1;
+        answered = true;
+    }
+    if (answered)
+    {
+        suikodenMenuHoldInput();
+        suikodenResumeAnswer(choice == 0);
+    }
+
+    const int font = std::max(16, height / 26);
+    const int line = font * 2;
+    const std::string when = suikodenResumeSavedAt();
+    const std::string title = "Continue where you left off?";
+    const std::string sub = when.empty() ? std::string() : "Saved " + when;
+    const int panelW = std::min(width - 32, std::max(MeasureText(title.c_str(), font + font / 4), MeasureText(sub.c_str(), font)) + font * 4);
+    const int panelH = font * 4 + line * 2 + font * 2;
+    const int x = (width - panelW) / 2, y = (height - panelH) / 2;
+    DrawRectangle(0, 0, width, height, Color{0, 0, 0, 150});
+    DrawRectangle(x, y, panelW, panelH, Color{20, 22, 30, 240});
+    DrawRectangleLines(x, y, panelW, panelH, Color{200, 170, 90, 255});
+    int cy = y + font;
+    DrawText(title.c_str(), x + (panelW - MeasureText(title.c_str(), font + font / 4)) / 2, cy, font + font / 4, Color{240, 210, 130, 255});
+    cy += font * 2;
+    if (!sub.empty())
+        DrawText(sub.c_str(), x + (panelW - MeasureText(sub.c_str(), font)) / 2, cy, font, Color{170, 175, 195, 255});
+    cy += font * 2;
+    const char *labels[2] = {"Resume", "Title screen"};
+    for (int i = 0; i < 2; ++i)
+    {
+        const bool selected = i == choice;
+        const int w = MeasureText(labels[i], font);
+        if (selected)
+            DrawRectangle(x + font, cy - font / 3, panelW - font * 2, font + font * 2 / 3, Color{70, 60, 30, 255});
+        DrawText(labels[i], x + (panelW - w) / 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{200, 200, 200, 255});
+        cy += line;
+    }
+}

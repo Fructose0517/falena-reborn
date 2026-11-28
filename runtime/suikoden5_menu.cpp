@@ -31,10 +31,15 @@ bool suikodenUpscaleFsr();                  // runtime/suikoden5_upscale.cpp
 void suikodenUpscaleSetFsr(bool on);
 bool suikodenColourOn();                    // runtime/suikoden5_colour.cpp
 void suikodenColourSet(bool on);
+int suikodenColourBlind();
+void suikodenColourBlindSet(int mode);
 bool &suikodenShowFps();                    // below (F3 and the menu)
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
 void suikodenSetPromptStyle(int style);
+bool suikodenResumeEnabled();               // runtime/suikoden5_savestate.cpp (quick resume)
+void suikodenResumeSetEnabled(bool on);
+void suikodenQuitConfirmSet(bool on);       // runtime/suikoden5_resume.cpp (quit dialog)
 
 namespace
 {
@@ -122,6 +127,9 @@ namespace
         BattleSpeed,
         Prompts,
         Colours,
+        ColourBlind,
+        Resume,
+        QuitConfirm,
     };
 
     struct Item
@@ -164,6 +172,8 @@ namespace
             {"Gameplay", "Battle speed", "SUIKODEN_BATTLE_SPEED", {{"Normal", ""}, {"x2", "2"}, {"x3", "3"}}, Live::BattleSpeed},
             {"Gameplay", "Button prompts", "SUIKODEN_BUTTON_PROMPTS",
              {{"Auto", ""}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}, {"Keyboard", "keyboard"}}, Live::Prompts},
+            {"Gameplay", "Resume on start", "SUIKODEN_RESUME", {{"On", ""}, {"Off", "0"}}, Live::Resume},
+            {"Gameplay", "Confirm quit", "SUIKODEN_QUIT_CONFIRM", {{"On", ""}, {"Off", "0"}}, Live::QuitConfirm},
             {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
             {"Display", "Window size", "SUIKODEN_WINDOW_SIZE",
              {{"Default", ""}, {"1280 x 720", "1280x720"}, {"1600 x 900", "1600x900"}, {"1920 x 1080", "1920x1080"}, {"2560 x 1440", "2560x1440"}},
@@ -174,6 +184,8 @@ namespace
             {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart},
             {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart},
             {"Graphics", "Colours", "SUIKODEN_COLOURS", {{"Original", ""}, {"Vibrant", "vibrant"}}, Live::Colours},
+            {"Graphics", "Colour blindness", "SUIKODEN_COLOUR_BLIND",
+             {{"Off", ""}, {"Protanopia", "protan"}, {"Deuteranopia", "deutan"}, {"Tritanopia", "tritan"}}, Live::ColourBlind},
             {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart},
             {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation},
             {"Sound", "Volume", "SUIKODEN_VOLUME",
@@ -192,6 +204,8 @@ namespace
                 item.current = suikodenUpscaleFsr() ? 0 : 1;
             else if (item.live == Live::Colours)
                 item.current = suikodenColourOn() ? 1 : 0;
+            else if (item.live == Live::ColourBlind)
+                item.current = suikodenColourBlind();
             else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
             else if (item.live == Live::Volume)
@@ -232,6 +246,15 @@ namespace
             break;
         case Live::Colours:
             suikodenColourSet(item.current == 1);
+            break;
+        case Live::QuitConfirm:
+            suikodenQuitConfirmSet(item.current == 0);
+            break;
+        case Live::Resume:
+            suikodenResumeSetEnabled(item.current == 0);
+            break;
+        case Live::ColourBlind:
+            suikodenColourBlindSet(item.current);
             break;
         case Live::ShowFps:
             suikodenShowFps() = item.current == 1;
@@ -399,6 +422,12 @@ uint16_t suikodenMenuFilter(uint16_t buttons)
         g_holdInput.store(false, std::memory_order_release);
     }
     return buttons;
+}
+
+// After the quick-resume prompt (runtime/suikoden5_resume.cpp): the answering press must not reach the game.
+void suikodenMenuHoldInput()
+{
+    g_holdInput.store(true, std::memory_order_release);
 }
 
 bool suikodenMenuBlocking()

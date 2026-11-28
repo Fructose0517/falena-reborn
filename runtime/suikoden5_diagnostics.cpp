@@ -39,6 +39,9 @@ extern std::atomic<bool> g_suikodenGsRecord;
 extern std::FILE *g_suikodenGsRecordFile;
 extern std::mutex g_suikodenGsRecordMutex;
 
+extern std::atomic<bool> g_suikodenCloseRequested; // runtime/suikoden5_savestate.cpp (script step close)
+extern std::atomic<bool> g_suikodenCloseAsk;       // script step closeask
+
 namespace
 {
     void sampleLoop(PS2Runtime *runtime)
@@ -758,6 +761,19 @@ namespace
                 write("-ee-ram.bin", memory.getRDRAM(), PS2_RAM_SIZE);
                 write("-gs-vram.bin", memory.getGSVRAM(), PS2_GS_VRAM_SIZE);
                 std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu r=%llu dump %s\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()), static_cast<unsigned long long>(g_scriptPadReads.load()), parts[1].c_str());
+            }
+            else if (kind == "closeask")
+            {
+                // One close request, like the window's X button: the quit dialog opens (DEVLOG "Quit dialog").
+                std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu closeask\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()));
+                g_suikodenCloseAsk.store(true, std::memory_order_release);
+            }
+            else if (kind == "close")
+            {
+                // Like closing the window: the quick-resume save runs first (DEVLOG "Quick resume").
+                std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu close\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()));
+                g_suikodenCloseRequested.store(true, std::memory_order_release);
+                return;
             }
             else if (kind == "quit")
             {

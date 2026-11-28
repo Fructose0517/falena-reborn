@@ -14,6 +14,12 @@
 //
 //   script step save:NAME      write <capture dir>/NAME.state at the next clean point
 //   SUIKODEN_LOAD_STATE=FILE   load FILE at the first clean point after boot
+//
+// Quick resume (DEVLOG "Quick resume"): closing the window saves the session to
+// %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE overrides; written to .tmp,
+// then renamed). At the next start the boot stops at its first clean point and the window asks
+// "Resume / Title screen" (runtime/suikoden5_resume.cpp). SUIKODEN_RESUME=0 (PC Settings >
+// Gameplay > Resume on start) turns both off; tools/probe.sh sets it to 0.
 
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
@@ -23,6 +29,7 @@
 #include "savestate/state_stream.h"
 #include "Kernel/Syscalls/Helpers/State.h"
 #include "../tools/cmake/disc-voices.h" // Japanese voices
+#include "suikoden5_paths.h"
 
 #include <algorithm>
 #include <atomic>
@@ -36,6 +43,9 @@
 #include <string>
 #include <variant>
 #include <vector>
+#include <thread>
+#include <ctime>
+#include <filesystem>
 
 void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/cmake/runtime-integration.cmake)
 void suikodenBattleHintReset(); // runtime/suikoden5_battle_hint.cpp
@@ -89,6 +99,45 @@ namespace
     std::atomic<bool> g_loadDone{false};
     std::atomic<bool> g_loadFinished{false};
     uint64_t g_saveRequestTick = 0;
+}
+
+// Set by the quit dialog (runtime/suikoden5_resume.cpp): the save-state hook holds the EE thread.
+std::atomic<bool> g_suikodenPauseGame{false};
+
+namespace
+{
+    // Quick resume state. prompt: 0 none, 1 open (EE thread waiting), 2 resume, 3 title screen.
+    // quitSave: 0 none, 1 requested, 2 saved, 3 failed.
+    constexpr uint64_t kResumeMinTicks = 5u * 60u * 60u; // 5 emulated minutes
+
+    struct Resume
+    {
+        std::atomic<bool> enabled{true};
+        std::atomic<int> prompt{0};
+        std::atomic<int> quitSave{0};
+        std::atomic<bool> resumed{false};
+        std::atomic<uint64_t> sessionTicks{0};
+        std::string path;    // resume.state ("" when there is no data folder)
+        std::string tmpPath; // resume.state.tmp
+        std::string savedAt; // the file's time, for the prompt
+        bool checked = false; // EE thread: the start decision has been made
+        uint64_t sessionStart = 0;
+    };
+    Resume &resumeState()
+    {
+        static Resume *r = [] {
+            Resume *out = new Resume;
+            const char *on = std::getenv("SUIKODEN_RESUME");
+            out->enabled = !(on && std::strcmp(on, "0") == 0);
+            if (const char *v = std::getenv("SUIKODEN_RESUME_FILE"); v && v[0])
+                out->path = v;
+            else if (const auto dir = suikodenDataDir(); !dir.empty())
+                out->path = (dir / "resume.state").string();
+            out->tmpPath = out->path.empty() ? std::string() : out->path + ".tmp";
+            return out;
+        }();
+        return *r;
+    }
 }
 
 // On-screen message for the window (tools/cmake/runtime-integration.cmake draws it while
@@ -1011,11 +1060,149 @@ struct PS2StateAccess
         return ok;
     }
 
+    // Checks a state file without applying it: header, version, sections and structure layout.
+    static bool compatible(const std::string &path)
+    {
+        std::ifstream file(path, std::ios::binary);
+        if (!file)
+            return false;
+        std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        if (bytes.size() < 16u || std::memcmp(bytes.data(), kMagic, sizeof(kMagic)) != 0)
+            return false;
+        uint32_t version = 0, count = 0;
+        std::memcpy(&version, bytes.data() + 8, 4);
+        std::memcpy(&count, bytes.data() + 12, 4);
+        if (version != kVersion)
+            return false;
+        size_t position = 16u;
+        bool layoutOk = false;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            if (bytes.size() - position < 12u)
+                return false;
+            uint32_t t = 0;
+            uint64_t size = 0;
+            std::memcpy(&t, bytes.data() + position, 4);
+            std::memcpy(&size, bytes.data() + position + 4, 8);
+            position += 12u;
+            if (size > bytes.size() - position)
+                return false;
+            if (t == tag('I', 'N', 'F', 'O'))
+            {
+                ps2x::StateReader info(bytes.data() + position, static_cast<size_t>(size));
+                layoutOk = info.u64() == layoutFingerprint();
+            }
+            position += static_cast<size_t>(size);
+        }
+        return layoutOk;
+    }
+
+    // Quick resume at boot (EE thread). Returns true while the hook must not go on this time.
+    static bool resumeAtBoot(PS2Runtime &runtime, EeScheduler &scheduler, bool loadStateGiven)
+    {
+        Resume &r = resumeState();
+        if (r.checked)
+            return false;
+        auto finish = [&] {
+            r.checked = true;
+            r.sessionStart = scheduler.m_vsyncTick;
+        };
+        static const bool candidate = [&] {
+            if (loadStateGiven || !r.enabled.load() || r.path.empty())
+                return false;
+            if (!std::ifstream(r.path, std::ios::binary))
+                return false;
+            if (!compatible(r.path))
+            {
+                std::fprintf(stderr, "[RESUME] %s is from another build: ignored\n", r.path.c_str());
+                return false;
+            }
+            std::error_code ec;
+            const auto when = std::filesystem::last_write_time(r.path, ec);
+            if (!ec)
+            {
+                const auto sys = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+                    when - std::filesystem::file_time_type::clock::now() + std::chrono::system_clock::now());
+                const std::time_t t = std::chrono::system_clock::to_time_t(sys);
+                char text[64] = {};
+                if (const std::tm *tm = std::localtime(&t))
+                    std::strftime(text, sizeof(text), "%Y-%m-%d %H:%M", tm);
+                r.savedAt = text;
+            }
+            return true;
+        }();
+        if (!candidate)
+        {
+            finish();
+            return false;
+        }
+        if (!busyReason(runtime, scheduler).empty())
+            return true; // wait for a clean point (the first one comes early in the boot)
+        // The boot waits here, with the IOP (driven by EE cycles), until the player answers.
+        // SUIKODEN_RESUME_AUTO=resume|title answers at once (probes).
+        r.prompt.store(1, std::memory_order_release);
+        if (const char *a = std::getenv("SUIKODEN_RESUME_AUTO"); a && a[0])
+            r.prompt.store(std::strcmp(a, "resume") == 0 ? 2 : 3, std::memory_order_release);
+        std::fprintf(stderr, "[RESUME] asking (state of %s)\n", r.savedAt.c_str());
+        std::fflush(stderr);
+        while (r.prompt.load(std::memory_order_acquire) == 1 && !runtime.isStopRequested())
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (r.prompt.load(std::memory_order_acquire) == 1)
+            r.prompt.store(3, std::memory_order_release); // window closed while asking
+        if (r.prompt.load(std::memory_order_acquire) == 2)
+        {
+            // Renamed while loading: a state that crashes the load is not offered again.
+            const std::string loading = r.path + ".loading";
+            std::error_code ec;
+            std::filesystem::remove(loading, ec);
+            std::filesystem::rename(r.path, loading, ec);
+            const std::string from = ec ? r.path : loading;
+            std::string reason;
+            const bool ok = load(runtime, scheduler, from, reason);
+            std::fprintf(stderr, "[RESUME] load %s: %s\n", from.c_str(), ok ? "ok" : reason.c_str());
+            std::fflush(stderr);
+            if (!ok)
+                std::abort(); // a half-loaded machine must not run on
+            if (!ec)
+                std::filesystem::rename(loading, r.path, ec);
+            suikodenRpcMarkIopPlaceholders(&runtime);
+            suikodenBattleHintReset();
+            r.resumed.store(true, std::memory_order_release);
+            suikodenToast("Resumed from the auto-save");
+        }
+        else
+            std::fprintf(stderr, "[RESUME] title screen chosen\n");
+        finish();
+        return true;
+    }
+
     // Called at the top of every EE dispatcher loop iteration.
     static void hook(EeScheduler &scheduler)
     {
         PS2Runtime &runtime = scheduler.m_runtime;
         static const std::string loadPath = [] { const char *v = std::getenv("SUIKODEN_LOAD_STATE"); return std::string(v ? v : ""); }();
+        // The quit dialog pauses the game (EE and, through EE cycles, the IOP) while it is open.
+        // The VBlank deadlines are chained in host time: they move by the pause, or the scheduler
+        // would run the missed VBlanks back to back afterwards (qol-quit-keep-1999: 104 VBlanks/s
+        // for a second).
+        if (g_suikodenPauseGame.load(std::memory_order_acquire))
+        {
+            const auto pausedAt = std::chrono::steady_clock::now();
+            while (g_suikodenPauseGame.load(std::memory_order_acquire) && !runtime.isStopRequested())
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            const auto paused = std::chrono::steady_clock::now() - pausedAt;
+            std::unique_lock lock(scheduler.m_eventMutex);
+            for (auto &d : scheduler.m_deadlines)
+                d.hostDeadline += std::chrono::duration_cast<std::chrono::steady_clock::duration>(paused);
+        }
+        if (resumeAtBoot(runtime, scheduler, !loadPath.empty()))
+            return;
+        {
+            Resume &r = resumeState();
+            if (scheduler.m_vsyncTick < r.sessionStart)
+                r.sessionStart = scheduler.m_vsyncTick; // a state load moved the clock back
+            r.sessionTicks.store(scheduler.m_vsyncTick - r.sessionStart, std::memory_order_relaxed);
+        }
         if (!loadPath.empty() && !g_loadDone.load(std::memory_order_relaxed))
         {
             if (!busyReason(runtime, scheduler).empty())
@@ -1036,6 +1223,7 @@ struct PS2StateAccess
             std::fflush(stderr);
             if (!ok)
                 std::abort(); // a half-loaded machine must not run on
+            resumeState().sessionStart = scheduler.m_vsyncTick; // the session starts at the loaded place
             g_loadFinished.store(true, std::memory_order_release);
             return;
         }
@@ -1079,6 +1267,7 @@ struct PS2StateAccess
             std::fprintf(stderr, "[STATE] hotkey load %s: %s (frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),
                          static_cast<unsigned long long>(g_suikodenFlipCount.load()));
             suikodenToast(ok ? "State loaded" : "State load failed: " + reason);
+            resumeState().sessionStart = scheduler.m_vsyncTick;
             std::fflush(stderr);
             if (!ok)
                 std::abort(); // a half-loaded machine must not run on
@@ -1107,6 +1296,8 @@ struct PS2StateAccess
                 std::fprintf(stderr, "[STATE] save %s refused: %s for 600 VBlanks\n", path.c_str(), busy.c_str());
                 suikodenToast("State not saved: " + busy);
                 g_saveRequested.store(false, std::memory_order_release);
+                if (path == resumeState().tmpPath)
+                    resumeState().quitSave.store(3, std::memory_order_release);
             }
             return;
         }
@@ -1119,6 +1310,11 @@ struct PS2StateAccess
                      static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
                      static_cast<unsigned long long>(scheduler.m_vsyncTick), static_cast<unsigned long long>(g_suikodenFlipCount.load()));
         std::fflush(stderr);
+        if (path == resumeState().tmpPath)
+        {
+            resumeState().quitSave.store(ok ? 2 : 3, std::memory_order_release);
+            return;
+        }
         const size_t slash = path.find_last_of("/\\");
         suikodenToast(ok ? "State saved: " + path.substr(slash == std::string::npos ? 0 : slash + 1) : "State not saved: " + reason);
     }
@@ -1127,6 +1323,117 @@ struct PS2StateAccess
 void suikodenSaveStateHook(EeScheduler &scheduler)
 {
     PS2StateAccess::hook(scheduler);
+}
+
+// For the quit dialog: whether quitting now writes an auto-save (0 yes, 1 auto-save off,
+// 2 session too short), and the age in seconds of the current resume.state (-1: none).
+int suikodenResumeQuitPlan()
+{
+    Resume &r = resumeState();
+    if (!r.enabled.load() || r.path.empty())
+        return 1;
+    if (r.prompt.load() == 1 || (!r.resumed.load() && r.sessionTicks.load() < kResumeMinTicks))
+        return 2;
+    return 0;
+}
+long long suikodenResumeAgeSeconds()
+{
+    Resume &r = resumeState();
+    std::error_code ec;
+    if (r.path.empty() || !std::filesystem::exists(r.path, ec))
+        return -1;
+    const auto when = std::filesystem::last_write_time(r.path, ec);
+    if (ec)
+        return -1;
+    return std::chrono::duration_cast<std::chrono::seconds>(std::filesystem::file_time_type::clock::now() - when).count();
+}
+
+// Script step close (runtime/suikoden5_diagnostics.cpp): behaves like closing the window.
+std::atomic<bool> g_suikodenCloseRequested{false};
+std::atomic<bool> g_suikodenCloseAsk{false}; // script step closeask (the quit dialog)
+bool suikodenCloseRequested()
+{
+    return g_suikodenCloseRequested.load(std::memory_order_acquire);
+}
+
+// ---- Quick resume, window side (runtime/suikoden5_resume.cpp, the window loop's close check) ----
+bool suikodenResumeEnabled()
+{
+    return resumeState().enabled.load(std::memory_order_acquire);
+}
+void suikodenResumeSetEnabled(bool on)
+{
+    resumeState().enabled.store(on, std::memory_order_release);
+}
+// True while the boot waits for the player's answer.
+bool suikodenResumePromptOpen()
+{
+    return resumeState().prompt.load(std::memory_order_acquire) == 1;
+}
+std::string suikodenResumeSavedAt()
+{
+    return resumeState().savedAt;
+}
+void suikodenResumeAnswer(bool resume)
+{
+    int expected = 1;
+    resumeState().prompt.compare_exchange_strong(expected, resume ? 2 : 3, std::memory_order_acq_rel);
+}
+
+// Window thread, every frame after the window was asked to close: false while the session is
+// being saved for the next start, then for 1.5 s while a message tells the player whether the
+// auto-save was created. Sessions that did not resume and ran less than 5 emulated
+// minutes keep the previous file: a look at the title (boot to title is ~40 s, qol-resume-c-1996
+// replaced a Lordlake state with a title-screen one at the first 60 s limit) must not replace the
+// player's place. TODO: detect the title screen itself instead of a time limit. A save that
+// cannot be made in 5 s (a movie playing) removes the old file: it would no longer be where the
+// player left off.
+int suikodenResumeQuitPlan();
+bool suikodenResumeQuitReady()
+{
+    Resume &r = resumeState();
+    static int stage = 0;
+    static std::chrono::steady_clock::time_point start;
+    if (stage == 0)
+    {
+        stage = 2;
+        if (suikodenResumeQuitPlan() != 0)
+            return true;
+        std::fprintf(stderr, "[RESUME] saving the session to %s\n", r.path.c_str());
+        r.quitSave.store(1, std::memory_order_release);
+        suikoden5RequestSaveState(r.tmpPath);
+        suikodenToast("Saving your place...");
+        start = std::chrono::steady_clock::now();
+        stage = 1;
+        return false;
+    }
+    if (stage == 2)
+        return true;
+    if (stage == 3)
+        return std::chrono::steady_clock::now() >= start; // the outcome message has been shown
+    const int q = r.quitSave.load(std::memory_order_acquire);
+    const bool late = std::chrono::steady_clock::now() - start > std::chrono::seconds(5);
+    if (q == 1 && !late)
+        return false;
+    std::error_code ec;
+    if (q == 2)
+    {
+        std::filesystem::rename(r.tmpPath, r.path, ec);
+        std::fprintf(stderr, "[RESUME] saved%s\n", ec ? " (rename failed)" : "");
+        suikodenToast(ec ? "Auto-save failed: the file could not be written" : "Auto-save created: choose Resume at the next start");
+    }
+    else
+    {
+        std::filesystem::remove(r.tmpPath, ec);
+        std::filesystem::remove(r.path, ec);
+        std::fprintf(stderr, "[RESUME] not saved (%s): previous resume state removed\n", q == 3 ? "refused" : "timed out");
+        suikodenToast("No auto-save: the game could not be saved at this moment");
+    }
+    std::fflush(stderr);
+    // The window stays open 1.5 s more so the player can read the outcome.
+    start = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
+    stage = 3;
+    return false;
 }
 
 // For runtime/suikoden5_pgs.cpp (paraLLEl-GS shadow mode): the GS front end's global

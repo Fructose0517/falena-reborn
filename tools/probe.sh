@@ -99,6 +99,11 @@ args=()
 # Development runs: fast-forward (F4/Space) and the F1 options overlay are debugging tools,
 # enabled by SUIKODEN_DEBUG=1 (runtime/suikoden5_turbo.cpp, runtime/suikoden5_menu.cpp).
 export SUIKODEN_DEBUG="${SUIKODEN_DEBUG:-1}"; export WSLENV="SUIKODEN_DEBUG:${WSLENV:-}"
+# Quick resume (DEVLOG "Quick resume") is off in probes unless SUIKODEN_RESUME is given: probes must
+# neither stop at the resume prompt nor replace the player's resume.state.
+export SUIKODEN_RESUME="${SUIKODEN_RESUME:-0}"; export WSLENV="SUIKODEN_RESUME:${WSLENV:-}"
+# The quit dialog (DEVLOG "Quit dialog") is off too: Esc quits a probe at once.
+export SUIKODEN_QUIT_CONFIRM="${SUIKODEN_QUIT_CONFIRM:-0}"; export WSLENV="SUIKODEN_QUIT_CONFIRM:${WSLENV:-}"
 while (($#)); do
     case "$1" in
         -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;s/^#$//;p}' "$0"; exit 0 ;;

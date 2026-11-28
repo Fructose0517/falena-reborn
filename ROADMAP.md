@@ -139,9 +139,33 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | Instant cutscene skip, per command (low priority, user request 2026-11-24) | Make each event script command finish at once while skipping (movements placed, messages closed, counters done) so story state stays right. Interpreter, command table (116 + extended), scheduler and frame waits are mapped (DEVLOG "Cutscene skip: the event interpreter"). Next: log commands with their frame (read watch on 0x492D0C + flip count), rank by frames used in several scenes, handle the top ones | later |
 | Multiple voice tracks (Japanese and English first) | Japanese voices from the player's Japanese disc: `tools/jp_voices.py` rebuilds GEN5_ADX.AFS in US order, the runtime swaps its sectors (PC Settings > Voices; DEVLOG "Japanese voices"). Movies too: their PCM audio bytes are replaced while the US file streams. Open: lip-sync and text timing checks, other languages | done (Japanese, 2026-11-26) |
 | Lip-sync with Japanese voices (user report, 2026-11-26) | Mouth animation comes from the event script, identical with either voice language (DEVLOG "Lip-sync: the mouths follow the script"). Compare the Japanese disc's event data (DATA.PAK event ROMs) with the US one: if the mouth timing differs, take it from the Japanese disc with the voices | todo |
-| Button glyphs in our hints (user idea, 2026-11-26) | The game's own button texture has ✕, △, START, L1 and R1 (HD pack: `UI/bc50f6e9655f7efd-…-00005993`). Draw "R1: PC Settings" / "L1/R1: back" with those glyphs (the game's icon sprite, or the window overlay used by the battle hint) instead of letters | todo |
+| Button glyphs in our hints (user idea, 2026-11-26) | The game's own button texture has ✕, △, START, L1 and R1 (HD pack: `UI/bc50f6e9655f7efd-…-00005993`). Draw "R1: PC Settings" / "L1/R1: back" with those glyphs (the game's icon sprite, or the window overlay used by the battle hint) instead of letters. Superseded by QoL item 15 (all glyphs from the bundled Kenney pack) | superseded |
 | Multiple text languages (French and English first) | Redirect the game's text/message archives to translated files; needs the text format, font glyphs (accents) and box widths | todo |
 | Packaging: installer or zip, user supplies their own ISO | No game data is distributed | todo |
+
+### Quality of life and accessibility (user list, 2026-11-28)
+
+Nothing here changes the game's look. Order chosen by the user: 3, 1, 5 first.
+
+| # | Feature | Notes | Status |
+| --- | --- | --- | --- |
+| 1 | Colour-blind modes | Deuteranopia / protanopia / tritanopia correction (daltonisation) in `grade()` (`runtime/suikoden5_colour.cpp`), a PC Settings choice next to "Colours". Built (DEVLOG "Quality of life and accessibility") | done, to be judged by a colour-blind player |
+| 2 | Flash reduction (photosensitivity) | Limit the frame-to-frame brightness change of full-screen flashes (battle magic, fades) in the same colour pass; measure flashes with the brightness log first | todo |
+| 3 | Quick-resume slot | Player-facing save state: suspend on quit, "Resume" from the title. Uses the debug save states (DEVLOG "Save states"); must wait for a moment where states are allowed (no movie decoding, no pending host closure). Built (DEVLOG "Quick resume"); Quit dialog with the last auto-save's age (DEVLOG "Quit dialog"); open: title-screen detection instead of the 5-minute rule, hand test of the prompts | done |
+| 4 | Pause on focus loss, pause key | Window level | todo |
+| 5 | Separate music / voice / effects volumes | Music = ADX streams, voices = AHX through CRI's PSM, effects = SSM/libsd voices on the SPU2 model; The game's own Options screen already has BGM/SFX/Voice bars; BGM checked working in the port (DEVLOG "Separate volumes") | exists in game; SFX/Voice unmeasured |
+| 6 | Input remapping, XInput/SDL gamepads, hold/toggle | See "Keyboard/mouse remapping" above | todo |
+| 7 | Field speed-up | Like battle speed (L2), for walking and menus; reuse the IOP sound sync | todo |
+| 8 | Faster loading | Instant disc reads as an option, if loads are disc-bound (measure with `--cd-log` first) | todo |
+| 9 | Auto-advance text | Dialogue continues after the voice clip ends, or after a delay from text length (`[INK]`/`[AVLOG]` detect text and voice) | todo |
+| 10 | Dialogue log (backlog) | Capture each message as it is opened; needs the text format (shared with "Multiple text languages") | todo |
+| 11 | Encounter rate (normal / half / off) | Opt-in; find the encounter counter (debug room for testing) | todo |
+| 12 | Larger text | HD font makes it possible; box widths and line breaks limit it | todo |
+| 13 | Text-to-speech for dialogue boxes | Read unvoiced dialogue aloud (Windows SAPI / OneCore voices). Needs the same message capture and text decoding as 10; skip lines that have a voice clip | todo |
+| 14 | Instant per-command cutscene skip | See the feature table above | later |
+| 15 | All input glyphs from the bundled pack (user request, 2026-11-28) | Every button shown by the game or by us uses the Kenney Input Prompts icons in `assets/prompts/` (CC0, already used by the battle hint), matching the device in use (Xbox / PlayStation / keyboard, "Button prompts" setting). The game's own button sprite sheet (HD pack `UI/bc50f6e9655f7efd-…-00005993`: ✕, △, START, L1, R1...) can be swapped per device through the texture replacement hook (`suikodenPgsReplacement`), with a sheet built from the pack at the same layout; glyphs inside text (if the font has any) need the text format. Replaces "Button glyphs in our hints" above | todo |
+| 16 | Better menus (user request, 2026-11-28) | PC Settings is one scrolling list on the game's Options screen (16 entries). Split it into tabs or pages: Display, Graphics, Sound, Gameplay, Accessibility (colour blindness, flash reduction, larger text, text-to-speech, confirm quit...), switched with L1/R1 as the game's own screens do | todo |
+| 17 | Remove PS2 references (user request, 2026-11-28) | The memory card / save screens and messages talk about the "memory card (PS2)", slots, "do not remove the memory card", the analog controller... Reword them for PC ("save data", no slot choice). Needs the game's text format and where these strings live (ELF vs overlays vs DATA.PAK): the same groundwork as dialogue log, translations and text-to-speech | todo |
 
 ## 4. First release (user plan, 2026-11-25)
 
