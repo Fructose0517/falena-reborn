@@ -103,6 +103,10 @@ game there. Run it again at any time to rebuild, change the disc or collect logs
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
 full screen and F3 shows the frame rate.
 
+**Dialogue log:** press **L** (or click the right stick, R3) to read the last 1,000 lines of
+dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
+wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
+
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, rendering resolution, HD textures,
 colours (Original or a more vivid Vibrant),

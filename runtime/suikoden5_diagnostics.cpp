@@ -41,6 +41,7 @@ extern std::mutex g_suikodenGsRecordMutex;
 
 extern std::atomic<bool> g_suikodenCloseRequested; // runtime/suikoden5_savestate.cpp (script step close)
 extern std::atomic<bool> g_suikodenCloseAsk;       // script step closeask
+extern std::atomic<bool> g_suikodenDialogueLogToggle; // script step dlog (runtime/suikoden5_dialogue_log.cpp)
 
 namespace
 {
@@ -761,6 +762,12 @@ namespace
                 write("-ee-ram.bin", memory.getRDRAM(), PS2_RAM_SIZE);
                 write("-gs-vram.bin", memory.getGSVRAM(), PS2_GS_VRAM_SIZE);
                 std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu r=%llu dump %s\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()), static_cast<unsigned long long>(g_scriptPadReads.load()), parts[1].c_str());
+            }
+            else if (kind == "dlog")
+            {
+                // Opens the dialogue log; it writes dialogue-log.png and closes itself (DEVLOG "Dialogue log").
+                std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu dlog\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()));
+                g_suikodenDialogueLogToggle.store(true, std::memory_order_release);
             }
             else if (kind == "closeask")
             {

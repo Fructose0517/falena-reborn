@@ -13,6 +13,13 @@
 // 0x89AE98 points at it before 0x25B5A0 runs. The event file itself is not changed.
 // SUIKODEN_TEXT_LOG=1 prints every message table the game selects; =2 also the strings passed to
 // the event commands' text helpers (which one shows speaker names, dialogue text...).
+//
+// Dialogue log (DEVLOG "Dialogue log"): every dialogue box goes through the text-object setter
+// 0x234EA0(object, string), which expands the $-codes ($N: the Prince's name, 0x2364D0), wraps the
+// lines to the box and stores the final string at object+0x3C; it returns -1 while the object is
+// still busy (the caller retries every frame). The caller tells what the string is: the show-
+// message command (return 0x24DBE4) sets the text, 0x258294 / 0x2522CC the speaker's name box.
+// Successful calls are passed to runtime/suikoden5_dialogue_log.cpp with the last name set.
 #include "ps2_runtime.h"
 
 #include <algorithm>
@@ -240,7 +247,69 @@ namespace
     }
 }
 
+void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text); // runtime/suikoden5_dialogue_log.cpp
+void suikoden5TextApplyReplacements(PS2Runtime &runtime);
+
+namespace
+{
+    constexpr uint32_t kTextSet = 0x00234EA0u;
+    PS2Runtime::RecompiledFunction g_textSetOriginal = nullptr;
+    std::string g_speaker, g_speakerEvent;
+
+    void textSetWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t object = getRegU32(ctx, 4), ra = getRegU32(ctx, 31);
+        g_textSetOriginal(rdram, ctx, runtime);
+        // A translated function can hand back a resume PC inside itself (checkpoints): run it to
+        // its return before reading the result.
+        for (int resumes = 0; ctx->pc != ra && resumes < 10000; ++resumes)
+        {
+            const PS2Runtime::RecompiledFunction next = runtime->lookupFunction(ctx->pc);
+            if (!next)
+                break;
+            next(rdram, ctx, runtime);
+        }
+        if (ctx->pc != ra || (getRegU32(ctx, 2) & 0xFFFFu) == 0xFFFFu || object < 0x100000u || object >= 0x2000000u)
+            return;
+        const bool text = ra == 0x0024DBE4u, speaker = ra == 0x00258294u || ra == 0x002522CCu;
+        if (!text && !speaker)
+            return;
+        const uint32_t string = read32(rdram, object + 0x3Cu);
+        if (string < 0x100000u || string >= 0x2000000u)
+            return;
+        const std::string s = readString(rdram, string, 1024);
+        // The name box keeps its name until another one is set (0x252190 does not even set it again
+        // when it is unchanged), so the speaker is the last name set, forgotten when another event
+        // file is loaded (dlog-obj-2033: object+0x2A and +0x40 are no use, +0x40 is the typewriter
+        // cursor).
+        const std::string event = readString(rdram, kEventName, 64);
+        if (event != g_speakerEvent)
+        {
+            g_speakerEvent = event;
+            g_speaker.clear();
+        }
+        if (speaker)
+            g_speaker = s;
+        else
+            suikodenDialogueLogAdd(g_speaker, s);
+    }
+}
+
 void suikoden5TextApply(PS2Runtime &runtime)
+{
+    suikoden5TextApplyReplacements(runtime);
+    // Dialogue log capture, on unless SUIKODEN_DIALOGUE_LOG=0. Installed after the
+    // SUIKODEN_TEXT_LOG=2 probes, so it chains to them.
+    if (const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG"); v && std::strcmp(v, "0") == 0)
+        return;
+    g_textSetOriginal = runtime.lookupFunction(kTextSet);
+    if (g_textSetOriginal)
+        runtime.replaceFunction(kTextSet, &textSetWrapper);
+    else
+        std::fprintf(stderr, "[DLOG] no function at %08X: dialogue log off\n", kTextSet);
+}
+
+void suikoden5TextApplyReplacements(PS2Runtime &runtime)
 {
     loadPatch();
     static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] >= '1'; }();

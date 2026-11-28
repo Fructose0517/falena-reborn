@@ -417,6 +417,11 @@ void suikodenMenuHoldInput()
     g_holdInput.store(true, std::memory_order_release);
 }
 
+bool suikodenMenuOpen()
+{
+    return g_open.load(std::memory_order_acquire);
+}
+
 bool suikodenMenuBlocking()
 {
     return g_open.load(std::memory_order_acquire) || g_holdInput.load(std::memory_order_acquire);

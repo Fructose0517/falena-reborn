@@ -30,6 +30,9 @@ bool suikodenResumeQuitReady();
 bool suikodenCloseRequested();        // script step close
 extern std::atomic<bool> g_suikodenPauseGame;
 extern std::atomic<bool> g_suikodenCloseAsk; // script step closeask: one close request, like the X button
+bool suikodenDialogueLogOpen();       // runtime/suikoden5_dialogue_log.cpp
+void suikodenDialogueLogClose();
+void suikodenDialogueLogFrame(int width, int height);
 
 namespace
 {
@@ -135,6 +138,8 @@ bool suikodenQuitFrame(bool closeEvent)
     {
         if (!closeEvent && !scriptClose)
             return false;
+        if (suikodenDialogueLogOpen())
+            suikodenDialogueLogClose(); // it pauses the game too: the dialogue asks next
         if (g_quitConfirm.load() && !scriptClose && !g_suikodenPauseGame.load())
         {
             g_quitStage = 1;
@@ -181,6 +186,8 @@ bool suikodenQuitFrame(bool closeEvent)
 // Window thread, every drawn frame, on top of everything else.
 void suikodenResumeFrame(int width, int height)
 {
+    if (g_quitStage == 0)
+        suikodenDialogueLogFrame(width, height);
     if (g_quitStage == 1)
     {
         drawQuitDialog(width, height); // on top of the resume prompt, which waits meanwhile

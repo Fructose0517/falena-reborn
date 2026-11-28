@@ -7455,6 +7455,42 @@ Open:
 - battle and menu texts outside event files (overlays, `COMMON2/*.ROM`);
 - voiced lines: which messages have a voice clip (for text-to-speech to skip them).
 
+## Dialogue log (2026-11-28)
+
+User request (ROADMAP "Quality of life and accessibility", item 10). **L** on the keyboard or
+**R3** on a controller opens a window with the last 1,000 dialogue lines; the game is paused
+meanwhile (`g_suikodenPauseGame`, as for the quit dialog). Newest at the bottom; the speaker's name
+in gold, repeated only when it changes; the game's `#Name#` and `[Place]` highlights in blue and
+green. Up/Down, Page Up/Down, Home/End, the mouse wheel, D-pad, sticks and L1/R1 scroll; L, R3,
+Esc, Backspace or Circle close it. The text uses Segoe UI (Calibri, Arial as fallbacks) with
+Latin-1, so translated lines keep their accents. Code: `runtime/suikoden5_text.cpp` (capture),
+`runtime/suikoden5_dialogue_log.cpp` (window, drawn from `suikodenResumeFrame`). Closing the game
+window while the log is open closes the log and asks the quit question.
+
+**Capture.** The text-object setter `0x234EA0(object, string)` (decompiled in
+`private/notes/text/expand.c`) expands the `$`-codes into a stack buffer (`0x2364D0`: `$N` = name
+at `*(0xA0E3F0)+0x25`, `$C` castle name `0xA31C3A`, `$F` army name `0xA31C29`, `$W`/`$w` strings at
+gp+0x3DE8/0x3DEC, `$xHH` one raw byte), runs it through a printf (`0x10AFD0`), wraps it to the box
+width at spaces and punctuation, and copies the result to a fresh allocation at object+0x3C. It
+returns -1 while the object is still showing a string; the show-message command (`0x24DBA0`) then
+waits a frame and calls again. The hook runs the original to its return, ignores the -1 calls, and
+reads object+0x3C, so the log gets exactly the string shown, `$N` already replaced. Callers: return
+address `0x24DBE4` = dialogue text, `0x258294` and `0x2522CC` = the name box.
+
+**Speaker.** `0x252190` sets the name box only when the name changes (it compares with a copy at
+its +0x10), so a speaker's following lines set no name. The log keeps the last name set, cleared
+when another event file is loaded (name at `0x493E70`). Two fields tried first were no use
+(`dlog-obj-2033`): object+0x2A is non-zero only during the setter call and +0x40 is the typewriter
+cursor (it ends past the string). Boat scene (`dlog-boat-2035`): all 16 lines with the right
+speakers, in the order of the earlier `[TEXTCALL]` trace (Girl, Woman, Woman, Lyon, Lyon, Lyon,
+Knight...). Screenshots: `dlog-boat-2032` (first layout), `dlog-boat-2036`.
+
+Not yet checked: lines of a box without a name (narration) would show the previous speaker;
+choices (the Prince's answers) and battle or menu texts are not captured (other code paths); field
+scenes with NPC talk. `SUIKODEN_DIALOGUE_LOG=2` prints each line (`[DLOG]`), `=0` turns the capture
+and the log off. Script step `dlog` opens it, writes `dialogue-log.png` after 1 s and closes it
+after 2 s.
+
 ## Clean-PC install test
 
 The released setup was run end to end in Windows Sandbox (a fresh Windows 11 with no winget, Git,
