@@ -200,7 +200,7 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
     # game frame (flip) and VBlank at which the HLE hands them to the game.
     suikoden_replace_once(mpeg
         "#include \"runtime/ee_scheduler.h\"\n"
-        "#include \"runtime/ee_scheduler.h\"\n#include <atomic>\n#include <cstdlib>\n#define SUIKODEN_MPEG_LEAD_DEFAULT 33\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nnamespace { bool suikodenAvLog() { static const bool on = [] { const char *v = std::getenv(\"SUIKODEN_AV_LOG\"); return v && v[0] == '1'; }(); return on; } int64_t g_suikodenAvAudioSecond = -1, g_suikodenAvPictureSecond = -1; }\n")
+        "#include \"runtime/ee_scheduler.h\"\n#include <atomic>\n#include <cstdlib>\n#define SUIKODEN_MPEG_LEAD_DEFAULT 33\nstatic std::atomic<uint32_t> g_suikodenTopUpDone{0u};\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nnamespace { bool suikodenAvLog() { static const bool on = [] { const char *v = std::getenv(\"SUIKODEN_AV_LOG\"); return v && v[0] == '1'; }(); return on; } int64_t g_suikodenAvAudioSecond = -1, g_suikodenAvPictureSecond = -1; }\n")
     suikoden_replace_once(mpeg
         "            MpegStreamCallbackEvent event{};\n            event.mpegAddr = mpegAddr;\n"
         "            if (suikodenAvLog() && streamType == kMpegStrPCM && pts90k >= 0 && pts90k / 90000 != g_suikodenAvAudioSecond)\n            {\n                g_suikodenAvAudioSecond = pts90k / 90000;\n                std::fprintf(stderr, \"[AVLOG] audio pts %.3f flip %llu\\n\", pts90k / 90000.0, (unsigned long long)g_suikodenFlipCount.load());\n            }\n            MpegStreamCallbackEvent event{};\n            event.mpegAddr = mpegAddr;\n")
@@ -232,6 +232,115 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
     suikoden_replace_once(mpeg
         "                frames.push_back(std::move(decoded));\n"
         "                suikodenMovieHdDecoded(this, decoded.rgba.data(), width, height);\n                frames.push_back(std::move(decoded));\n")
+    # Repeated second of movie sound (DEVLOG "Movie sound: a repeated second"): the game reads
+    # one 16 KB block of the movie per frame (480 KB/s) and the movies need 679 KB/s, so the
+    # decoded-picture queue drained in every movie and the HLE called the Nodata callback only
+    # once it was empty. The sound packets come from the same demultiplexer: the game's PCM ring
+    # ran dry and the SPU2 AutoDMA buffer played its last 1.024 s again (intro-audio-2043..2045,
+    # boat-lead22-2049..). libmpeg asks for more data whenever its input buffer has room; here,
+    # after each picture handed out, the Nodata callback runs once more while fewer than
+    # kMaxDecodedPicturesAhead pictures wait and the stream has not ended.
+    # SUIKODEN_MPEG_TOPUP=0 turns it off.
+    suikoden_replace_once(mpeg
+        "        setReturnS32(ctx, 0);\n    }\n\n    void sceMpegGetPictureRAW8("
+        [=[        setReturnS32(ctx, 0);
+        static const bool topUp = [] { const char *v = std::getenv("SUIKODEN_MPEG_TOPUP"); return !(v && v[0] == '0'); }();
+        if (haveFrame && topUp)
+            suikodenMpegTopUp(rdram, ctx, runtime, mpegAddr, ~0u);
+    }
+
+    // One Nodata call; its completion starts the next one (remaining: calls left, ~0u = count the
+    // ring first). The game's Nodata callback (0x2EF350) hands up to 4 KB of its video ring to the
+    // IPU per call and reads + demultiplexes the disc only once that ring holds less than 4 KB
+    // (ring: size gp+0x4274, write gp+0x4278, read gp+0x4280). The HLE decodes from its own copy,
+    // so the ring stayed full: it is drained as the IPU would, one call per 4 KB, and the last call
+    // reads until the lead refuses more data.
+    static void suikodenMpegTopUp(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t mpegAddr, uint32_t remaining)
+    {
+        uint32_t nodataFunc = 0u;
+        uint32_t nodataData = 0u;
+        {
+            std::lock_guard<std::mutex> lock(g_mpeg_stub_mutex);
+            MpegPlaybackState &playback = getPlaybackState(mpegAddr);
+            if (suikodenAvLog() && remaining == ~0u)
+            {
+                static uint32_t s_topUpLog = 0u;
+                if (++s_topUpLog % 60u == 1u)
+                    std::fprintf(stderr, "[MPEGTOPUP] queue %zu lead %zu seqEnd %d ended %d failed %d eof %d calls %u\n",
+                                 playback.decodedFrames.size(), kMaxDecodedPicturesAhead, int(playback.sawSequenceEnd),
+                                 int(playback.streamEnded), int(playback.decoderFailed), int(g_mpeg_stub_state.currentCdStreamEofSeen),
+                                 g_suikodenTopUpDone.load());
+            }
+            if (playback.decodedFrames.size() >= kMaxDecodedPicturesAhead || !playback.sawInput ||
+                playback.sawSequenceEnd || playback.streamEnded || playback.decoderFailed ||
+                g_mpeg_stub_state.currentCdStreamEofSeen)
+                return;
+            if (auto callbacks = g_mpeg_stub_state.callbacksByMpeg.find(mpegAddr);
+                callbacks != g_mpeg_stub_state.callbacksByMpeg.end())
+            {
+                for (const MpegRegisteredCallback &callback : callbacks->second)
+                {
+                    if (!callback.stream && callback.type == 1u)
+                    {
+                        nodataFunc = callback.func;
+                        nodataData = callback.data;
+                        break;
+                    }
+                }
+            }
+        }
+        if (nodataFunc != 0x002EF350u || !runtime->hasFunction(nodataFunc))
+            return;
+        if (remaining == ~0u)
+        {
+            auto read32 = [rdram](uint32_t address) -> int32_t {
+                int32_t value = 0;
+                if (const uint8_t *p = getMemPtr(rdram, address))
+                    std::memcpy(&value, p, 4);
+                return value;
+            };
+            const uint32_t gp = getRegU32(ctx, 28);
+            const int32_t size = read32(gp + 0x4274u);
+            int32_t level = read32(gp + 0x4278u) - read32(gp + 0x4280u);
+            if (level < 0)
+                level += size;
+            if (size <= 0 || level < 0 || level > size)
+                return;
+            remaining = static_cast<uint32_t>(level / 0x1000) + 1u;
+        }
+        if (remaining == 0u)
+            return;
+        const uint32_t cbData = runtime->guestMalloc(kMpegCallbackDataSize, 16u);
+        if (uint8_t *data = cbData != 0u ? getMemPtr(rdram, cbData) : nullptr)
+        {
+            std::memset(data, 0, kMpegCallbackDataSize);
+            data[0] = 1u; // sceMpegCbData.type = sceMpegCbNodata
+        }
+        GuestInvocation invocation{};
+        invocation.kind = GuestInvocationKind::HleCall;
+        invocation.context = *ctx;
+        invocation.context.pc = nodataFunc;
+        SET_GPR_U32(&invocation.context, 4, mpegAddr);
+        SET_GPR_U32(&invocation.context, 5, cbData);
+        SET_GPR_U32(&invocation.context, 6, nodataData);
+        SET_GPR_U32(&invocation.context, 7, 0u);
+        SET_GPR_U32(&invocation.context, 29, 0u);
+        SET_GPR_U32(&invocation.context, 31, 0u);
+        invocation.onComplete = [rdram, runtime, cbData, mpegAddr, remaining](const R5900Context &, R5900Context &parent)
+        {
+            if (cbData != 0u)
+                runtime->guestFree(cbData);
+            setReturnS32(&parent, 0); // the picture was handed out before the top-up
+            g_suikodenTopUpDone.fetch_add(1u);
+            suikodenMpegTopUp(rdram, &parent, runtime, mpegAddr, remaining - 1u);
+        };
+        runtime->eeScheduler().invokeCurrent(std::move(invocation));
+    }
+
+    void sceMpegGetPictureRAW8(]=])
+    suikoden_replace_once(mpeg
+        "    void sceMpegGetPicture(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)\n    {\n        const uint32_t mpegAddr"
+        "    static void suikodenMpegTopUp(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t mpegAddr, uint32_t remaining);\n\n    void sceMpegGetPicture(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)\n    {\n        const uint32_t mpegAddr")
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_mpeg.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

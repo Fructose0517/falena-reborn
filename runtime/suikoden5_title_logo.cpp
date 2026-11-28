@@ -10,7 +10,7 @@
 //   4. erase the band, draw the new text with a Windows TrueType font at the same cap
 //      height, outlined like the original, and rebuild the rules from their own end caps
 //      and middle, shortened to leave the original gap around the wider text.
-// SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN EDITION"; 0 keeps the
+// SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN"; 0 keeps the
 // pack's image. SUIKODEN_TITLE_FONT=PATH picks the font.
 #include "raylib.h"
 
@@ -494,7 +494,7 @@ bool suikodenTitleLogoImage(const std::filesystem::path &path, std::vector<uint8
     const char *setting = std::getenv("SUIKODEN_TITLE_SUBTITLE");
     if (setting && std::strcmp(setting, "0") == 0)
         return false;
-    const std::string text = setting && *setting ? setting : "FALENA REBORN EDITION";
+    const std::string text = setting && *setting ? setting : "FALENA REBORN";
     std::ifstream file(path, std::ios::binary);
     const std::vector<uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     if (data.size() < 128 || std::memcmp(data.data(), "DDS ", 4) != 0 || std::memcmp(data.data() + 84, "DXT5", 4) != 0)

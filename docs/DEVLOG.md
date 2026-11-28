@@ -6188,7 +6188,9 @@ ours to ship, so `runtime/suikoden5_title_logo.cpp` rewrites the image when the 
   their length; the text is condensed (to 0.88) and made smaller as needed (here 69 px, 722 px
   wide); the rules are rebuilt from their own end caps and middle.
 
-Checked on the title screen (`title-1561`). `SUIKODEN_TITLE_SUBTITLE=TEXT` changes the text, `=0`
+Checked on the title screen (`title-1561`). User decision 2026-11-28: the subtitle is now
+"FALENA REBORN", without "EDITION"; the shorter text keeps the full size and the rules stretch
+to fit (`title-sub-2061`). `SUIKODEN_TITLE_SUBTITLE=TEXT` changes the text, `=0`
 keeps the pack's "HD REMASTER"; `SUIKODEN_TITLE_FONT=PATH` picks the font.
 `suikoden_title_logo IN.dds OUT.png` (build target, `tests/title-logo-tool.cpp`) writes the
 rewritten logo to judge it without starting the game.
@@ -7506,6 +7508,45 @@ Not yet checked: lines of a box without a name (narration) would show the previo
 choices (the Prince's answers) and battle or menu texts are not captured (other code paths). `SUIKODEN_DIALOGUE_LOG=2` prints each line (`[DLOG]`), `=0` turns the capture
 and the log off. Script step `dlog` opens it, writes `dialogue-log.png` after 1 s and closes it
 after 2 s.
+
+## Movie sound: a repeated second (2026-11-28)
+
+User report: the intro movie repeats its first few notes of music. Recorded from boot with
+`SUIKODEN_AUDIO_DUMP` and aligned in 0.25 s windows against the movie's own PCM track (demuxed
+from `MOVIE/G5DEMO.PSS` with `tools/jp_voices.py`'s `audio_payloads`): 3.1-3.6 s into the movie
+our output jumps back exactly 1.024 s of the track and plays that second again, then follows the
+track sample for sample (`intro-audio-2043`, `-2044`, `-2045`; correlation 1.000). 1.024 s of
+48 kHz stereo is 0x30000 bytes: the SPU2 AutoDMA buffer replaying old data when the game's ring ran
+dry. The boat movie does the same at 11.3 s (`boat-lead33-2048`). Not present in the runs that
+calibrated the movie A/V offset (`text-cap33-907`, `boat-compare-914` have no jump): a regression
+since then.
+
+**Cause: the stream ran slower than the movie.** The picture queue drained in every movie (33 at
+the start, 5 after three seconds, `[AVLOG] picture ... queued`), and the game read one 16 KB block
+per frame (`--cd-log`: 30 reads a second, 480 KB/s) while the movies need 679 KB/s (188 KB/s of it
+audio). The HLE only called the game's Nodata callback once the queue was empty (then a burst of
+65-77 reads); in between, sound packets came too slowly and the ring underran. A smaller lead only
+moved the moment (8 and 22 had no jump in the intro's first 25 s, `intro-lead8-2046`,
+`intro-lead22-2047`, but the boat movie jumped at 24.5 s with 22 and 14.5 s with 28,
+`boat-lead22-2049`, `boat-lead28-2050`).
+
+**Why the game read so little** (`private/notes/movie/feed.c`): the Nodata callback (`0x2EF350`)
+hands up to 4 KB of the game's video ring (size gp+0x4274, write gp+0x4278, read gp+0x4280) to
+the IPU per call and only reads + demultiplexes 16 KB of disc when the ring holds less than 4 KB.
+On a PS2 the IPU pulls about five such blocks per picture, so reads follow the bitrate. The HLE
+decodes from its own copy of the stream: the ring stayed full, and calling the callback once more
+per picture read nothing (`intro-topup-2051`: 239 extra calls, still 30 reads a second).
+
+**Fix** (`tools/cmake/ee-mpeg-nodata.cmake`, `suikodenMpegTopUp`): after each picture handed out,
+while fewer than the lead's pictures wait and the stream has not ended, the callback is called once
+per 4 KB in the ring (draining it as the IPU would), then once more, which reads until the lead
+refuses data. The calls are chained (each completion starts the next); queuing them all at once
+exhausted the EE invocation stacks (`intro-topup-2054`). `SUIKODEN_MPEG_TOPUP=0` turns it off.
+- The queue now stays at 32-33 for the whole movie, 31-55 reads a second (`intro-topup-2055`).
+- The whole intro (174 s) plays without a jump and the title follows (`intro-full-2057`).
+- Boat movie: no jump in 70 s; the movie second heard at frames 4500-6300 is within 0.03-0.07 s
+  of the calibrated runs (`boat-topup-2056` against `boat-compare-914` and `text-cap33-907`), so
+  the voice/text sync is unchanged.
 
 ## Voice filter removed (2026-11-28)
 
