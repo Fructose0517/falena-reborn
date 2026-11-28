@@ -186,7 +186,7 @@ player's machine from their own ISO.
 | ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | done (setup window `IsoCheck.cs` and `project.py prepare`: ISO 9660, SYSTEM.CNF, boot ELF SHA-256) |
 | HD texture pack toggle | Setup window option "Install the HD texture pack": `tools/hd_pack.py` (setup.ps1 `-HdPack`) downloads it from its author's link in `hd-pack.json` (MediaFire pages resolved) or unpacks an archive the player picked, checks the SHA-256, replaces an older pack (DEVLOG "HD texture pack install"). Open: update check for new pack versions, removing it | done (download tested 2026-11-26) |
 | First-run setup | In the setup window: picture preset and PCSX2 memory card import (`tools/ps2_memcard.py`, DEVLOG "PCSX2 save import"). Vulkan/GPU capability check against paraLLEl-GS's minimum (DEVLOG "Setup window: graphics check") | done |
-| Diagnostics | Logs collected into one zip from the setup window or `FalenaRebornSetup --collect-logs` (game and setup logs, settings, system summary; no game data; DEVLOG "Setup window: logs"). "Report a problem" opens the GitHub issue form with version and PC filled in (DEVLOG "Setup window: Report a problem"). Open: crash dumps | in progress (crash dumps) |
+| Diagnostics | Logs collected into one zip from the setup window or `FalenaRebornSetup --collect-logs` (game and setup logs, settings, system summary; no game data; DEVLOG "Setup window: logs"). "Report a problem" opens the GitHub issue form with version and PC filled in (DEVLOG "Setup window: Report a problem"). Open: crash dumps (section 5, item 6) | in progress (crash dumps) |
 | Updates | Update check for the launcher and runtime; a runtime update triggers a local rebuild | todo |
 | Licences | `THIRD_PARTY_NOTICES.md` written from the licence files and the game's link line (DEVLOG "Licence audit"). PS2Recomp is GPL-3.0, so the project must be GPL-3.0-compatible; FFmpeg is an LGPL DLL build. The project's own code: GPL-3.0-or-later (user decision 2026-11-26), `LICENSE`. Open: code signing | done |
 | CI (GitHub Actions) | Builds the launcher .exe on Windows (user decision 2026-11-25: Actions are for the launcher only) and publishes it as a draft release from tags; the game itself is always recompiled and built on the player's machine; no game data anywhere. Also the Python tests (`tests.yml`) | done (`setup-exe.yml`, `tests.yml`; first green runs 2026-11-26) |
@@ -196,6 +196,37 @@ player's machine from their own ISO.
 | Cleanup: privacy | No personal paths or attempt names in shipped code or messages | done (no personal paths in tracked files or history; commits use a noreply address; repository recreated 2026-11-26) |
 | Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (DEVLOG "Title subtitle"), repository `Fructose0517/falena-reborn` (moved from `dreadloke` on 2026-11-28), window title and `FalenaReborn.exe`, DEVLOG title (DEVLOG "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
 | Open question | Whether the first release offers frame interpolation as an option or waits until its remaining faint lines are gone | to decide |
+
+## 5. Next release: future-proofing first (user decision 2026-11-29)
+
+The release after v0.1.0 makes the project easier to maintain before any new feature: no new
+features until this section is done.
+
+| # | Item | Notes | Status |
+| --- | --- | --- | --- |
+| 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | todo, first |
+| 2 | Player smoke test | One command before each release: start `FalenaReborn.exe` as players do (no `probe.sh` defaults), from states at the title, Lordlake street, a battle, a movie end and a memory card save/load; check sound (RMS), frame rate, no missing targets, pictures close to stored references (flip clock + `untilf:`) | todo |
+| 3 | Save states tied to their build | States carry format version 1 only; add a build fingerprint and refuse a mismatch with a clear message (resume.state, F5 states, `private/states/` after recompiles) | todo |
+| 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | todo (after 1) |
+| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | todo |
+| 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | todo |
+| 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | todo |
+| 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | todo |
+| 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only) |
+
+### Switch registry stages
+
+Today 183 `SUIKODEN_*` switches are read with their own
+`getenv` in 38 files; "debug" is decided three ways (`SUIKODEN_DEBUG=1`, the `-DebugKeys` build
+flag, defaults exported by `tools/probe.sh`); a player setting is described by hand in the README,
+release notes, `recomplauncher.json`, two PC Settings lists and the setup presets. Probes hid that
+players had no sound (DEVLOG "Sound was off for players").
+
+| Stage | Work | Status |
+| --- | --- | --- |
+| A | One table (`runtime/suikoden5_switches.h`): name, default, tier (player / experimental / debug); for player switches label, group, choices, live or restart, help. A single reader; PC Settings page and F1 menu built from it; `recomplauncher.json` `settings` generated from it; a Python test (CI too) fails when README, release notes or the manifest disagree, or a raw `getenv("SUIKODEN_...")` is added | todo |
+| B | The 16 player switches and the experimental ones (quick resume) moved to the table | todo |
+| C | The ~165 debug switches moved file by file (they keep working meanwhile); debug tier ignored in release builds, one `FALENA_DEV` build flag replaces `SUIKODEN_DEBUG` and `-DebugKeys`; `probe.sh` adds only debug-tier switches, never player defaults; generated `docs/SWITCHES.md` | todo |
 
 ## Known issues
 
