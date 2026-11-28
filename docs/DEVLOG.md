@@ -7354,3 +7354,90 @@ Possible, and listed as item 13. Windows has SAPI/OneCore voices, so no extra do
 The work is the text: capture each message when the game opens it and decode the game's encoding
 (the same groundwork as the dialogue log and translations), then skip lines that have a voice clip
 (`[AVLOG]` already sees them).
+
+## Text format (2026-11-28)
+
+Groundwork for the dialogue log, text-to-speech, larger text, removing PS2 references and
+translations (ROADMAP "Quality of life and accessibility" 10, 12, 13, 17; "Multiple text languages").
+
+**Dialogue: event files in DATA.PAK.** The dialogue is not stored as plain text anywhere on the
+disc. It is in DATA.PAK's `*.ROM` event files (`FIELDnn/EV*.ROM` and others; DATA.PAK is a CVM:
+0x1800 bytes, then ISO 9660). These files start with `\0mor`, then a codec tag at +8, the
+unpacked size at +0x0C, the file size at +0x10, and the packed data from +0x40. The loader
+`0x220DB0` / `0x2216E0` knows four codecs:
+- `\0epb`: byte-pair encoding (Philip Gage's format: per block a pair table, a 16-bit big-endian
+  length, the coded bytes);
+- `\0szl`: the overlays' LZSS;
+- `\0ffh` ("hff", probably Huffman; not seen in event files);
+- `\0non`: stored as is.
+The event files are BPE. Unpacked, an event file is a `\0nib` container: a 0x40-byte header, the
+section count, the section offsets, then 6 sections:
+- 0: the event script;
+- 1-5: one message table per language slot: English, French, Italian, German, Spanish. On the
+  US disc only the English slot is filled. The others hold placeholders ("Nothing!! F",
+  "Nothing!! I", "Nothing!! G", "Nothing!! S") between the shared file names.
+
+A message table is `[size][n][n-1 offsets counted from the n word][NUL-terminated strings]`. A
+message is a run of strings: speaker id (`pc001`), speaker name, portrait
+(`VOL_COM:face_ec001.rom`) and text (ASCII / Latin-1, `\n` line breaks).
+- Codes: `$N` the Prince's name, `$C` the castle's, `$F` the army's, `$xNN` (hex; meaning not
+  checked), `$W`/`$w`, and `#Name#` / `[Place]` highlights.
+- Limits: English lines are at most 40 characters (99.97%; 12 are longer) and messages at most
+  3 lines (15 of 23,611 have 4). Longer lines wrap on their own and push a 4th line out of the box
+  (`text-patch-boat-2030`, `window-7100.png`).
+
+**`tools/text_dump.py events`** unpacks all 1,890 event files in 3 min 20 s. It writes
+`private/text/events.tsv` (file, language slot, index, text; `--all-langs` for the placeholder
+slots): 2,076,094 strings, 27,390 unique.
+- English dialogue: 23,611 unique lines, 1.48 M characters.
+- 741 strings are Shift-JIS Japanese (debug and test events, mostly in `COMMON`).
+- `tests/test_text_dump.py` checks the BPE decoder and the table parser on synthetic data.
+
+**Loading and selection.** A scene loader (`0x25EFA0`, `0x25F720`; private/notes/text) copies the
+unpacked event file to `0x89AEC0` and keeps its name at `0x493E70`
+(`VOL_USR:ev000_0_800_00r.rom` in the palace). It stores the address of message table
+`1 + language` at `0x89AE98` (event context `0x89AA80` + 0x418, read by the "show message"
+command `0x24DBA0`), then calls `0x25B5A0`. The language comes from `0x36D410`, which the US
+build hard-codes to 0 (100 callers).
+- The palace scene of the earlier dump used `EV000_0_800_00R.ROM`; the boat uses
+  `EV000_0_800_01.ROM` (`SUIKODEN_TEXT_LOG=1`).
+
+**System texts (menus, memory card) are in the executable**, in 32-byte slots around
+`0x4F83E0`: English, then full French, Italian, German and Spanish sets. They are left from the
+European plans, in Latin-1. A message is a struct of line pointers (`0x4F8440`: "Please select
+MEMORY CARD slot.", "MEMORY CARD slot 1", ...). A table at `0x4FDFB0` holds each language's
+array (`0x4F8C30` en, `0x4F9F90` fr, `0x4FB200`, `0x4FC560`, `0x4FD650`), indexed by `0x36D410`
+in `0x2E1450`. `tools/text_dump.py elf` lists the executable's strings with their addresses
+(`private/text/elf.tsv`, 27,122).
+- With the experimental `SUIKODEN_TEXT_LANGUAGE=1` (an override of `0x36D410`), the memory-card
+  screen comes up in French with its accents drawn ("Sélectionnez une fente pour MEMORY
+  CARD(carte mémoire)", `text-fr-mc-2026`, `window-1800.png`). The boat dialogue shows the French
+  slot's placeholder, "Nothing!! F", speaker names included (`text-fr-boat-2027`,
+  `window-6700.png`).
+- Not switched: the Options screen labels (the help line went blank in `text-fr-2023`, whose
+  state was saved with the screen built) and the name-entry screen (`text-fr-mc-2024`).
+
+**Text replacement prototype** (`runtime/suikoden5_text.cpp`): `SUIKODEN_TEXT_PATCH=FILE` (UTF-8 TSV
+of file, index, text; the dump's lines are accepted too) wraps `0x25B5A0`. When the event file
+being loaded has replacements, it copies the selected message table with those strings replaced
+into guest memory (`guestMalloc`) and points `0x89AE98` at it. The disc and the loaded file stay
+unchanged.
+- Test with five French lines of the boat scene (`text-patch-boat-2030`): "Chevalier" / "Être
+  garde du corps, ce n'est pas faire du baby-sitting. Veille à ne pas le surprotéger." shows with
+  É, à and é. Lyon's line, written longer than 40 characters, wrapped to 4 lines and overflowed
+  the box.
+- The game font (and the HD pack's font) has Latin-1 accents.
+
+**What this makes possible:**
+- A dialogue log, text-to-speech, auto-advance and larger text can read every message from the
+  selected table: the text, speaker and portrait of each message are in it.
+- A translation is a TSV per language. Each line has to stay within 40 characters and 3 lines
+  (or the boxes need widening).
+- Removing PS2 references means rewording the executable's memory-card strings (fixed 32-byte
+  slots, or new strings in guest memory with the struct pointers changed).
+
+Open:
+- which code reads `0x36D410` for the Options and name-entry screens;
+- the `$xNN` codes;
+- battle and menu texts outside event files (overlays, `COMMON2/*.ROM`);
+- a per-message index (which strings form one message) for a dialogue log.

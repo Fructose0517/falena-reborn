@@ -344,12 +344,33 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+    // Text language (DEVLOG "Text format"): 0x36D410 returns the language index used by the
+    // game's string tables (system texts in the executable) and by the event files' message
+    // sections. The US build hard-codes 0 (English); the executable also holds French (1),
+    // Italian (2), German (3) and Spanish (4) system texts, while the event files' other
+    // language sections are placeholders ("Nothing!! F"). Experimental: SUIKODEN_TEXT_LANGUAGE=N.
+    constexpr uint32_t kLanguage = 0x0036D410u;
+    int32_t g_textLanguage = 0;
+
+    void languageOverride(uint8_t *, R5900Context *ctx, PS2Runtime *)
+    {
+        setReturnS32(ctx, g_textLanguage);
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
         void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
         suikoden5OptionsPageApply(runtime);
         void suikoden5BattleHintApply(PS2Runtime &runtime); // runtime/suikoden5_battle_hint.cpp
         suikoden5BattleHintApply(runtime);
+        void suikoden5TextApply(PS2Runtime &runtime); // runtime/suikoden5_text.cpp
+        suikoden5TextApply(runtime);
+        if (const char *v = std::getenv("SUIKODEN_TEXT_LANGUAGE"); v && v[0] >= '1' && v[0] <= '4' && v[1] == 0)
+        {
+            g_textLanguage = v[0] - '0';
+            runtime.replaceFunction(kLanguage, &languageOverride);
+        }
         if (const char *v = std::getenv("SUIKODEN_MOVIE_VOLUME_FIX"); !v || v[0] != '0')
             runtime.replaceFunction(kOptionGetter, &optionGetterOverride);
         if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')

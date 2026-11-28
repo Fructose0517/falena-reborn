@@ -1029,7 +1029,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_overlays.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_options_page.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_battle_hint.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_text.cpp")
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Link-time optimisation of the runtime libraries only (DEVLOG "60 fps: compiler
     # optimisation"): /GL on ps2_runtime and ps2_iop, /LTCG at the game's link. The translated
