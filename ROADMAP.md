@@ -193,7 +193,7 @@ player's machine from their own ISO.
 | Cleanup: tests | `suikoden_priority_test`, `suikoden_gs_rasterization_test`, `suikoden_gs_replay` and `suikoden_vu1_replay` link and run again (hook stubs, DEVLOG "Test executables link again"). Open: `suikoden_vu1_replay` differs from the harbour corpus recorded before the VU1 JIT (1-ulp results near FLT_MAX) | done; VU1 corpus to re-check |
 | Cleanup: debug vs player features | Keep probe scripts and diagnostic `SUIKODEN_*` switches as developer tools; fast-forward becomes debug-only (user decision); user-facing switches become settings shown in the menu | todo |
 | Cleanup: privacy | No personal paths or attempt names in shipped code or messages | done (no personal paths in tracked files or history; commits use a noreply address; repository recreated 2026-11-26) |
-| Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (DEVLOG "Title subtitle"), repository `dreadloke/falena-reborn`, window title and `FalenaReborn.exe`, DEVLOG title (DEVLOG "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
+| Name: "Falena Reborn" (user decision 2026-11-25) | Done: title subtitle (DEVLOG "Title subtitle"), repository `Fructose0517/falena-reborn` (moved from `dreadloke` on 2026-11-28), window title and `FalenaReborn.exe`, DEVLOG title (DEVLOG "Rename: Falena Reborn"). Internal `SUIKODEN_*` names and `%LOCALAPPDATA%\Suikoden5-PC` kept | done |
 | Open question | Whether the first release offers frame interpolation as an option or waits until its remaining faint lines are gone | to decide |
 
 ## Known issues
