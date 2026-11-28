@@ -7548,6 +7548,29 @@ exhausted the EE invocation stacks (`intro-topup-2054`). `SUIKODEN_MPEG_TOPUP=0`
   of the calibrated runs (`boat-topup-2056` against `boat-compare-914` and `text-cap33-907`), so
   the voice/text sync is unchanged.
 
+## Quit dialog in the game's style (2026-11-28)
+
+User request: draw the quit window with the game's own art, like the name-entry "Is this okay?"
+window. The game is paused while the dialog is open, so the game's window code cannot draw it;
+`runtime/suikoden5_game_ui.cpp` draws the game's art from the HD texture pack instead (files
+found by logging the name-entry screen's textures with `--hd-log`, `name-prompt-2062`):
+- the window frame atlas `UI/e740a895959158ed-fbdacd8e8e33a876-00005d93.dds` (BC7, 256x512 for a
+  PS2 64x128 CLUT texture): its top-left piece is the gold frame with the corner ornament and the
+  semi-transparent brown fill. Drawn in nine slices, mirrored for the right side as the game does;
+  the stretched parts come from HD x 36-56 / y 36-96, past the ornament's shading (stretching
+  x 24-56 smeared it, `quit-game-ui-2063`);
+- the font `UI/d2e41745c8547fa8-a5afe48bc10e5f03-00006214.dds` (RGBA 1024x1024): fixed width,
+  Latin-1 0x20-0xFF in 25 columns of 40x80 texels (10x20 PS2 pixels);
+- the gold selection bar `7454444d9c8d6399-b8a615698c7ffe1e-00005553.dds` (BC3).
+
+The pack keeps PS2 alpha (0x80 = opaque); a raylib shader doubles it. BC3/BC7 data are uploaded
+as compressed OpenGL textures (`glCompressedTexImage2D` through `glfwGetProcAddress`; BPTC is core
+in OpenGL 4.2). Layout is in the game's 640x448 space mapped to the centred 4:3 area, so text and
+frame have the game's size. The quick-resume prompt uses the same panel (not captured yet).
+Without the pack (or `SUIKODEN_HD_TEXTURES=0`, `SUIKODEN_GAME_UI=0`) the plain panel stays.
+Captures: `quit-game-ui-2065` (next to the game's own text box: same frame, font and
+translucency), `quit-plain-2066` (fallback).
+
 ## Voice filter removed (2026-11-28)
 
 User decision: the optional voice filter ("Voices checked", PC Settings > Sound > Voice filter,

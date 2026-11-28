@@ -66,6 +66,7 @@ function(suikoden_setup_spu2)
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_settings.cpp") # settings.ini
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_menu.cpp") # in-game options menu
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_resume.cpp") # quick resume prompt
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_game_ui.cpp") # game-style dialog windows
 
     # ---- IOP memory: registers, 8/16/32-bit accesses, DMA channels 4 and 7.
     suikoden_spu2_patch(ps2_iop "(^|/)(suikoden_)?iop_memory\\.cpp$" "suikoden_spu2_iop_memory.cpp"

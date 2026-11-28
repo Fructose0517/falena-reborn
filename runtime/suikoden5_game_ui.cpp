@@ -1,0 +1,292 @@
+// Game-style windows for our own dialogs (DEVLOG "Quit dialog in the game's style").
+// The quit dialog and the quick-resume prompt are drawn by the window, while the game is paused,
+// so they cannot use the game's own window code. They use the game's art instead, from the HD
+// texture pack the setup installs (PCSX2 replacement files, read on the player's machine):
+//
+// - UI/e740a895959158ed-fbdacd8e8e33a876-00005d93.dds: the window frame atlas (PS2 64x128, BC7
+//   256x512). Its top-left piece (HD x 0-63, y 0-125) is the gold frame with the corner ornament
+//   and the semi-transparent brown fill used by the name-entry windows; the game mirrors it for
+//   the right side. Drawn as nine slices.
+// - UI/d2e41745c8547fa8-a5afe48bc10e5f03-00006214.dds: the font (PS2 256x256, RGBA 1024x1024),
+//   fixed width: Latin-1 0x20-0xFF in 25 columns of 40x80 HD texels (10x20 PS2 pixels).
+// - 7454444d9c8d6399-b8a615698c7ffe1e-00005553.dds: the gold selection bar (BC3 128x128).
+//
+// The pack keeps the PS2's alpha scale (0x80 = opaque): a small shader doubles it. BC3/BC7 data go
+// to OpenGL as compressed textures (BPTC is core in OpenGL 4.2 and exposed by desktop drivers).
+// Layout is in the game's 640x448 space, mapped to the centred 4:3 area of the window like the
+// game's own 2D (PS2 pixels are 1/480 of the height wide and 1/448 high). Without the pack (or
+// with SUIKODEN_HD_TEXTURES=0 or SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers
+// keep their plain panels.
+#include "raylib.h"
+#include "rlgl.h"
+
+#include <algorithm>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+extern "C" void *glfwGetProcAddress(const char *procname); // raylib's GLFW
+
+namespace
+{
+    using GLenum = unsigned int;
+    using GLuint = unsigned int;
+    using GLint = int;
+    using GLsizei = int;
+    constexpr GLenum kTexture2D = 0x0DE1, kMinFilter = 0x2801, kMagFilter = 0x2800, kLinear = 0x2601,
+                     kWrapS = 0x2802, kWrapT = 0x2803, kClampToEdge = 0x812F;
+    constexpr GLenum kBc1 = 0x83F1, kBc3 = 0x83F3, kBc7 = 0x8E8C;
+
+    struct Gl
+    {
+        void(__stdcall *genTextures)(GLsizei, GLuint *) = nullptr;
+        void(__stdcall *bindTexture)(GLenum, GLuint) = nullptr;
+        void(__stdcall *texParameteri)(GLenum, GLenum, GLint) = nullptr;
+        void(__stdcall *compressedTexImage2D)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *) = nullptr;
+        GLenum(__stdcall *getError)() = nullptr;
+        bool load()
+        {
+            genTextures = reinterpret_cast<decltype(genTextures)>(glfwGetProcAddress("glGenTextures"));
+            bindTexture = reinterpret_cast<decltype(bindTexture)>(glfwGetProcAddress("glBindTexture"));
+            texParameteri = reinterpret_cast<decltype(texParameteri)>(glfwGetProcAddress("glTexParameteri"));
+            compressedTexImage2D = reinterpret_cast<decltype(compressedTexImage2D)>(glfwGetProcAddress("glCompressedTexImage2D"));
+            getError = reinterpret_cast<decltype(getError)>(glfwGetProcAddress("glGetError"));
+            return genTextures && bindTexture && texParameteri && compressedTexImage2D && getError;
+        }
+    };
+
+    std::filesystem::path packDir()
+    {
+        if (const char *v = std::getenv("SUIKODEN_HD_DIR"); v && *v)
+            return v;
+        const char *local = std::getenv("LOCALAPPDATA");
+        if (!local || !*local)
+            return {};
+        return std::filesystem::path(local) / "Falena-Reborn" / "textures" / "SLUS-21291" / "replacements";
+    }
+
+    std::filesystem::path findFile(const std::filesystem::path &dir, const std::string &name)
+    {
+        std::error_code ec;
+        for (const auto &sub : {dir / "UI" / name, dir / name})
+            if (std::filesystem::exists(sub, ec))
+                return sub;
+        return {};
+    }
+
+    // Level 0 of a DDS file as an OpenGL texture (BC1/BC3/BC7 compressed, or 32-bit BGRA).
+    bool loadDds(const std::filesystem::path &path, Gl &gl, Texture2D &out)
+    {
+        std::ifstream in(path, std::ios::binary);
+        std::vector<uint8_t> d((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (d.size() < 128 || std::memcmp(d.data(), "DDS ", 4) != 0)
+            return false;
+        auto u32 = [&d](size_t o) { uint32_t v; std::memcpy(&v, d.data() + o, 4); return v; };
+        const int h = int(u32(12)), w = int(u32(16));
+        size_t offset = 128;
+        GLenum format = 0;
+        const uint32_t fourcc = u32(84);
+        if (fourcc == 0x30315844u) // DX10
+        {
+            const uint32_t dxgi = u32(128);
+            offset = 148;
+            format = (dxgi == 71 || dxgi == 72) ? kBc1 : (dxgi == 77 || dxgi == 78) ? kBc3 : (dxgi == 98 || dxgi == 99) ? kBc7 : 0;
+            if (format == 0)
+                return false;
+        }
+        else if (fourcc == 0x31545844u)
+            format = kBc1;
+        else if (fourcc == 0x35545844u)
+            format = kBc3;
+        if (format == 0)
+        {
+            // Uncompressed 32-bit (masks R 0xFF0000: BGRA in memory).
+            if (u32(88) != 32 || d.size() < offset + size_t(w) * h * 4)
+                return false;
+            Image image{};
+            image.width = w;
+            image.height = h;
+            image.mipmaps = 1;
+            image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+            image.data = std::malloc(size_t(w) * h * 4);
+            uint8_t *p = static_cast<uint8_t *>(image.data);
+            std::memcpy(p, d.data() + offset, size_t(w) * h * 4);
+            if (u32(92) == 0x00FF0000u) // R mask: stored BGRA
+                for (size_t i = 0; i < size_t(w) * h; ++i)
+                    std::swap(p[i * 4], p[i * 4 + 2]);
+            out = LoadTextureFromImage(image);
+            UnloadImage(image);
+            if (out.id == 0)
+                return false;
+            SetTextureFilter(out, TEXTURE_FILTER_BILINEAR);
+            return true;
+        }
+        const size_t blockBytes = format == kBc1 ? 8 : 16;
+        const size_t size = size_t((w + 3) / 4) * size_t((h + 3) / 4) * blockBytes;
+        if (d.size() < offset + size)
+            return false;
+        rlDrawRenderBatchActive();
+        while (gl.getError() != 0)
+        {
+        }
+        GLuint id = 0;
+        gl.genTextures(1, &id);
+        gl.bindTexture(kTexture2D, id);
+        gl.texParameteri(kTexture2D, kMinFilter, kLinear);
+        gl.texParameteri(kTexture2D, kMagFilter, kLinear);
+        gl.texParameteri(kTexture2D, kWrapS, kClampToEdge);
+        gl.texParameteri(kTexture2D, kWrapT, kClampToEdge);
+        gl.compressedTexImage2D(kTexture2D, 0, format, w, h, 0, GLsizei(size), d.data() + offset);
+        const GLenum error = gl.getError();
+        gl.bindTexture(kTexture2D, 0);
+        if (error != 0)
+        {
+            std::fprintf(stderr, "[GAMEUI] %s: OpenGL error 0x%X\n", path.filename().string().c_str(), error);
+            rlUnloadTexture(id);
+            return false;
+        }
+        out = Texture2D{id, w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        return true;
+    }
+
+    struct Ui
+    {
+        bool tried = false, ok = false;
+        Texture2D frame{}, font{}, bar{};
+        Shader shader{};
+        // Screen mapping of the game's 640x448 space.
+        float x0 = 0, y0 = 0, ux = 1, uy = 1;
+    } g_ui;
+
+    const char *kAlphaShader = R"(#version 330
+in vec2 fragTexCoord;
+in vec4 fragColor;
+uniform sampler2D texture0;
+uniform vec4 colDiffuse;
+out vec4 finalColor;
+void main()
+{
+    vec4 t = texture(texture0, fragTexCoord);
+    t.a = min(1.0, t.a * 2.0); // PS2 alpha: 0x80 = opaque
+    finalColor = t * colDiffuse * fragColor;
+}
+)";
+
+    bool load()
+    {
+        g_ui.tried = true;
+        const char *off = std::getenv("SUIKODEN_GAME_UI");
+        const char *hd = std::getenv("SUIKODEN_HD_TEXTURES");
+        if ((off && off[0] == '0') || (hd && hd[0] == '0'))
+            return false;
+        const std::filesystem::path dir = packDir();
+        const std::filesystem::path frame = findFile(dir, "e740a895959158ed-fbdacd8e8e33a876-00005d93.dds");
+        const std::filesystem::path font = findFile(dir, "d2e41745c8547fa8-a5afe48bc10e5f03-00006214.dds");
+        const std::filesystem::path bar = findFile(dir, "7454444d9c8d6399-b8a615698c7ffe1e-00005553.dds");
+        Gl gl;
+        if (frame.empty() || font.empty() || bar.empty() || !gl.load())
+        {
+            std::fprintf(stderr, "[GAMEUI] HD pack window art not found: plain dialogs\n");
+            return false;
+        }
+        if (!loadDds(frame, gl, g_ui.frame) || !loadDds(font, gl, g_ui.font) || !loadDds(bar, gl, g_ui.bar))
+        {
+            std::fprintf(stderr, "[GAMEUI] could not load the window art: plain dialogs\n");
+            return false;
+        }
+        g_ui.shader = LoadShaderFromMemory(nullptr, kAlphaShader);
+        if (g_ui.shader.id == 0)
+            return false;
+        std::fprintf(stderr, "[GAMEUI] window art loaded from %s\n", dir.string().c_str());
+        return true;
+    }
+
+    Rectangle screen(float x, float y, float w, float h)
+    {
+        return Rectangle{g_ui.x0 + x * g_ui.ux, g_ui.y0 + y * g_ui.uy, w * g_ui.ux, h * g_ui.uy};
+    }
+
+    void piece(const Rectangle &src, float x, float y, float w, float h, bool mirror)
+    {
+        Rectangle s = src;
+        if (mirror)
+            s.width = -s.width;
+        DrawTexturePro(g_ui.frame, s, screen(x, y, w, h), Vector2{0, 0}, 0.0f, WHITE);
+    }
+}
+
+// Window thread. Loads the art on first use; false when it is not available.
+bool suikodenUiBegin(int width, int height)
+{
+    if (!g_ui.tried)
+        g_ui.ok = load();
+    if (!g_ui.ok)
+        return false;
+    const float areaW = std::min(float(width), float(height) * 4.0f / 3.0f);
+    const float areaH = areaW * 3.0f / 4.0f;
+    g_ui.x0 = (float(width) - areaW) / 2.0f;
+    g_ui.y0 = (float(height) - areaH) / 2.0f;
+    g_ui.ux = areaW / 640.0f;
+    g_ui.uy = areaH / 448.0f;
+    BeginShaderMode(g_ui.shader);
+    return true;
+}
+
+void suikodenUiEnd()
+{
+    EndShaderMode();
+}
+
+// A window in the game's 640x448 space: the name-entry frame piece in nine slices (HD texels;
+// 4 texels = 1 PS2 pixel). Corners and edges keep their size, the middle stretches.
+void suikodenUiWindow(float x, float y, float w, float h)
+{
+    // Corners: HD x 0-24, y 0-24 (ornament) and y 104-125. The stretched parts come from x 36-56 /
+    // y 36-96, past the ornament's shading (stretching x 24-56 smeared it, quit-game-ui-2063).
+    constexpr float L = 24, T = 24, B0 = 104, B1 = 125, M0 = 36, M1 = 56, V0 = 36, V1 = 96;
+    const float l = L / 4.0f, t = T / 4.0f, b = (B1 - B0) / 4.0f;
+    const float mw = w - 2.0f * l, mh = h - t - b;
+    // Top row
+    piece({0, 0, L, T}, x, y, l, t, false);
+    piece({M0, 0, M1 - M0, T}, x + l, y, mw, t, false);
+    piece({0, 0, L, T}, x + w - l, y, l, t, true);
+    // Middle
+    piece({0, V0, L, V1 - V0}, x, y + t, l, mh, false);
+    piece({M0, V0, M1 - M0, V1 - V0}, x + l, y + t, mw, mh, false);
+    piece({0, V0, L, V1 - V0}, x + w - l, y + t, l, mh, true);
+    // Bottom row
+    piece({0, B0, L, B1 - B0}, x, y + h - b, l, b, false);
+    piece({M0, B0, M1 - M0, B1 - B0}, x + l, y + h - b, mw, b, false);
+    piece({0, B0, L, B1 - B0}, x + w - l, y + h - b, l, b, true);
+}
+
+// The gold selection bar behind a choice.
+void suikodenUiBar(float x, float y, float w, float h)
+{
+    DrawTexturePro(g_ui.bar, Rectangle{0, 0, float(g_ui.bar.width), float(g_ui.bar.height)}, screen(x, y, w, h), Vector2{0, 0}, 0.0f, WHITE);
+}
+
+// Text in the game's font (Latin-1), 10x20 PS2 pixels per character.
+float suikodenUiTextWidth(const std::string &latin1)
+{
+    return float(latin1.size()) * 10.0f;
+}
+
+void suikodenUiText(float x, float y, const std::string &latin1, Color tint)
+{
+    for (size_t i = 0; i < latin1.size(); ++i)
+    {
+        const unsigned char c = static_cast<unsigned char>(latin1[i]);
+        if (c < 0x20 || c == ' ')
+            continue;
+        const int index = c - 0x20;
+        const Rectangle src{float(index % 25) * 40.0f, float(index / 25) * 80.0f, 40.0f, 80.0f};
+        DrawTexturePro(g_ui.font, src, screen(x + float(i) * 10.0f, y, 10.0f, 20.0f), Vector2{0, 0}, 0.0f, tint);
+    }
+}

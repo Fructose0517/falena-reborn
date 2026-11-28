@@ -30,6 +30,12 @@ bool suikodenResumeQuitReady();
 bool suikodenCloseRequested();        // script step close
 extern std::atomic<bool> g_suikodenPauseGame;
 extern std::atomic<bool> g_suikodenCloseAsk; // script step closeask: one close request, like the X button
+bool suikodenUiBegin(int width, int height); // runtime/suikoden5_game_ui.cpp
+void suikodenUiEnd();
+void suikodenUiWindow(float x, float y, float w, float h);
+void suikodenUiBar(float x, float y, float w, float h);
+float suikodenUiTextWidth(const std::string &latin1);
+void suikodenUiText(float x, float y, const std::string &latin1, Color tint);
 bool suikodenDialogueLogOpen();       // runtime/suikoden5_dialogue_log.cpp
 void suikodenDialogueLogClose();
 void suikodenDialogueLogFrame(int width, int height);
@@ -68,8 +74,57 @@ namespace
         return text;
     }
 
+    // In the game's style (the name-entry windows' frame, font and selection bar; runtime/
+    // suikoden5_game_ui.cpp), laid out in the game's 640x448 space.
+    bool drawGamePanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
+    {
+        float textW = suikodenUiTextWidth(title);
+        for (int i = 0; i < lineCount; ++i)
+            textW = std::max(textW, suikodenUiTextWidth(lines[i]));
+        float choiceW = 0;
+        for (int i = 0; i < 2; ++i)
+            choiceW = std::max(choiceW, suikodenUiTextWidth(choices[i]));
+        const float barW = choiceW + 60.0f;
+        const float w = std::min(620.0f, std::max(textW, barW) + 56.0f);
+        const float h = 24.0f + 20.0f + 14.0f + float(lineCount) * 24.0f + 10.0f + 2.0f * 26.0f + 18.0f;
+        const float x = (640.0f - w) / 2.0f, y = (448.0f - h) / 2.0f;
+        if (!suikodenUiBegin(width, height))
+            return false; // no art: the plain panel draws its own dim layer
+        suikodenUiEnd();
+        DrawRectangle(0, 0, width, height, Color{0, 0, 0, 110});
+        suikodenUiBegin(width, height);
+        suikodenUiWindow(x, y, w, h);
+        float cy = y + 24.0f;
+        suikodenUiText(x + (w - suikodenUiTextWidth(title)) / 2.0f, cy, title, WHITE);
+        cy += 20.0f + 14.0f;
+        for (int i = 0; i < lineCount; ++i)
+        {
+            suikodenUiText(x + (w - suikodenUiTextWidth(lines[i])) / 2.0f, cy, lines[i], Color{205, 205, 205, 255});
+            cy += 24.0f;
+        }
+        cy += 10.0f;
+        for (int i = 0; i < 2; ++i)
+        {
+            if (i == choice)
+                suikodenUiBar(x + (w - barW) / 2.0f, cy - 2.0f, barW, 24.0f);
+            suikodenUiText(x + (w - suikodenUiTextWidth(choices[i])) / 2.0f, cy, choices[i], WHITE);
+            cy += 26.0f;
+        }
+        suikodenUiEnd();
+        return true;
+    }
+
     void drawPanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
     {
+        {
+            static const bool gameStyle = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+            if (gameStyle)
+            {
+                // When the art is missing the plain panel follows.
+                if (drawGamePanel(width, height, title, lines, lineCount, choices, choice))
+                    return;
+            }
+        }
         const int font = std::max(16, height / 26);
         const int titleFont = font + font / 4;
         int textW = MeasureText(title.c_str(), titleFont);
