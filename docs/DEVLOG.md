@@ -7710,3 +7710,35 @@ installed Git is still preferred). winget is then only needed for Python and Vis
 covers what the build uses: clones with recursive submodules (paraLLEl-GS: 29), `git apply`, and
 CMake's `FetchContent`. Clean sandbox test: listed as "Git (portable, for the build only)", download
 and checksum in 2 s, paraLLEl-GS cloned with its 29 submodules.
+
+## Setup window: Report a problem (2026-11-28)
+
+The Ready page's "Something wrong?" card now has **Report a problem**: it saves the logs zip (as
+Collect logs, now "Only collect logs"), shows it in Explorer and opens GitHub's bug report form
+(`issues/new?template=bug_report.yml`) with two fields filled in from the query string: `version`
+(new input in the form: the setup version, plus the source commit for builds that are not a release
+tag) and `pc` (Windows version and build from the registry, the graphics card from the Vulkan check,
+which runs first if the Options page did not, and the processor name from the registry; no WMI).
+Checked: it compiles and the Ready page shows both buttons (fake install folder). The browser step
+itself was not clicked in a test.
+
+## Clean-PC run with the final setup exe (2026-11-28)
+
+Windows Sandbox (16 CPUs, 32 GB, no tools), setup exe and source archive built from 5007276, Smart App
+Control off in the runner as before. Setup exited 0 and built `FalenaReborn.exe` in **25:08** (the
+earlier run: 36:31):
+
+| Step | Time | Earlier run |
+|---|---|---|
+| Tools (winget, portable Git 1 s, Python, VS Build Tools) | 4:09 | 4:25 |
+| Fetch (paraLLEl-GS and submodules with MinGit) | 2:13 | 2:32 |
+| Recompiler | 1:19 | 4:48 |
+| Disc and recompile | 3:46 | 1:43 + 1:16 (HD pack) |
+| Game compile | 13:37 | 21:40 |
+
+The log has 2,684 lines and no `/showIncludes` notes (0 "inclusion du fichier" lines; the UTF-8
+console run had 57,595): with the OEM console Ninja reads the notes again, and the compile steps no
+longer push tens of thousands of lines through the window, which is the likely reason for the
+faster recompiler and game compile. The game then crashed at start in the NVIDIA OpenGL/Vulkan ICD
+(`vk_icdNegotiateLoaderICDInterfaceVersion` / `DrvPresentBuffers`), the same sandbox-only driver
+crash as the earlier run (`out8` in the sandbox folder).

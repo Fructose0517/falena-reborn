@@ -12,7 +12,7 @@ namespace FalenaSetup;
 /// </summary>
 public static class SourceDownload
 {
-    const string Repo = "https://github.com/dreadloke/falena-reborn";
+    public const string Repo = "https://github.com/dreadloke/falena-reborn";
 
     // The source this exe was built from: CI stamps the tag (releases) or the commit (main builds)
     // as SourceRef (FalenaSetup.csproj); a local build takes main.

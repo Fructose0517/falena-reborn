@@ -47,6 +47,12 @@ body:
       label: Settings
       description: Picture preset (Original, Enhanced, Smooth) and anything changed in PC Settings (R1 on the game's Options screen).
   - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Filled in when the report is opened from the setup window's **Report a problem**.
+      placeholder: "0.1.0"
+  - type: input
     id: pc
     attributes:
       label: PC
@@ -59,7 +65,7 @@ body:
     attributes:
       label: Logs
       description: |
-        Run the setup program again and choose **Collect logs** (or run `FalenaRebornSetup --collect-logs`),
+        Run the setup program again and choose **Report a problem** or **Only collect logs** (or run `FalenaRebornSetup --collect-logs`),
         then drag the zip here. It holds the game's and the setup's logs, the settings and a system
         summary; no game data.
     validations:

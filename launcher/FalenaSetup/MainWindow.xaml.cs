@@ -867,6 +867,56 @@ public partial class MainWindow : Window
         }
     }
 
+    // "Report a problem": the logs zip (as Collect logs), then GitHub's bug report form
+    // (.github/ISSUE_TEMPLATE/bug_report.yml) with its version and PC fields filled in.
+    async void ReportProblem_Click(object sender, RoutedEventArgs e)
+    {
+        if (!gpuChecked)
+            await ShowGpu(); // (the graphics card for the PC field; the Ready page alone skips the check)
+        string? zip = null;
+        try { zip = LogCollector.Collect(); }
+        catch (Exception ex) { LogsNote.Text = "The logs could not be collected: " + ex.Message; }
+        var url = $"{SourceDownload.Repo}/issues/new?template=bug_report.yml"
+                  + "&version=" + Uri.EscapeDataString(VersionText())
+                  + "&pc=" + Uri.EscapeDataString(PcText());
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            if (zip != null)
+            {
+                LogsNote.Text = $"Saved: {System.IO.Path.GetFileName(zip)} on your Desktop. Drag it into the report's Logs box in your browser.";
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            LogsNote.Text = $"The browser could not be opened ({ex.Message}). Report at {SourceDownload.Repo}/issues";
+        }
+    }
+
+    static string VersionText()
+    {
+        var source = SourceDownload.Ref;
+        return source == "v" + AppVersion ? AppVersion : $"{AppVersion} (source {(source.Length == 40 ? source[..10] : source)})";
+    }
+
+    // Windows version, graphics card and processor, read without WMI (the form's "PC" field).
+    string PcText()
+    {
+        string windows = "Windows", cpu = "";
+        try
+        {
+            using var nt = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+            int.TryParse(nt?.GetValue("CurrentBuild") as string, out var build);
+            windows = $"Windows {(build >= 22000 ? "11" : "10")} {nt?.GetValue("DisplayVersion")} (build {build})";
+            using var p0 = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            cpu = (p0?.GetValue("ProcessorNameString") as string ?? "").Trim();
+        }
+        catch { }
+        var card = gpu?.Best?.Name ?? gpu?.Gpus.FirstOrDefault()?.Name ?? "";
+        return string.Join(", ", new[] { windows, card, cpu }.Where(t => t.Length > 0));
+    }
+
     void Notices_Click(object sender, RoutedEventArgs e)
     {
         var notices = System.IO.Path.Combine(Paths.Root, "THIRD_PARTY_NOTICES.md");
