@@ -168,15 +168,6 @@
       "defaults": { "SUIKODEN_BATTLE_SPEED": "" }
     },
     {
-      "id": "autosave", "label": "Auto-save", "group": "Gameplay",
-      "help": "Saves your place after every scene change; it does not replace the game's save points.",
-      "choices": [
-        { "label": "On", "set": { "SUIKODEN_AUTOSAVE": "" } },
-        { "label": "Off", "set": { "SUIKODEN_AUTOSAVE": "0" } }
-      ],
-      "defaults": { "SUIKODEN_AUTOSAVE": "" }
-    },
-    {
       "id": "prompts", "label": "Button prompts", "group": "Gameplay",
       "choices": [
         { "label": "Auto", "set": { "SUIKODEN_BUTTON_PROMPTS": "" } },

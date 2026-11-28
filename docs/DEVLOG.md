@@ -7757,7 +7757,7 @@ releases and reads a `recomplauncher.json` placed at the top of the release zip 
   `done` is `{data}/game/.prepared`; `start` runs `FalenaRebornSetup.exe --play --iso={input:game}`;
   the launcher's settings page writes `{data}/settings.ini` with the game's own PC Settings values
   (window, aspect, upscaling, resolution, HD textures, frame rate, interpolation, colours,
-  colour-blind modes, battle speed, auto-save, prompts, voices); saves are the memory card folder and
+  colour-blind modes, battle speed, prompts, voices; auto-save dropped since, see the next section); saves are the memory card folder and
   settings.ini; ReShade looks off (own colour modes); no `dumps` (no Redump values checked).
 - **Setup exe, windowless modes** (`launcher/FalenaSetup/Cli.cs`): `--prepare` downloads the
   project's files if needed, runs `setup.ps1` and turns its `@@STEP` and `[n/total]` lines into
@@ -7786,3 +7786,37 @@ Seen on the way, not changed: in disc-image mode (how players run) the intro mov
 (window capture at frame 900). A game folder without the disc's `MODULES` makes the IOP print "failed
 to open IRX" about 2 million times in 45 s (171 MB of log); setup always extracts it, so only a
 damaged install would show this.
+
+## Quick resume and auto-save hidden for v0.1.0 (2026-11-28)
+
+The user tried quick resume by hand (`resume-test-2113`, `-2114`): two auto-saves at scene changes,
+the quit dialog, the save on quit, then Resume at the next start brought the session back at the
+frame it was closed (8063, then on to 8404). It works, but the user does not want it in the first
+release: a startup prompt and a separate save file do not feel part of the game. The goal is
+auto-saves handled like the game's own saves (ROADMAP QoL 3b: the game's save routine into a reserved
+memory card slot, shown on its own load screen).
+
+- **Opt-in only.** `suikodenResumeExperimental()` (`runtime/suikoden5_savestate.cpp`) is true only
+  for `SUIKODEN_RESUME=1` (environment or settings.ini, any build); quick resume and the auto-save
+  need it. Before, both were always on for players and `SUIKODEN_RESUME=0` counted only in debug runs.
+- **PC Settings** lists "Auto-save" only with the opt-in. The page's list was a fixed array of 14 and
+  lacked "Show frame rate" and "Volume", which the README already promised: both added (the list is
+  built at first use, `settingsList()` in `runtime/suikoden5_options_page.cpp`).
+- **Quit dialog** stays for everyone; without the opt-in it says "Progress since your last save will
+  be lost." (one line, no auto-save age).
+- **RecompLauncher manifest:** the Auto-save setting removed. README and release notes no longer
+  mention auto-save or quick resume.
+
+Checked (`hide-resume-2115`, from `pre-boat`, default settings): the page shows Battle speed, Button
+prompts, ..., Show frame rate, ..., Volume, Voices, Back; no auto-save log line; the quit dialog
+shows the one-line text. With `SUIKODEN_RESUME=1` and a temporary `SUIKODEN_RESUME_FILE`
+(`hide-resume-2116`) the Auto-save row is back, an auto-save is written at the next scene change,
+and quitting saves the session.
+
+**PC Settings: the gap above the last row (user report, same day).** The page reuses the Options
+screen's ten rows; the game's tenth ("Start game", node 19) sits 12 units lower than the regular
+32-unit spacing (y 356 after 280, 312). With the list scrolling, ordinary options showed there with a
+gap that vanished once "Back" reached that row. Entering the page now moves node 19 to the regular
+spacing (344) and leaving restores it (`optpage-gap-2119`: even rows, highlight follows, the
+Options screen keeps its own gap).
+

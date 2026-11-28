@@ -40,8 +40,6 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
 - **Japanese voices** from your own Japanese disc (Gensou Suikoden V), movies included, with the
   English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
-- **Auto-save and quick resume**: your place is saved at every scene change and when you close
-  the window, and the next start offers to resume there.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
@@ -111,18 +109,15 @@ your version and PC filled in; drag the zip into the report.
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
 full screen. F3 shows the frame rate at the top right: the number of pictures reaching the screen
 each second, in-between pictures included when frame interpolation is on. Closing the window
-(its X button, Alt+F4 or Esc) asks before quitting and shows when your place was last auto-saved.
-
-**Auto-save:** after every scene change (and when you close the window) the game saves your
-place; the next start offers to resume there. It does not replace the game's own save points.
-PC Settings > Auto-save turns it off.
+(its X button, Alt+F4 or Esc) asks before quitting. Save at the game's save points as on the
+PS2: progress since your last save is lost when you quit.
 
 **Dialogue log:** press **L** (or click the right stick, R3) to read the last 1,000 lines of
 dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-auto-save, button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
+button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
 rendering resolution, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
 (protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, overall volume and the
 voice language. Music, effect and voice volumes stay on the game's own Options screen. They are saved in
