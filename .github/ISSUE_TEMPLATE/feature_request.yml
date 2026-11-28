@@ -1,0 +1,19 @@
+name: Idea or request
+description: Suggest a feature or an improvement.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check [ROADMAP.md](https://github.com/dreadloke/falena-reborn/blob/main/ROADMAP.md) first: it may already be planned.
+        The project keeps the original game's look and camera, so features that change its art direction are out of scope.
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why, and where in the game would it help?

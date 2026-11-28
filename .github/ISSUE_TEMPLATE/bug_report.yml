@@ -1,0 +1,66 @@
+name: Bug report
+description: Something in the game or the setup does not work, or looks or sounds wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please do **not** attach the disc image, files extracted from it,
+        save states or memory cards: the project cannot accept game data.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where does it happen?
+      options:
+        - Setup (installing tools, building the game)
+        - Starting the game
+        - In the game (picture)
+        - In the game (sound)
+        - In the game (crash, freeze or black screen)
+        - In the game (other)
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: For a picture or sound problem, a screenshot or a short video helps a lot.
+    validations:
+      required: true
+  - type: textarea
+    id: where
+    attributes:
+      label: Where in the game, and how to get there
+      description: Chapter, place or scene, and what you did just before (menu, battle, cutscene...).
+      placeholder: "Lordlake, after the meeting with Talgeyl: walking into the inn freezes the game."
+  - type: dropdown
+    id: often
+    attributes:
+      label: How often?
+      options:
+        - Every time
+        - Sometimes
+        - Once
+  - type: textarea
+    id: settings
+    attributes:
+      label: Settings
+      description: Picture preset (Original, Enhanced, Smooth) and anything changed in PC Settings (R1 on the game's Options screen).
+  - type: input
+    id: pc
+    attributes:
+      label: PC
+      description: Windows version, graphics card and processor.
+      placeholder: "Windows 11 24H2, RTX 3060, Ryzen 5 5600"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Run the setup program again and choose **Collect logs** (or run `FalenaRebornSetup --collect-logs`),
+        then drag the zip here. It holds the game's and the setup's logs, the settings and a system
+        summary; no game data.
+    validations:
+      required: true
