@@ -7307,7 +7307,7 @@ by the window loop's close check). `SUIKODEN_QUIT_CONFIRM=0` skips it in debug r
 User decision: neither is optional. The "Resume on start" and "Confirm quit" entries are gone from
 PC Settings, and `SUIKODEN_RESUME=0` / `SUIKODEN_QUIT_CONFIRM=0` only count together with
 `SUIKODEN_DEBUG=1`, so a settings.ini line cannot turn them off. Check: without the debug switch
-and with `SUIKODEN_RESUME=0`, the boot still asked (`qol-resume-forced-2006`).
+and with `SUIKODEN_RESUME=0`, the boot still asked (`qol-resume-forced-2008`).
 
 ### Movie sound and the BGM volume
 
@@ -7315,21 +7315,38 @@ User report: with the BGM bar at its lowest, movies were silent, voices included
 the PSS's PCM track streamed to the SPU2 by AutoDMA. It is a single mixed track (music, voices and
 effects together), so it cannot follow the three bars separately.
 - `SUIKODEN_SPU2_VOLLOG=1` (new; `iop_spu2.cpp`) logs writes to the cores' master, AVOL and BVOL
-  registers. Moving the bars writes none of them (`qol-movie-vol-2003`). The music bar acts on
+  registers. Moving the bars writes none of them (`qol-movie-vol-2005`). The music bar acts on
   the ADX streams' own output volume: `0x26C990` → `0x30DB50` stores the level in the sound
   manager (`*(gp+0x439C)+0x28`) and `0x30F670` multiplies it into each music object's
   `0x2AA068` call (private/notes/volume).
 - The movie sound set-up `0x2ED060` sets both cores' master volume (MVOL) to
   `BGM level × 0x800 − 1` from the Options getter `0x3D4080(2)`: `0x2FFF` at the default level 6
-  (`qol-movie-vol-base-2004`), 0 at the lowest. MVOL carries everything, so the movie went silent.
+  (`qol-movie-vol-base-2006`), 0 at the lowest. MVOL carries everything, so the movie went silent.
   The PS2 game does the same; it is not a port bug.
 - Fix (`runtime/suikoden5_overrides.cpp`): an override of the getter answers 6 for the call that
   returns to `0x2ED120` (that set-up) and the real value everywhere else. With BGM at its lowest,
   the Options music is silent and the boat movie plays at the default level (MVOL `0x2FFF`, RMS
-  1,100-4,400 per second, as in the default run; `qol-movie-vol-fix-2005`).
+  1,100-4,400 per second, as in the default run; `qol-movie-vol-fix-2007`).
   `SUIKODEN_MOVIE_VOLUME_FIX=0` keeps the game's behaviour.
 - Side effect: before the fix, a BGM bar at its lowest left MVOL at 0 after the movie too, until
   the game set it again. With the fix, MVOL after a movie is the default level's.
+
+### Menu sound effects (user report, not reproduced)
+
+User report: menu sound effects did not play in a session although the volume was high. The
+session (`probe-2009`, about 40 s: boot, intro movie, New Game, the Options screen; settings
+battle speed x3, 60 fps, interpolation, vibrant colours, window size, FPS display) ran the build
+with the movie volume fix. The fix is not the cause: without it the counts below do not change.
+- Replaying its `pad.txt` with a copy of its settings (`sfx-replay-2018`): the SFX voices are
+  keyed and audible (`SUIKODEN_SPU2_STATS`, core 1, master 0x7FFE) while the cursor moves.
+- From `pre-boat` with BGM at zero, so only effects are heard: every cursor move gives a burst of
+  RMS ~2,200 within 0.25 s, with default settings and with the user's (`sfx-opt-empty-2019`,
+  `sfx-opt-user-copy-2020`). Moving the SFX Volume bar plays a preview whose level follows the bar
+  (2,594 → 2,920 going up, down to ~1,500; `sfx-slider-2021`).
+- Key-on counts per 2 s at the title / memory card screen vary too much between identical runs to
+  compare settings (2 to 29 for the same steps, `sfx-title-*-2010..2017`); use audio dumps with the
+  music muted instead.
+Open: which menu and which way the game was started; nothing found so far.
 
 ### Text-to-speech (question)
 
