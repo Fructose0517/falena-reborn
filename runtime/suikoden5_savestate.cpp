@@ -18,9 +18,10 @@
 // Quick resume (DEVLOG "Quick resume"): closing the window saves the session to
 // %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE overrides; written to .tmp,
 // then renamed). At the next start the boot stops at its first clean point and the window asks
-// "Resume / Title screen" (runtime/suikoden5_resume.cpp). SUIKODEN_RESUME=0 (PC Settings >
-// is not a player option (user decision 2026-11-28): only debug runs (SUIKODEN_DEBUG=1) honour
-// it, and tools/probe.sh sets it.
+// "Resume / Title screen" (runtime/suikoden5_resume.cpp). Experimental, off unless
+// SUIKODEN_RESUME=1 (environment or settings.ini; not in PC Settings): hidden for v0.1.0 (user
+// decision 2026-11-28, DEVLOG "Quick resume and auto-save hidden for v0.1.0"); the auto-save
+// below needs it too.
 
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
@@ -106,6 +107,13 @@ namespace
 // Set by the quit dialog (runtime/suikoden5_resume.cpp): the save-state hook holds the EE thread.
 std::atomic<bool> g_suikodenPauseGame{false};
 
+// Quick resume and auto-save are experimental (hidden for v0.1.0): only SUIKODEN_RESUME=1 turns them on.
+bool suikodenResumeExperimental()
+{
+    static const bool on = [] { const char *v = std::getenv("SUIKODEN_RESUME"); return v && std::strcmp(v, "1") == 0; }();
+    return on;
+}
+
 namespace
 {
     // Quick resume state. prompt: 0 none, 1 open (EE thread waiting), 2 resume, 3 title screen.
@@ -131,11 +139,7 @@ namespace
     {
         static Resume *r = [] {
             Resume *out = new Resume;
-            // Always on for players (user decision 2026-11-28); SUIKODEN_RESUME=0 counts only in
-            // debug runs (SUIKODEN_DEBUG=1, tools/probe.sh), so a settings.ini line cannot turn it off.
-            const char *on = std::getenv("SUIKODEN_RESUME");
-            const char *debug = std::getenv("SUIKODEN_DEBUG");
-            out->enabled = !(on && std::strcmp(on, "0") == 0 && debug && debug[0] == '1');
+            out->enabled = suikodenResumeExperimental();
             if (const char *v = std::getenv("SUIKODEN_RESUME_FILE"); v && v[0])
                 out->path = v;
             else if (const auto dir = suikodenDataDir(); !dir.empty())
@@ -147,8 +151,8 @@ namespace
     }
 }
 
-// Auto-save after scene changes (DEVLOG "Auto-save"): PC Settings > Gameplay > Auto-save,
-// SUIKODEN_AUTOSAVE=0 off. Live.
+// Auto-save after scene changes (DEVLOG "Auto-save"): only with the experimental quick resume
+// (SUIKODEN_RESUME=1); then PC Settings > Gameplay > Auto-save, SUIKODEN_AUTOSAVE=0 off. Live.
 std::atomic<bool> g_suikodenAutoSave{[] { const char *v = std::getenv("SUIKODEN_AUTOSAVE"); return !(v && v[0] == '0'); }()};
 void suikodenAutoSaveSet(bool on)
 {

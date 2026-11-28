@@ -21,8 +21,10 @@
 #include <cstring>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 int suikodenSettingIndex(const char *name); // runtime/suikoden5_menu.cpp
+bool suikodenResumeExperimental();          // runtime/suikoden5_savestate.cpp
 std::string suikodenSettingLabel(int i);
 std::string suikodenSettingValueLabel(int i);
 bool suikodenSettingPendingRestart(int i);
@@ -62,13 +64,28 @@ namespace
     constexpr uint32_t kAutoBattleValue = 0x00A49188u;
 
     // The options on the page, top to bottom (settings variables, runtime/suikoden5_menu.cpp).
-    constexpr std::array<const char *, 14> kSettings{
-        "SUIKODEN_BATTLE_SPEED", "SUIKODEN_AUTOSAVE", "SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE",
-        "SUIKODEN_PGS_4X", "SUIKODEN_HD_TEXTURES", "SUIKODEN_COLOURS", "SUIKODEN_COLOUR_BLIND", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN",
-        "SUIKODEN_VOICES"};
-    // Entries: the options, then "Back". More than the screen's rows (10, or 9 in the in-game
-    // variant): the list scrolls (g_page.top = the entry on the first row).
-    constexpr int kEntries = int(kSettings.size()) + 1;
+    // Auto-save only with the experimental quick resume (suikodenResumeExperimental; DEVLOG
+    // "Quick resume and auto-save hidden for v0.1.0"). Entries: the options, then "Back". More
+    // than the screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the
+    // entry on the first row).
+    const std::vector<const char *> &settingsList()
+    {
+        static const std::vector<const char *> list = [] {
+            std::vector<const char *> out{"SUIKODEN_BATTLE_SPEED"};
+            if (suikodenResumeExperimental())
+                out.push_back("SUIKODEN_AUTOSAVE");
+            for (const char *name : {"SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN",
+                                     "SUIKODEN_UPSCALE", "SUIKODEN_SHOW_FPS", "SUIKODEN_PGS_4X", "SUIKODEN_HD_TEXTURES", "SUIKODEN_COLOURS",
+                                     "SUIKODEN_COLOUR_BLIND", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN", "SUIKODEN_VOLUME", "SUIKODEN_VOICES"})
+                out.push_back(name);
+            return out;
+        }();
+        return list;
+    }
+    int entryCount()
+    {
+        return int(settingsList().size()) + 1;
+    }
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
 
@@ -79,6 +96,8 @@ namespace
         int cursor = 0; // entry
         int top = 0;    // entry shown on the first row
         uint32_t savedCursor = 0;
+        bool rowMoved = false; // the game's "Start game" row moved up to the list's spacing
+        float savedRowY = 0.0f;
         uint32_t strings = 0; // guest buffer for our texts
         uint32_t nextString = 0;
     } g_page;
@@ -98,6 +117,12 @@ namespace
         uint16_t v;
         std::memcpy(&v, rdram + (address & 0x01FFFFFFu), 2);
         return v;
+    }
+    float readFloat(uint8_t *rdram, uint32_t address)
+    {
+        float f;
+        std::memcpy(&f, rdram + (address & 0x01FFFFFFu), 4);
+        return f;
     }
     void writeFloat(uint8_t *rdram, uint32_t address, float f)
     {
@@ -202,9 +227,9 @@ namespace
     std::string rowText(Guest &g, uint32_t obj, int entry)
     {
         std::string label = "Back", value;
-        if (entry < int(kSettings.size()))
+        if (entry < int(settingsList().size()))
         {
-            const int index = suikodenSettingIndex(kSettings[size_t(entry)]);
+            const int index = suikodenSettingIndex(settingsList()[size_t(entry)]);
             label = suikodenSettingLabel(index);
             value = suikodenSettingValueLabel(index);
             if (suikodenSettingPendingRestart(index))
@@ -232,9 +257,9 @@ namespace
         const int rows = rowCount(g);
         g_page.nextString = 0u;
         std::string help;
-        if (g_page.cursor < int(kSettings.size()))
+        if (g_page.cursor < int(settingsList().size()))
         {
-            const int index = suikodenSettingIndex(kSettings[size_t(g_page.cursor)]);
+            const int index = suikodenSettingIndex(settingsList()[size_t(g_page.cursor)]);
             help = suikodenSettingNeedsRestart(index) ? "Applies at the next start." : "Applies now.";
         }
         else
@@ -267,7 +292,7 @@ namespace
             if (!obj)
                 continue;
             const int entry = g_page.top + row;
-            const bool back = entry >= int(kSettings.size());
+            const bool back = entry >= int(settingsList().size());
             writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
             setText(g, obj, back ? std::string("Back") : rowText(g, obj, entry));
             g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
@@ -276,7 +301,7 @@ namespace
             setText(g, text(rdram, v), "");
         bars(g, false);
         if (rows == 10)
-            rowBox(g, 1, g_page.top + 9 < int(kSettings.size()));
+            rowBox(g, 1, g_page.top + 9 < int(settingsList().size()));
     }
 
     // The volume bars (sprites 0x2F..0x34 of the widget table: track, fill per bar). Neither
@@ -358,6 +383,20 @@ namespace
         g_page.top = 0;
         bars(g, false);
         row8Box(g, true);
+        // The game's last row ("Start game", node 19) sits lower than the others; on our page it
+        // shows ordinary options while the list scrolls, so it gets the regular spacing (user
+        // report 2026-11-28: a gap above the last row that vanished at the end of the list).
+        if (rowCount(g) == 10)
+            if (const uint32_t last = node(g.rdram, 19), prev = node(g.rdram, 17), prev2 = node(g.rdram, 15); last && prev && prev2)
+            {
+                g_page.savedRowY = readFloat(g.rdram, last + 4u);
+                const float y = 2.0f * readFloat(g.rdram, prev + 4u) - readFloat(g.rdram, prev2 + 4u);
+                if (logOn())
+                    std::fprintf(stderr, "[OPTPAGE] row 9 y %.1f -> %.1f (rows 7, 8: %.1f, %.1f)\n", g_page.savedRowY, y,
+                                 readFloat(g.rdram, prev2 + 4u), readFloat(g.rdram, prev + 4u));
+                writeFloat(g.rdram, last + 4u, y);
+                g_page.rowMoved = true;
+            }
         g.call(kSound, 0x15u);
         drawPage(g);
     }
@@ -393,6 +432,12 @@ namespace
             restore(v);
         bars(g, true);
         row8Box(g, false);
+        if (g_page.rowMoved)
+        {
+            if (const uint32_t last = node(rdram, 19))
+                writeFloat(rdram, last + 4u, g_page.savedRowY);
+            g_page.rowMoved = false;
+        }
         write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, g_page.savedCursor);
         g.call(kSound, 0x16u);
         g.call(kRedraw); // the game's own colours, help line and values
@@ -463,13 +508,13 @@ namespace
         bool redraw = false;
         if (pressed & kUp)
         {
-            g_page.cursor = (g_page.cursor + kEntries - 1) % kEntries;
+            g_page.cursor = (g_page.cursor + entryCount() - 1) % entryCount();
             g.call(kCursorSound, 0u);
             redraw = true;
         }
         if (pressed & kDown)
         {
-            g_page.cursor = (g_page.cursor + 1) % kEntries;
+            g_page.cursor = (g_page.cursor + 1) % entryCount();
             g.call(kCursorSound, 0u);
             redraw = true;
         }
@@ -478,8 +523,8 @@ namespace
             g_page.top = g_page.cursor;
         if (g_page.cursor >= g_page.top + rows)
             g_page.top = g_page.cursor - rows + 1;
-        const bool onOption = g_page.cursor < int(kSettings.size());
-        const int index = onOption ? suikodenSettingIndex(kSettings[size_t(g_page.cursor)]) : -1;
+        const bool onOption = g_page.cursor < int(settingsList().size());
+        const int index = onOption ? suikodenSettingIndex(settingsList()[size_t(g_page.cursor)]) : -1;
         int step = 0;
         if (pressed & kLeft)
             step = -1;

@@ -4,7 +4,8 @@
 // input until every button is released afterwards (suikodenMenuHoldInput).
 //
 // Quit dialog (DEVLOG "Quit dialog"): closing the window (its X button, Alt+F4 or Esc) first asks
-// "Quit the game?" with the age of the last auto-save and whether quitting writes a new one;
+// "Quit the game?": that unsaved progress is lost, or, with the experimental quick resume
+// (SUIKODEN_RESUME=1), the age of the last auto-save and whether quitting writes a new one;
 // the game is paused meanwhile (g_suikodenPauseGame). Quit / Keep playing; Esc or Circle keeps
 // playing, a second close request quits. Not a player option; SUIKODEN_QUIT_CONFIRM=0 skips it in
 // debug runs only (SUIKODEN_DEBUG=1; tools/probe.sh sets both). SUIKODEN_QUIT_AUTO=keep|quit answers after
@@ -159,12 +160,20 @@ namespace
     {
         const int plan = suikodenResumeQuitPlan();
         std::string lines[2];
-        lines[0] = plan == 0   ? "Your place will be auto-saved for next time."
-                   : plan == 1 ? "Auto-save is not available."
-                               : "Played less than 5 minutes: no new auto-save.";
-        lines[1] = ageText(suikodenResumeAgeSeconds());
+        int lineCount = 2;
+        if (plan == 1)
+        {
+            // Quick resume off (the default for v0.1.0): only the game's own saves count.
+            lines[0] = "Progress since your last save will be lost.";
+            lineCount = 1;
+        }
+        else
+        {
+            lines[0] = plan == 0 ? "Your place will be auto-saved for next time." : "Played less than 5 minutes: no new auto-save.";
+            lines[1] = ageText(suikodenResumeAgeSeconds());
+        }
         const char *const choices[2] = {"Quit", "Keep playing"};
-        drawPanel(width, height, "Quit the game?", lines, 2, choices, g_quitChoice);
+        drawPanel(width, height, "Quit the game?", lines, lineCount, choices, g_quitChoice);
         // Probe screenshot of the dialog (SUIKODEN_QUIT_AUTO).
         static bool shot = false;
         const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
