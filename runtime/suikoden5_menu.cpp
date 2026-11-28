@@ -33,6 +33,7 @@ bool suikodenColourOn();                    // runtime/suikoden5_colour.cpp
 void suikodenColourSet(bool on);
 int suikodenColourBlind();
 void suikodenColourBlindSet(int mode);
+void suikodenAutoSaveSet(bool on);            // runtime/suikoden5_savestate.cpp
 bool &suikodenShowFps();                    // below (F3 and the menu)
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
@@ -125,6 +126,7 @@ namespace
         Prompts,
         Colours,
         ColourBlind,
+        AutoSave,
     };
 
     struct Item
@@ -165,6 +167,7 @@ namespace
     {
         g_items = {
             {"Gameplay", "Battle speed", "SUIKODEN_BATTLE_SPEED", {{"Normal", ""}, {"x2", "2"}, {"x3", "3"}}, Live::BattleSpeed},
+            {"Gameplay", "Auto-save", "SUIKODEN_AUTOSAVE", {{"On", ""}, {"Off", "0"}}, Live::AutoSave},
             {"Gameplay", "Button prompts", "SUIKODEN_BUTTON_PROMPTS",
              {{"Auto", ""}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}, {"Keyboard", "keyboard"}}, Live::Prompts},
             {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
@@ -241,6 +244,9 @@ namespace
             break;
         case Live::ColourBlind:
             suikodenColourBlindSet(item.current);
+            break;
+        case Live::AutoSave:
+            suikodenAutoSaveSet(item.current == 0);
             break;
         case Live::ShowFps:
             suikodenShowFps() = item.current == 1;

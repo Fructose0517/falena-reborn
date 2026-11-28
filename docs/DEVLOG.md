@@ -7574,6 +7574,29 @@ asked, then quit).
 Captures: `quit-game-ui-2065` (next to the game's own text box: same frame, font and
 translucency), `quit-plain-2066` (fallback).
 
+## Auto-save (2026-11-28)
+
+User request: an auto-save after each transition, on by default. It writes the quick-resume file
+(`resume.state`, DEVLOG "Quick resume"), which the next start offers to resume; the game's own
+memory-card saves are untouched. PC Settings > Gameplay > Auto-save (`SUIKODEN_AUTOSAVE=0` off,
+live). Code: `autoSavePoll` in `runtime/suikoden5_savestate.cpp`.
+- Transition: every scene change loads an event file whose name the game keeps at 0x493E70
+  (`VOL_USR:ev000_0_800_00r01.rom`). The first name after boot or a state load is the starting
+  point; each later change schedules a save 2 s (120 VBlanks) after it, past the fade-in.
+- It waits until the machine can be saved (`busyReason`: no movie decoding, no host completion,
+  no open files), at most one auto-save per 30 s (a later change waits), never during the resume
+  prompt or the quit save; off in probes (quick resume off there).
+- The state is serialized on the EE thread (10 ms) and written by a thread of its own to
+  `resume.state.auto.tmp` (20-23 ms), then renamed; the toast says "Auto-saved". The quit save
+  waits for a write in progress, so an older auto-save cannot land after it.
+- A session that made an auto-save also saves when quitting, without the 5-minute minimum.
+
+Test (`autosave-2071`, from `pre-lordlake` with quick resume pointed at a temporary file): two
+auto-saves, 2 s after the state load and at the Lordlake arrival (`ev056_0_000_00r00`). The next
+start resumed from that file at the Lordlake scene (`autosave-resume-2073`). Not yet tested:
+battles (they do not load an event file, so they do not trigger one), save points, the setting
+switched in game.
+
 ## Voice filter removed (2026-11-28)
 
 User decision: the optional voice filter ("Voices checked", PC Settings > Sound > Voice filter,

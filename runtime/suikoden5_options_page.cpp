@@ -62,8 +62,8 @@ namespace
     constexpr uint32_t kAutoBattleValue = 0x00A49188u;
 
     // The options on the page, top to bottom (settings variables, runtime/suikoden5_menu.cpp).
-    constexpr std::array<const char *, 13> kSettings{
-        "SUIKODEN_BATTLE_SPEED", "SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE",
+    constexpr std::array<const char *, 14> kSettings{
+        "SUIKODEN_BATTLE_SPEED", "SUIKODEN_AUTOSAVE", "SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN", "SUIKODEN_UPSCALE",
         "SUIKODEN_PGS_4X", "SUIKODEN_HD_TEXTURES", "SUIKODEN_COLOURS", "SUIKODEN_COLOUR_BLIND", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN",
         "SUIKODEN_VOICES"};
     // Entries: the options, then "Back". More than the screen's rows (10, or 9 in the in-game

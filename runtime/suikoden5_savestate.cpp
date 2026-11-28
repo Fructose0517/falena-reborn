@@ -47,6 +47,7 @@
 #include <thread>
 #include <ctime>
 #include <filesystem>
+#include <memory>
 
 void suikodenRpcMarkIopPlaceholders(PS2Runtime *runtime); // EE RPC build copy (tools/cmake/runtime-integration.cmake)
 void suikodenBattleHintReset(); // runtime/suikoden5_battle_hint.cpp
@@ -123,6 +124,8 @@ namespace
         std::string savedAt; // the file's time, for the prompt
         bool checked = false; // EE thread: the start decision has been made
         uint64_t sessionStart = 0;
+        std::atomic<bool> autoWriting{false}; // an auto-save is being written (background thread)
+        std::atomic<bool> autoSaved{false};   // this session made an auto-save
     };
     Resume &resumeState()
     {
@@ -142,6 +145,14 @@ namespace
         }();
         return *r;
     }
+}
+
+// Auto-save after scene changes (DEVLOG "Auto-save"): PC Settings > Gameplay > Auto-save,
+// SUIKODEN_AUTOSAVE=0 off. Live.
+std::atomic<bool> g_suikodenAutoSave{[] { const char *v = std::getenv("SUIKODEN_AUTOSAVE"); return !(v && v[0] == '0'); }()};
+void suikodenAutoSaveSet(bool on)
+{
+    g_suikodenAutoSave.store(on, std::memory_order_release);
 }
 
 // On-screen message for the window (tools/cmake/runtime-integration.cmake draws it while
@@ -942,9 +953,19 @@ struct PS2StateAccess
     }
 
     // ---------------------------------------------------------------- whole machine
+    using Sections = std::vector<std::pair<uint32_t, ps2x::StateWriter>>;
+
     static bool save(PS2Runtime &runtime, EeScheduler &scheduler, const std::string &path, std::string &reason)
     {
-        std::vector<std::pair<uint32_t, ps2x::StateWriter>> sections;
+        Sections sections;
+        if (!serialize(runtime, scheduler, sections, reason))
+            return false;
+        return writeFile(path, sections, reason);
+    }
+
+    // The machine's state in memory (EE thread, the game stopped at the dispatcher).
+    static bool serialize(PS2Runtime &runtime, EeScheduler &scheduler, Sections &sections, std::string &reason)
+    {
         auto section = [&](uint32_t t) -> ps2x::StateWriter & { return sections.emplace_back(t, ps2x::StateWriter{}).second; };
         {
             auto &info = section(tag('I', 'N', 'F', 'O'));
@@ -963,7 +984,12 @@ struct PS2StateAccess
         suikodenIopSubsystemSave(*runtime.m_iopSubsystem, section(tag('I', 'O', 'P', ' ')));
         hle(&section(tag('H', 'L', 'E', ' ')), nullptr);
         suikoden5OverridesSave(section(tag('O', 'V', 'R', 'D')));
+        return true;
+    }
 
+    // Any thread: the serialized sections to a file.
+    static bool writeFile(const std::string &path, const Sections &sections, std::string &reason)
+    {
         std::ofstream file(path, std::ios::binary);
         if (!file)
         {
@@ -1181,6 +1207,91 @@ struct PS2StateAccess
     }
 
     // Called at the top of every EE dispatcher loop iteration.
+    // Auto-save (DEVLOG "Auto-save"): every scene change loads an event file whose name the game
+    // keeps at 0x493E70 ("VOL_USR:ev000_0_800_00r.rom"). Two seconds after a change (past the
+    // fade-in), once the machine can be saved, its state goes to resume.state, the file the next
+    // start offers to resume: serialized here (EE thread, ~20 ms), written on a thread of its own
+    // to resume.state.auto.tmp, then renamed. At most one auto-save per 30 s; a change seen
+    // meanwhile waits. The first name seen after boot or a state load is the starting point, not
+    // a change. Off with the setting, in probes (quick resume off) and during the quit save.
+    static void autoSavePoll(PS2Runtime &runtime, EeScheduler &scheduler)
+    {
+        constexpr uint32_t kEventName = 0x00493E70u;
+        constexpr uint64_t kSettle = 120u, kMinInterval = 1800u; // VBlanks
+        Resume &r = resumeState();
+        static uint64_t lastTick = ~0ull;
+        const uint64_t tick = scheduler.m_vsyncTick;
+        if (tick == lastTick)
+            return;
+        lastTick = tick;
+        static std::string lastEvent;
+        static bool seen = false, pending = false;
+        static uint64_t changedAt = 0, lastSave = 0;
+        if (!g_suikodenAutoSave.load(std::memory_order_acquire) || !r.enabled.load() || r.path.empty() ||
+            r.prompt.load() == 1 || r.quitSave.load() != 0)
+            return;
+        char name[65] = {};
+        std::memcpy(name, runtime.m_memory.m_rdram + kEventName, 64);
+        const std::string event(name);
+        if (tick < changedAt)
+            seen = false; // a state load moved the clock back: start again from its scene
+        if (event != lastEvent || !seen)
+        {
+            if (seen && !event.empty())
+            {
+                pending = true;
+                changedAt = tick;
+            }
+            else if (!seen)
+                changedAt = tick;
+            seen = true;
+            lastEvent = event;
+        }
+        if (!pending || tick < changedAt + kSettle || (lastSave != 0 && tick < lastSave + kMinInterval && tick >= lastSave) ||
+            r.autoWriting.load())
+            return;
+        if (!busyReason(runtime, scheduler).empty())
+            return;
+        pending = false;
+        lastSave = tick;
+        auto sections = std::make_shared<Sections>();
+        std::string reason;
+        const auto start = std::chrono::steady_clock::now();
+        if (!serialize(runtime, scheduler, *sections, reason))
+        {
+            std::fprintf(stderr, "[AUTOSAVE] not saved: %s\n", reason.c_str());
+            return;
+        }
+        const long long serializeMs = static_cast<long long>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count());
+        r.autoWriting.store(true, std::memory_order_release);
+        r.autoSaved.store(true, std::memory_order_release);
+        std::fprintf(stderr, "[AUTOSAVE] %s (VBlank %llu): serialized in %lld ms\n", event.c_str(),
+                     static_cast<unsigned long long>(tick), serializeMs);
+        std::fflush(stderr);
+        std::thread([sections, path = r.path]() {
+            const std::string tmp = path + ".auto.tmp";
+            std::string why;
+            const auto t0 = std::chrono::steady_clock::now();
+            bool ok = writeFile(tmp, *sections, why);
+            std::error_code ec;
+            if (ok)
+            {
+                std::filesystem::rename(tmp, path, ec);
+                ok = !ec;
+                if (ec)
+                    why = "rename failed";
+            }
+            else
+                std::filesystem::remove(tmp, ec);
+            std::fprintf(stderr, "[AUTOSAVE] %s (%lld ms)\n", ok ? "written" : why.c_str(),
+                         static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
+            std::fflush(stderr);
+            suikodenToast(ok ? "Auto-saved" : "Auto-save failed: " + why);
+            resumeState().autoWriting.store(false, std::memory_order_release);
+        }).detach();
+    }
+
     static void hook(EeScheduler &scheduler)
     {
         PS2Runtime &runtime = scheduler.m_runtime;
@@ -1207,6 +1318,7 @@ struct PS2StateAccess
                 r.sessionStart = scheduler.m_vsyncTick; // a state load moved the clock back
             r.sessionTicks.store(scheduler.m_vsyncTick - r.sessionStart, std::memory_order_relaxed);
         }
+        autoSavePoll(runtime, scheduler);
         if (!loadPath.empty() && !g_loadDone.load(std::memory_order_relaxed))
         {
             if (!busyReason(runtime, scheduler).empty())
@@ -1336,7 +1448,7 @@ int suikodenResumeQuitPlan()
     Resume &r = resumeState();
     if (!r.enabled.load() || r.path.empty())
         return 1;
-    if (r.prompt.load() == 1 || (!r.resumed.load() && r.sessionTicks.load() < kResumeMinTicks))
+    if (r.prompt.load() == 1 || (!r.resumed.load() && !r.autoSaved.load() && r.sessionTicks.load() < kResumeMinTicks))
         return 2;
     return 0;
 }
@@ -1392,6 +1504,8 @@ bool suikodenResumeQuitReady()
     static std::chrono::steady_clock::time_point start;
     if (stage == 0)
     {
+        if (r.autoWriting.load(std::memory_order_acquire))
+            return false; // an auto-save is still being written: it must not land after this one
         stage = 2;
         if (suikodenResumeQuitPlan() != 0)
             return true;
