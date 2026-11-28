@@ -7875,3 +7875,29 @@ Not done yet: code still reads switches with its own `getenv` (stage B adds one 
 raw reads of player/experimental/system switches; stage C moves the debug ones and ignores them in
 release builds).
 
+### Switch registry, stage B: one reader (2026-11-29)
+
+`runtime/suikoden5_switch.h` is the reader: `suikodenSwitch(suikoden_switch::NAME)` returns the value or
+`""`, with `suikodenSwitchIs`, `Set`, `Int` (clamped, fallback when unset or not a number) and `Float`.
+`tools/switches.py` now also writes `runtime/suikoden5_switch_list.inc`, one `constexpr` constant per
+declared switch with its tier, so reading a name the registry lacks is a compile error, not just a
+test failure. Header-only, so the build-copy patches use it too: `ps2_runtime` gets `runtime/` as an
+include directory in `tools/cmake/runtime-integration.cmake`, `ps2_iop` in `tools/cmake/iop-cd-buffer.cmake`
+(which the Linux IOP tests share: their build failed until then).
+
+All 40 reads of player, experimental and system switches moved to it: 14 runtime files, the
+disc-image and CD-service patches (`ee-cd-image.cmake`, `experimental-cdvd-service.cmake`), the
+full-screen read in `runtime-integration.cmake` and `disc-voices.h`. Every site already tested
+`v && v[0]...`, so `""` for unset keeps behaviour; the volume check that only asked "is it set" now
+uses `suikodenSwitchSet`. Numbers that do not parse now give the default (the old helpers read 0).
+
+`tests/test_switches.py` (9 tests) adds: no string read of a player, experimental or system switch in
+runtime code or patches, and README / release notes name no `SUIKODEN_*` switch outside the player
+and experimental tiers. The menu model still reads its entries by name from the generated table
+(`getenv(item.name)`), which is the registry itself.
+
+Checked: Windows build of every target, `suikoden_priority_test` passes, Linux IOP tests 3/3, 51
+Python tests pass; `registry-b-2122` (settings file with 4:3, 60 fps, Vibrant, frame-rate
+counter, 2x) applied all five ("[SETTINGS] 5 setting(s)", the page shows them, captures at 1280x896,
+SPU2 model on).
+

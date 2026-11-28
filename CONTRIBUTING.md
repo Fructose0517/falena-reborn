@@ -87,8 +87,9 @@ Use save states (`save:NAME` steps, `--load`) and the deterministic flip clock (
 "Deterministic routes: the flip clock") so a round takes seconds instead of minutes. Settings and
 debug switches are environment variables named `SUIKODEN_*`, all declared in `runtime/switches.json`
 (listed in [docs/SWITCHES.md](docs/SWITCHES.md)). A new or changed switch goes there first; then run
-`tools/switches.py`, which regenerates the PC Settings model, the launcher manifest's settings and the
-list. `tests/test_switches.py` fails when code reads an undeclared switch or a player setting is
+`tools/switches.py`, which regenerates the PC Settings model, the launcher manifest's settings, the
+list and the constants that code reads them with: `suikodenSwitch(suikoden_switch::NAME)` from
+`runtime/suikoden5_switch.h` (an undeclared name does not compile). `tests/test_switches.py` fails when code reads an undeclared switch or a player setting is
 missing from the README.
 
 ## Reporting a problem

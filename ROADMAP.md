@@ -229,7 +229,7 @@ players had no sound (DEVLOG "Sound was off for players").
 | Stage | Work | Status |
 | --- | --- | --- |
 | A | `runtime/switches.json` declares all 205 `SUIKODEN_*` switches the code reads, by tier (16 player, 15 experimental, 4 system, 170 debug); player entries carry label, group, choices, live/restart, README phrase and launcher id. `tools/switches.py` generates the PC Settings model (`runtime/suikoden5_switches.inc`; page and F1 menu use it), the `settings` of `recomplauncher.json` and `docs/SWITCHES.md`. `tests/test_switches.py` (CI too) fails on stale generated files, undeclared or unused switches, a README missing a player setting, or setup presets with unknown values (DEVLOG "Switch registry") | done |
-| B | One C++ reader (`suikodenSwitch("NAME")`, default from the registry) for the player, experimental and system switches; the test then rejects a raw `getenv` of those; release notes checked like the README | todo |
+| B | One C++ reader, `runtime/suikoden5_switch.h`: `suikodenSwitch(suikoden_switch::NAME)` (+ `Is`/`Set`/`Int`/`Float`), with one generated constant per declared switch (`runtime/suikoden5_switch_list.inc`), so an undeclared name does not compile. All 40 reads of player, experimental and system switches moved to it (runtime and build patches); the test rejects a string read of those and any `SUIKODEN_*` name in README/release notes that is not player or experimental (DEVLOG "Switch registry, stage B") | done |
 | C | The 170 debug switches through the reader, file by file, with an "about" line each; debug tier ignored in release builds, one `FALENA_DEV` build flag replaces `SUIKODEN_DEBUG` and `-DebugKeys`; `probe.sh` adds only debug-tier switches, never player defaults | todo |
 
 ## Known issues
