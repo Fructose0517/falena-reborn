@@ -12,3 +12,4 @@ __pycache__/
 
 # Agent instructions with the day-to-day state: kept local
 CLAUDE.md
+/.tools/

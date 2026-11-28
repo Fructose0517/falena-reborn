@@ -235,7 +235,7 @@ public partial class MainWindow : Window
     static readonly (string Name, string Detail)[] Tools =
     {
         // (winget: listed only when missing; setup.ps1 installs it first, DEVLOG "Clean-PC install test")
-        ("Windows Package Manager", "winget: installs the tools below"),
+        ("Windows Package Manager", "winget: installs Python and Visual Studio"),
         ("Git", ""), ("Python", "3.11 or newer"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
     };
 
@@ -743,8 +743,6 @@ public partial class MainWindow : Window
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Paths.Root,
-            // (setup.ps1 switches its console to UTF-8 when FALENA_SETUP_MACHINE=1)
-            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
         foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.SetupScript }.Concat(args))
             info.ArgumentList.Add(a);
@@ -755,8 +753,6 @@ public partial class MainWindow : Window
             if (text != null)
                 Dispatcher.Invoke(() => onLine(text));
         }
-        process.OutputDataReceived += (_, e) => Forward(e.Data);
-        process.ErrorDataReceived += (_, e) => Forward(e.Data);
         try
         {
             process.Start();
@@ -768,10 +764,64 @@ public partial class MainWindow : Window
         }
         if (args.Contains("-Iso"))
             setup = process;
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
+        var pumps = Task.WhenAll(PumpLines(process.StandardOutput.BaseStream, Forward), PumpLines(process.StandardError.BaseStream, Forward));
         await process.WaitForExitAsync();
+        await pumps;
         return (process.ExitCode, "");
+    }
+
+    // The script's output mixes encodings: winget and Python write UTF-8, Windows PowerShell and
+    // MSVC the console's OEM code page (French "Remarque : inclusion..."). The console stays OEM
+    // (a UTF-8 console made CMake write a wrong /showIncludes prefix, so Ninja lost header
+    // dependencies; DEVLOG "Clean-PC install test"), and each line is decoded as UTF-8 when
+    // valid, else with the OEM code page.
+    static readonly System.Text.Encoding StrictUtf8 = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true);
+    static System.Text.Encoding? oem;
+    static string DecodeLine(byte[] bytes, int count)
+    {
+        try
+        {
+            return StrictUtf8.GetString(bytes, 0, count);
+        }
+        catch (System.Text.DecoderFallbackException)
+        {
+            if (oem == null)
+            {
+                System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+                oem = System.Text.Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+            }
+            return oem.GetString(bytes, 0, count);
+        }
+    }
+    static async Task PumpLines(Stream stream, Action<string?> onLine)
+    {
+        // Lines end at \n, \r\n or a lone \r (winget's progress), like StreamReader.ReadLine.
+        var buffer = new byte[8192];
+        var line = new MemoryStream();
+        var afterCr = false;
+        int read;
+        while ((read = await stream.ReadAsync(buffer)) > 0)
+        {
+            for (var i = 0; i < read; i++)
+            {
+                var b = buffer[i];
+                if (b == (byte)'\n' && afterCr)
+                {
+                    afterCr = false;
+                    continue;
+                }
+                afterCr = b == (byte)'\r';
+                if (b == (byte)'\n' || b == (byte)'\r')
+                {
+                    onLine(DecodeLine(line.GetBuffer(), (int)line.Length));
+                    line.SetLength(0);
+                }
+                else
+                    line.WriteByte(b);
+            }
+        }
+        if (line.Length > 0)
+            onLine(DecodeLine(line.GetBuffer(), (int)line.Length));
     }
 
     // --- 5. Ready ----------------------------------------------------------------------------------

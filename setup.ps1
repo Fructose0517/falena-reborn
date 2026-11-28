@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds Suikoden V for Windows from your own US disc image (SLUS-21291). Run it again at any time:
     finished steps are kept, so an interrupted setup carries on.
@@ -6,7 +6,8 @@
 .DESCRIPTION
     1. Checks what the build needs: Git, Python 3.11+, and Visual Studio's C++ build tools with their
        CMake component. It lists what is missing with its download size; -InstallPrerequisites installs
-       it with winget (Visual Studio Build Tools is several GB). Without it the script says what to
+       it: Git as a portable copy in .tools\mingit (used only by this script), the others with winget
+       (Visual Studio Build Tools is several GB). Without it the script says what to
        install and stops.
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
        the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
@@ -48,12 +49,9 @@ $started = Get-Date
 # FALENA_SETUP_MACHINE=1 (the setup window, launcher/): extra lines it reads, written to stdout:
 # "@@STEP <id>" when a step starts, "@@MISSING <name>|<size>" per missing tool, "@@FAIL <text>".
 $machine = $env:FALENA_SETUP_MACHINE -eq "1"
-if ($machine) {
-    # UTF-8 both ways: native tools (winget writes UTF-8) are decoded with it, and the window
-    # reads this script's output as UTF-8 (accented messages of non-English Windows).
-    [Console]::OutputEncoding = [Text.Encoding]::UTF8
-    $OutputEncoding = [Text.Encoding]::UTF8
-}
+# (The console keeps its OEM code page: under UTF-8, CMake writes MSVC's localized /showIncludes
+# prefix with the wrong bytes and Ninja loses header dependencies. The window decodes each line
+# as UTF-8 or OEM; DEVLOG "Clean-PC install test".)
 function Step([string]$text, [string]$id = "") {
     if ($machine -and $id) { Write-Output "@@STEP $id" }
     Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $started), $text) -ForegroundColor Cyan
@@ -77,6 +75,45 @@ function Update-Path {
     $user = [Environment]::GetEnvironmentVariable("Path", "User")
     # (WindowsApps holds winget's alias; it is in the user Path once App Installer has run)
     $env:Path = "$machine;$user;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+    # (the portable Git below, for this script and the build it starts; Windows' Path is not changed)
+    $portableCmd = Join-Path $portableGit "cmd"
+    if (Test-Path (Join-Path $portableCmd "git.exe")) { $env:Path += ";$portableCmd" }
+}
+# Git: an installed Git is used when there is one; otherwise MinGit, Git for Windows' portable
+# build for applications (about 40 MB, no installer, no administrator rights), is unpacked into
+# .tools\mingit next to this script. Pinned release, SHA-256 from its GitHub release page.
+$portableGit = Join-Path $root ".tools\mingit"
+$minGit = @{
+    "x64"   = @("MinGit-2.56.1-64-bit.zip", "4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd")
+    "arm64" = @("MinGit-2.56.1-arm64.zip", "96571e442e90523a90e5fd8661b4c4e43bc192910f3c6db938816e6955b4cc8c")
+}
+function Install-PortableGit {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+    $name, $expected = $minGit[$arch]
+    $url = "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/$name"
+    $zip = Join-Path ([IO.Path]::GetTempPath()) $name
+    $unpacked = "$portableGit.partial"
+    $oldProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue" # (the progress bar makes Invoke-WebRequest very slow)
+    try {
+        Write-Host "Downloading $name"
+        Invoke-WebRequest $url -OutFile $zip -UseBasicParsing
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $expected.ToUpperInvariant()) {
+            Fail "The downloaded $name does not match its published checksum. Try again later."
+        }
+        Remove-Item $unpacked, $portableGit -Recurse -Force -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
+        Move-Item $unpacked $portableGit
+    }
+    catch {
+        Fail "Git could not be downloaded: $($_.Exception.Message) Check the internet connection, or install Git for Windows yourself, then try again."
+    }
+    finally {
+        $ProgressPreference = $oldProgress
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    }
+    Update-Path
 }
 # winget comes with App Installer on Windows 10 21H2+ and 11, but some PCs lack it (Windows
 # Sandbox, LTSC editions, systems where it was removed or never updated). Microsoft publishes it as a
@@ -147,8 +184,9 @@ function Find-VisualStudio {
 
 Step "Checking the build tools" "tools-check"
 $missing = @()
+Update-Path
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-    $missing += [pscustomobject]@{ Name = "Git"; Size = "about 350 MB"; Id = "Git.Git"; Override = "" }
+    $missing += [pscustomobject]@{ Name = "Git (portable, for the build only)"; Size = "about 40 MB"; Id = "portable-git"; Override = "" }
 }
 if (-not (Find-Python)) {
     $missing += [pscustomobject]@{ Name = "Python 3.12"; Size = "about 100 MB"; Id = "Python.Python.3.12"; Override = "" }
@@ -160,8 +198,8 @@ if (-not (Find-VisualStudio)) {
         Override = "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
     }
 }
-# (winget installs the others; listed only when they need it)
-if ($missing -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
+# (winget installs Python and Visual Studio; listed only when they need it)
+if (($missing | Where-Object { $_.Id -ne "portable-git" }) -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
     $missing = @([pscustomobject]@{ Name = "Windows Package Manager (winget)"; Size = "about 320 MB"; Id = ""; Override = "" }) + $missing
 }
 if ($machine) { $missing | ForEach-Object { Write-Output ("@@MISSING {0}|{1}" -f $_.Name, $_.Size) } }
@@ -172,12 +210,17 @@ if ($missing) {
     Write-Host "Missing:"
     $missing | ForEach-Object { Write-Host ("  - {0} ({1})" -f $_.Name, $_.Size) }
     if (-not $InstallPrerequisites) {
-        Fail "Install them, or run setup.ps1 again with -InstallPrerequisites to install them with winget."
+        Fail "Install them, or run setup.ps1 again with -InstallPrerequisites to install them."
     }
     foreach ($item in $missing) {
         if (-not $item.Id) {
             Step "Installing $($item.Name)" "install"
             Install-Winget
+            continue
+        }
+        if ($item.Id -eq "portable-git") {
+            Step "Installing Git (portable)" "install"
+            Install-PortableGit
             continue
         }
         Step "Installing $($item.Name)" "install"
@@ -216,7 +259,7 @@ if (-not (Test-Path $venvPython)) {
     Step "Preparing a Python environment for the build scripts" "venv"
     Invoke-Checked { & $python -m venv (Join-Path $root ".venv") } "Creating the Python environment"
 }
-Invoke-Checked { & $venvPython -m pip install --quiet --disable-pip-version-check -r requirements.txt } "Installing pycdlib"
+Invoke-Checked { & $venvPython -m pip install --quiet --disable-pip-version-check -r requirements.txt } "Installing the Python packages"
 
 # The recompiler's address lists (function ranges recovered from the game; no game code).
 $lists = Join-Path $root "address-lists"

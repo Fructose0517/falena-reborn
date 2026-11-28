@@ -66,8 +66,9 @@ pack.*
 - Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
   the code addresses differ.
 
-Setup installs the free developer tools the build needs if they are missing: Git, Python and
-Visual Studio's C++ Build Tools (several GB). It asks first.
+Setup installs the free developer tools the build needs if they are missing: Python and Visual
+Studio's C++ Build Tools (several GB). Git comes as a portable copy in the game's folder, used only
+by the build. It asks first.
 
 ## Installing
 

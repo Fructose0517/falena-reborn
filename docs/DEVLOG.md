@@ -7534,8 +7534,15 @@ Defects found and fixed:
 - **The setup window crashed after the Options page** (0xC0000005 in the host's NVIDIA OpenGL ICD
   loaded by the Vulkan check). The check now runs in a child process (`--check-gpu` with
   `FALENA_SETUP_GPU_JSON`); if it dies, the page says the card could not be checked.
-- **Garbled winget output** (French accents): `setup.ps1` writes UTF-8 in machine mode and the
-  window reads UTF-8.
+- **Garbled winget output** (French accents): winget writes UTF-8, Windows PowerShell and MSVC the
+  console's OEM code page. The window now decodes each line as UTF-8 when valid, else as OEM.
+  A first fix switched the script's console to UTF-8, and that broke the build's header
+  dependencies on non-English Windows: CMake then wrote MSVC's localized `/showIncludes` prefix
+  ("Remarque : inclusion du fichier :", with a non-breaking space) with the wrong bytes into
+  `rules.ninja` (`e2 94 ac c3 a1` instead of `ff`), Ninja stopped recognising the lines, printed
+  all of them (57,595 of the run's 60,286 log lines) and recorded no header dependencies, so a
+  rebuild would miss header changes. Reproduced with a one-file CMake/Ninja project (0 notes
+  printed with the OEM console, 8 with UTF-8). The console now stays OEM.
 - **Frozen time estimate** ("about 47 minutes left" during the whole tools install): the install
   phase is weighted per tool (winget 30 s, Git 1 min, Python 5 min, Visual Studio 30 min) and
   advances on each `Installing ...` line.
@@ -7557,4 +7564,18 @@ never touches it on players' PCs.
 
 First full run: build tools, fetching the recompiler and paraLLEl-GS, building the recompiler,
 reading the disc and recompiling the game all passed; it stopped at the HD pack (certificate,
-above). A rerun with every fix is in progress.
+above). The rerun with those fixes went from a bare Windows to "Ready to play" in 36:31 (16 CPUs):
+tools 4:25 (Visual Studio about 3.5 minutes with Smart App Control off), fetching 2:32, recompiler
+4:48, disc and code recompile 1:43, HD pack 1:16, game compile 21:40 (1,377 Ninja steps). The game
+then started (window, sound, the disc's IOP modules) on its CPU renderer, since Vulkan has no
+device in the sandbox, and was killed by a crash in a thread of the host NVIDIA driver's OpenGL
+ICD (`DrvPresentBuffers` -> `vk_icdNegotiateLoaderICDInterfaceVersion` -> `RtlAllocateHeap`), the
+same paravirtualised-driver crash the setup window had; a sandbox limit, not seen on real PCs.
+
+**Portable Git.** Git is no longer installed: when none is found, `setup.ps1` downloads MinGit
+2.56.1 (Git for Windows' portable build for applications, about 40 MB, x64 or ARM64, SHA-256
+pinned) into `.tools\mingit` and puts it on the script's own PATH (Windows' Path is unchanged; an
+installed Git is still preferred). winget is then only needed for Python and Visual Studio. MinGit
+covers what the build uses: clones with recursive submodules (paraLLEl-GS: 29), `git apply`, and
+CMake's `FetchContent`. Clean sandbox test: listed as "Git (portable, for the build only)", download
+and checksum in 2 s, paraLLEl-GS cloned with its 29 submodules.
