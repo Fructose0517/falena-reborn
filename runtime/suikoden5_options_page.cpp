@@ -24,7 +24,9 @@
 #include <vector>
 
 int suikodenSettingIndex(const char *name); // runtime/suikoden5_menu.cpp
-bool suikodenResumeExperimental();          // runtime/suikoden5_savestate.cpp
+int suikodenSettingCount();
+const char *suikodenSettingName(int i);
+bool suikodenSettingOnPage(int i);
 std::string suikodenSettingLabel(int i);
 std::string suikodenSettingValueLabel(int i);
 bool suikodenSettingPendingRestart(int i);
@@ -63,21 +65,18 @@ namespace
     constexpr uint32_t kAutoBattleHelp = 0x0053F6E8u; // row 6's help, 3 per language, by its value
     constexpr uint32_t kAutoBattleValue = 0x00A49188u;
 
-    // The options on the page, top to bottom (settings variables, runtime/suikoden5_menu.cpp).
-    // Auto-save only with the experimental quick resume (suikodenResumeExperimental; DEVLOG
-    // "Quick resume and auto-save hidden for v0.1.0"). Entries: the options, then "Back". More
-    // than the screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the
-    // entry on the first row).
+    // The options on the page, top to bottom: the settings model's entries in registry order
+    // (runtime/switches.json, DEVLOG "Switch registry"), without those whose required switch is off
+    // (Auto-save without SUIKODEN_RESUME=1). Entries: the options, then "Back". More than the
+    // screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the entry on
+    // the first row).
     const std::vector<const char *> &settingsList()
     {
         static const std::vector<const char *> list = [] {
-            std::vector<const char *> out{"SUIKODEN_BATTLE_SPEED"};
-            if (suikodenResumeExperimental())
-                out.push_back("SUIKODEN_AUTOSAVE");
-            for (const char *name : {"SUIKODEN_BUTTON_PROMPTS", "SUIKODEN_FULLSCREEN", "SUIKODEN_WINDOW_SIZE", "SUIKODEN_WIDESCREEN",
-                                     "SUIKODEN_UPSCALE", "SUIKODEN_SHOW_FPS", "SUIKODEN_PGS_4X", "SUIKODEN_HD_TEXTURES", "SUIKODEN_COLOURS",
-                                     "SUIKODEN_COLOUR_BLIND", "SUIKODEN_FPS60", "SUIKODEN_FRAMEGEN", "SUIKODEN_VOLUME", "SUIKODEN_VOICES"})
-                out.push_back(name);
+            std::vector<const char *> out;
+            for (int i = 0; i < suikodenSettingCount(); ++i)
+                if (suikodenSettingOnPage(i))
+                    out.push_back(suikodenSettingName(i));
             return out;
         }();
         return list;

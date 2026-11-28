@@ -136,6 +136,7 @@ namespace
         const char *name; // settings variable
         std::vector<Choice> choices;
         Live live;
+        const char *needs = nullptr; // shown on the PC Settings page only when this switch is "1"
         int current = 0;
         int atStart = 0; // the value the game started with (restart options)
     };
@@ -165,30 +166,10 @@ namespace
 
     void buildItems()
     {
+        // The model comes from the switch registry (runtime/switches.json, tools/switches.py;
+        // DEVLOG "Switch registry"): add or change settings there, not here.
         g_items = {
-            {"Gameplay", "Battle speed", "SUIKODEN_BATTLE_SPEED", {{"Normal", ""}, {"x2", "2"}, {"x3", "3"}}, Live::BattleSpeed},
-            {"Gameplay", "Auto-save", "SUIKODEN_AUTOSAVE", {{"On", ""}, {"Off", "0"}}, Live::AutoSave},
-            {"Gameplay", "Button prompts", "SUIKODEN_BUTTON_PROMPTS",
-             {{"Auto", ""}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}, {"Keyboard", "keyboard"}}, Live::Prompts},
-            {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
-            {"Display", "Window size", "SUIKODEN_WINDOW_SIZE",
-             {{"Default", ""}, {"1280 x 720", "1280x720"}, {"1600 x 900", "1600x900"}, {"1920 x 1080", "1920x1080"}, {"2560 x 1440", "2560x1440"}},
-             Live::WindowSize},
-            {"Display", "Aspect ratio", "SUIKODEN_WIDESCREEN", {{"16:9", ""}, {"4:3", "0"}}, Live::Restart},
-            {"Display", "Upscaling", "SUIKODEN_UPSCALE", {{"FSR 1", ""}, {"Bilinear", "bilinear"}}, Live::Upscale},
-            {"Display", "Show frame rate", "SUIKODEN_SHOW_FPS", {{"Off", ""}, {"On", "1"}}, Live::ShowFps},
-            {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart},
-            {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart},
-            {"Graphics", "Colours", "SUIKODEN_COLOURS", {{"Original", ""}, {"Vibrant", "vibrant"}}, Live::Colours},
-            {"Graphics", "Colour blindness", "SUIKODEN_COLOUR_BLIND",
-             {{"Off", ""}, {"Protanopia", "protan"}, {"Deuteranopia", "deutan"}, {"Tritanopia", "tritan"}}, Live::ColourBlind},
-            {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart},
-            {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation},
-            {"Sound", "Volume", "SUIKODEN_VOLUME",
-             {{"0%", "0"}, {"10%", "10"}, {"20%", "20"}, {"30%", "30"}, {"40%", "40"}, {"50%", "50"}, {"60%", "60"}, {"70%", "70"}, {"80%", "80"}, {"90%", "90"}, {"100%", ""}},
-             Live::Volume},
-            // Japanese needs the archive built from the player's Japanese disc (tools/jp_voices.py).
-            {"Sound", "Voices", "SUIKODEN_VOICES", {{"English", ""}, {"Japanese", "ja"}}, Live::Restart},
+#include "suikoden5_switches.inc"
         };
         for (Item &item : g_items)
         {
@@ -521,6 +502,32 @@ std::string suikodenSettingValueLabel(int i)
     if (item.live == Live::BattleSpeed)
         item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1; // L2 in battle changes it too
     return item.choices[size_t(item.current)].label;
+}
+int suikodenSettingCount()
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    return int(g_items.size());
+}
+const char *suikodenSettingName(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    return i >= 0 && size_t(i) < g_items.size() ? g_items[size_t(i)].name : "";
+}
+// Whether the PC Settings page lists the option: always, or only when the switch it requires is "1"
+// (Auto-save needs the experimental quick resume, SUIKODEN_RESUME=1).
+bool suikodenSettingOnPage(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    if (i < 0 || size_t(i) >= g_items.size())
+        return false;
+    const char *needs = g_items[size_t(i)].needs;
+    if (!needs)
+        return true;
+    const char *v = std::getenv(needs);
+    return v && std::strcmp(v, "1") == 0;
 }
 // True when the option only takes effect at the next start and differs from what the game started with.
 bool suikodenSettingPendingRestart(int i)
