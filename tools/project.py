@@ -410,6 +410,11 @@ def bootstrap_externals() -> None:
     base, files = XXHASH
     xxhash.mkdir(parents=True, exist_ok=True)
     import urllib.request
+    try:
+        import truststore  # system certificate verification (see tools/hd_pack.py)
+        truststore.inject_into_ssl()
+    except ImportError:
+        pass
     for name, digest in files.items():
         target = xxhash / name
         if not target.is_file():

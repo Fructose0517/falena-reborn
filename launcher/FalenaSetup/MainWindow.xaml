@@ -72,7 +72,7 @@
         </Border>
       </UniformGrid>
       <TextBlock x:Name="ToolsNote" Grid.Row="3" Margin="0,16,0,0" FontSize="13" Foreground="{StaticResource Faint}"
-                 Text="Installed with Windows' winget from the official sources. Visual Studio's installer may ask for administrator rights."/>
+                 Text="Installed with Windows' winget from the official sources (winget itself from Microsoft's GitHub page when Windows lacks it). Visual Studio's installer may ask for administrator rights."/>
       <DockPanel Grid.Row="5">
         <Button DockPanel.Dock="Left" Style="{StaticResource LinkButton}" Content="Check again" VerticalAlignment="Center" Click="CheckTools_Click"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

@@ -32,6 +32,15 @@ MANIFEST = ROOT / "hd-pack.json"
 PREFIX = "SLUS-21291/replacements/"
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FalenaRebornSetup"
 
+try:
+    # Verify HTTPS through the system (Windows: CryptoAPI). Python only reads the roots already in
+    # the Windows store; a fresh Windows fetches missing roots on first use, so MediaFire failed
+    # with CERTIFICATE_VERIFY_FAILED on a clean PC (DEVLOG "Clean-PC install test").
+    import truststore
+    truststore.inject_into_ssl()
+except ImportError:
+    pass
+
 
 def default_dest() -> Path:
     local = os.environ.get("LOCALAPPDATA")

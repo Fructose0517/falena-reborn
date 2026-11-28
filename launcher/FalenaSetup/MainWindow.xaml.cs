@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     // on the Ready page, =tools after the tools check, =options on the Options page. FALENA_SETUP_INSTALL_DIR and
     // FALENA_SETUP_SOURCE_URL (a .zip path) test the released exe's download (SourceDownload).
     // FALENA_SETUP_AUTO_VOICES=<Japanese iso> builds the Japanese voices from the Ready page.
+    // FALENA_SETUP_AUTO_INSTALL=1 lets auto mode install missing build tools (winget).
     readonly string? shotDir = Environment.GetEnvironmentVariable("FALENA_SETUP_SHOT") is { Length: > 0 } d ? d : null;
     readonly string? auto = Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO") is { Length: > 0 } a ? a : null;
 
@@ -103,7 +104,6 @@ public partial class MainWindow : Window
         if (index == 2)
         {
             ShowHdPack();
-            ShowGpu();
             if (CardBox.Text.Length == 0)
             {
                 // PCSX2's default card; ticked only when it is there.
@@ -111,11 +111,7 @@ public partial class MainWindow : Window
                 CardBox.Text = pcsx2;
                 ImportSaves.IsChecked = File.Exists(pcsx2);
             }
-            Shot("3-options");
-            if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "options")
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
-            else if (auto != null)
-                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => Build_Click(this, new RoutedEventArgs()));
+            _ = OptionsShown();
         }
         if (index == 4)
         {
@@ -238,8 +234,22 @@ public partial class MainWindow : Window
 
     static readonly (string Name, string Detail)[] Tools =
     {
+        // (winget: listed only when missing; setup.ps1 installs it first, DEVLOG "Clean-PC install test")
+        ("Windows Package Manager", "winget: installs the tools below"),
         ("Git", ""), ("Python", "3.11 or newer"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
     };
+
+    const string WingetName = "Windows Package Manager";
+    List<string> missingTools = new();
+
+    // Rough install times in seconds (Windows Sandbox, 2026-11-28: winget 0:11, Git 0:19, Python
+    // 20 min on its slow disk; Visual Studio Build Tools is the long one). Used for the estimate and
+    // the bar while the tools install (DEVLOG "Clean-PC install test").
+    static double InstallSeconds(string tool) =>
+        tool.StartsWith(WingetName, StringComparison.OrdinalIgnoreCase) ? 30
+        : tool.StartsWith("Git", StringComparison.OrdinalIgnoreCase) ? 60
+        : tool.StartsWith("Python", StringComparison.OrdinalIgnoreCase) ? 300
+        : tool.StartsWith("Visual Studio", StringComparison.OrdinalIgnoreCase) ? 1800 : 120;
 
     void CheckTools_Click(object sender, RoutedEventArgs e) => _ = CheckTools();
 
@@ -250,7 +260,7 @@ public partial class MainWindow : Window
             return;
         ToolRows.Children.Clear();
         ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
-        foreach (var tool in Tools)
+        foreach (var tool in Tools.Where(t => t.Name != WingetName))
             ToolRows.Children.Add(ToolRow(tool.Name, "Checking…", "", false, null, tool.Detail));
         var missing = new Dictionary<string, string>();
         var (code, _) = await RunScript(new[] { "-CheckOnly" }, line =>
@@ -268,11 +278,14 @@ public partial class MainWindow : Window
         {
             var hit = missing.FirstOrDefault(m => m.Key.StartsWith(tool.Name, StringComparison.OrdinalIgnoreCase));
             var isMissing = hit.Key != null;
+            if (!isMissing && tool.Name == WingetName)
+                continue;
             ToolRows.Children.Add(ToolRow(isMissing ? hit.Key! : tool.Name, isMissing ? "Missing" : "Installed", isMissing ? hit.Value : "—", false, isMissing, tool.Detail));
             if (isMissing)
                 totalMb += SizeMb(hit.Value);
         }
         needsInstall = missing.Count > 0;
+        missingTools = missing.Keys.ToList();
         DownloadTotal.Text = needsInstall ? (totalMb >= 1000 ? $"about {totalMb / 1000:0.0} GB" : $"about {totalMb:0} MB") : "nothing";
         var drive = new DriveInfo(System.IO.Path.GetPathRoot(Paths.Root) ?? "C:\\");
         FreeLabel.Text = $"Free on {drive.Name.TrimEnd('\\')}";
@@ -283,8 +296,8 @@ public partial class MainWindow : Window
         Shot("2-tools");
         if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "tools")
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
-        else if (auto != null && ToolsContinue.IsEnabled && !needsInstall)
-            ShowPage(2);
+        else if (auto != null && ToolsContinue.IsEnabled && (!needsInstall || Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_INSTALL") == "1"))
+            ShowPage(2); // (FALENA_SETUP_AUTO_INSTALL=1: also "Install and continue", clean-PC tests)
     }
 
     // The released exe downloads the project's build scripts first (SourceDownload; DEVLOG "Setup window").
@@ -374,22 +387,32 @@ public partial class MainWindow : Window
         }
     }
 
-    // The graphics check (VulkanCheck): green when paraLLEl-GS can run, amber otherwise (the
-    // game then uses its CPU renderer). Checked once; it takes a fraction of a second.
-    VulkanCheck.Result? gpu;
-    void ShowGpu()
+    // (the screenshot and auto mode wait for the graphics check's answer)
+    async Task OptionsShown()
     {
-        try
+        await ShowGpu();
+        Shot("3-options");
+        if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "options")
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
+        else if (auto != null)
+            _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, () => Build_Click(this, new RoutedEventArgs()));
+    }
+
+    // The graphics check (VulkanCheck, in a child process): green when paraLLEl-GS can run, amber
+    // otherwise (the game then uses its CPU renderer). Checked once; it takes about a second.
+    VulkanCheck.Result? gpu;
+    bool gpuChecked;
+    async Task ShowGpu()
+    {
+        if (!gpuChecked)
         {
-            gpu ??= VulkanCheck.Check();
-            GpuText.Text = VulkanCheck.Describe(gpu);
+            gpuChecked = true;
+            GpuText.Text = "Checking the graphics card…";
+            gpu = await VulkanCheck.CheckIsolated();
         }
-        catch (Exception ex)
-        {
-            gpu = new VulkanCheck.Result(true, new());
-            GpuText.Text = "The graphics card could not be checked (" + ex.Message + ").";
-        }
-        var ok = gpu.Best != null;
+        GpuText.Text = gpu != null ? VulkanCheck.Describe(gpu)
+            : "The graphics card could not be checked (its driver stopped while asked). The game will try it when it starts; if it cannot use it, it uses its CPU renderer (much slower).";
+        var ok = gpu?.Best != null;
         GpuPanel.Background = new SolidColorBrush(ok ? Color.FromRgb(0x12, 0x20, 0x1A) : Color.FromRgb(0x24, 0x1D, 0x10));
         GpuPanel.BorderBrush = new SolidColorBrush(ok ? Color.FromRgb(0x2E, 0x4A, 0x3A) : Color.FromRgb(0x5A, 0x4A, 0x26));
         GpuText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0xA9, 0xC2, 0xB3) : Color.FromRgb(0xF0, 0xC9, 0x87));
@@ -515,7 +538,7 @@ public partial class MainWindow : Window
         var buildFactor = gentle ? 2.0 : 1.0;
         phases = new List<Phase>
         {
-            new() { Label = needsInstall ? "Installing the build tools" : "Checking the build tools", Ids = new[] { "tools-check", "install", "venv" }, Seconds = needsInstall ? 900 : 10 },
+            new() { Label = needsInstall ? "Installing the build tools" : "Checking the build tools", Ids = new[] { "tools-check", "install", "venv" }, Seconds = needsInstall ? missingTools.Sum(InstallSeconds) : 10 },
             new() { Label = "Fetching the recompiler and the GPU renderer", Ids = new[] { "fetch" }, Seconds = 160 },
             new() { Label = "Building the recompiler", Ids = new[] { "recompiler" }, Seconds = 80 * buildFactor },
             new() { Label = "Checking and reading your disc", Ids = new[] { "disc", "saves", "overlays" }, Seconds = 62 },
@@ -567,6 +590,10 @@ public partial class MainWindow : Window
                 var m = Regex.Match(line, @"^\[(\d+)/(\d+)\]");
                 if (m.Success && current != null)
                     currentFraction = double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value));
+                // "[mm:ss] Installing <tool>": the tools before it are done
+                var tool = Regex.Match(line, @"^\[\d+:\d+\] Installing (.+)$");
+                if (tool.Success && current?.Ids.Contains("install") == true && missingTools.IndexOf(tool.Groups[1].Value.Trim()) is var i and >= 0)
+                    currentFraction = missingTools.Take(i).Sum(InstallSeconds) / Math.Max(1, missingTools.Sum(InstallSeconds));
                 AppendLog(line);
             }
             UpdateProgress();
@@ -578,12 +605,13 @@ public partial class MainWindow : Window
         {
             foreach (var phase in phases)
                 MarkDone(phase);
-            ReadyNote.Text = $"Built in {(DateTime.Now - buildStarted):m\\:ss}. Full screen and the other PC settings: R1 on the game's Options screen.";
+            ReadyNote.Text = $"Built in {Elapsed(DateTime.Now - buildStarted)}. Full screen and the other PC settings: R1 on the game's Options screen.";
             ShowPage(4);
             return;
         }
         BuildStop.Visibility = Visibility.Collapsed;
         BuildRetry.Visibility = Visibility.Visible;
+        BuildLeft.Text = ""; // (no countdown once stopped)
         BuildError.Text = stopping ? "Stopped. Setup carries on where it stopped next time."
             : failure ?? $"Setup stopped with an error (exit code {code}). The details are above.";
         Shot("4-build-error");
@@ -638,7 +666,7 @@ public partial class MainWindow : Window
         grid.Children.Add(tick);
         phase.Text!.Foreground = (Brush)FindResource("Muted");
         phase.Text.FontWeight = FontWeights.Normal;
-        phase.Time!.Text = phase.Started is { } s ? $"{(DateTime.Now - s):m\\:ss}" : "already done";
+        phase.Time!.Text = phase.Started is { } s ? Elapsed(DateTime.Now - s) : "already done";
     }
 
     void UpdateProgress()
@@ -660,17 +688,20 @@ public partial class MainWindow : Window
         BuildLeft.Text = $"about {left:0} minute{(left >= 1.5 ? "s" : "")} left";
     }
 
+    // m:ss, or h:mm:ss past an hour (installing Visual Studio can take that long)
+    static string Elapsed(TimeSpan t) => t.TotalHours >= 1 ? $"{(int)t.TotalHours}:{t:mm\\:ss}" : $"{t:m\\:ss}";
+
     void UpdateBuildTimes()
     {
         if (current is { Started: { } started, Done: false })
-            current.Time!.Text = $"{(DateTime.Now - started):m\\:ss}";
+            current.Time!.Text = Elapsed(DateTime.Now - started);
     }
 
     readonly Queue<string> logLines = new();
     void AppendLog(string line)
     {
-        if (string.IsNullOrWhiteSpace(line))
-            return;
+        if (string.IsNullOrWhiteSpace(line) || line.StartsWith("@@", StringComparison.Ordinal))
+            return; // (setup.ps1's lines for this window)
         logLines.Enqueue(line);
         while (logLines.Count > 200)
             logLines.Dequeue();
@@ -712,6 +743,8 @@ public partial class MainWindow : Window
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Paths.Root,
+            // (setup.ps1 switches its console to UTF-8 when FALENA_SETUP_MACHINE=1)
+            StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
         };
         foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.SetupScript }.Concat(args))
             info.ArgumentList.Add(a);

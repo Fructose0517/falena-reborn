@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -213,6 +214,46 @@ public static class VulkanCheck
         var end = Array.IndexOf(bytes, (byte)0);
         return Encoding.UTF8.GetString(bytes, 0, end < 0 ? max : end);
     }
+
+    static readonly System.Text.Json.JsonSerializerOptions Json = new() { IncludeFields = true };
+
+    /// <summary>
+    /// Check() in a child process ("--check-gpu", FALENA_SETUP_GPU_JSON): a graphics driver that
+    /// crashes while it is asked (seen with NVIDIA's driver in Windows Sandbox, DEVLOG "Clean-PC
+    /// install test") then takes only the child down, not the setup window. Null when the child
+    /// gave no answer.
+    /// </summary>
+    public static async Task<Result?> CheckIsolated()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"falena-gpu-{Environment.ProcessId}.json");
+        try
+        {
+            File.Delete(file);
+            var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!, "--check-gpu") { UseShellExecute = false };
+            info.Environment["FALENA_SETUP_GPU_JSON"] = file;
+            using var process = System.Diagnostics.Process.Start(info)!;
+            var exited = process.WaitForExitAsync();
+            if (await Task.WhenAny(exited, Task.Delay(30000)) != exited)
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+            }
+            if (!File.Exists(file))
+                return null;
+            return System.Text.Json.JsonSerializer.Deserialize<Result>(File.ReadAllText(file), Json);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+        finally
+        {
+            try { File.Delete(file); } catch (IOException) { }
+        }
+    }
+
+    /// <summary>The child's side of CheckIsolated: the result as JSON.</summary>
+    public static void WriteJson(Result result, string file) =>
+        File.WriteAllText(file, System.Text.Json.JsonSerializer.Serialize(result, Json));
 
     public static string Describe(Result result)
     {

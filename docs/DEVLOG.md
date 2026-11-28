@@ -7454,3 +7454,46 @@ Open:
 - the `$xNN` codes;
 - battle and menu texts outside event files (overlays, `COMMON2/*.ROM`);
 - voiced lines: which messages have a voice clip (for text-to-speech to skip them).
+
+## Clean-PC install test
+
+The released setup was run end to end in Windows Sandbox (a fresh Windows 11 with no winget, Git,
+Python or Visual Studio), with the setup window's auto mode (`FALENA_SETUP_AUTO`,
+`FALENA_SETUP_AUTO_INSTALL=1`, `FALENA_SETUP_AUTO_EXIT=1`) and screenshots of every page. The test
+files live outside the repository (`C:\Users\la_cl\FalenaSandbox`: `.wsb` configs, a `runner.ps1`
+logon script, `in*` read-only inputs, `out*` results).
+
+Defects found and fixed:
+- **No winget.** The sandbox (like some stripped-down Windows installs) has no App Installer; the
+  setup stopped with "winget is needed". `setup.ps1` now installs winget itself from Microsoft's
+  GitHub release (`DesktopAppInstaller_Dependencies.zip` + the `.msixbundle`, each checked
+  against its published SHA-256, `Add-AppxPackage` per user, no administrator rights). The hash
+  `.txt` files are served as `application/octet-stream`, so Windows PowerShell 5 returns them as
+  bytes: they are downloaded to a file and read from there.
+- **The setup window crashed after the Options page** (0xC0000005 in the host's NVIDIA OpenGL ICD
+  loaded by the Vulkan check). The check now runs in a child process (`--check-gpu` with
+  `FALENA_SETUP_GPU_JSON`); if it dies, the page says the card could not be checked.
+- **Garbled winget output** (French accents): `setup.ps1` writes UTF-8 in machine mode and the
+  window reads UTF-8.
+- **Frozen time estimate** ("about 47 minutes left" during the whole tools install): the install
+  phase is weighted per tool (winget 30 s, Git 1 min, Python 5 min, Visual Studio 30 min) and
+  advances on each `Installing ...` line.
+- **Step timers lost the hours** (1 h 15 shown as 15:53): `h:mm:ss` past an hour.
+- **HD pack download: `CERTIFICATE_VERIFY_FAILED`.** Python reads only the roots already in the
+  Windows store; a fresh Windows fetches missing roots when CryptoAPI first needs them, so
+  MediaFire's root was absent. `truststore` (requirements.txt) makes Python verify through the
+  system; also used for the xxHash download in `project.py bootstrap`. A real fresh PC can hit
+  this, not only the sandbox.
+
+Sandbox-only slowness: every MSI waited exactly 120 s (Python took 20 minutes, Visual Studio Build
+Tools almost 3 hours). Not Defender (off in the sandbox) and not certificate revocation
+(`Get-AuthenticodeSignature` 0.6 s): the sandbox starts with Smart App Control in evaluation mode
+(`HKLM\SYSTEM\CurrentControlSet\Control\CI\Policy VerifiedAndReputablePolicyState=2`), each wait
+ends with an AppLocker "Smart App Control Block Details" event (8045), and its cloud lookup times
+out there. Setting the value to 0 and `CiTool.exe --refresh` in the running sandbox installed the
+remaining 185 Visual Studio packages in about 30 seconds. The test runner does this; the setup
+never touches it on players' PCs.
+
+First full run: build tools, fetching the recompiler and paraLLEl-GS, building the recompiler,
+reading the disc and recompiling the game all passed; it stopped at the HD pack (certificate,
+above). A rerun with every fix is in progress.

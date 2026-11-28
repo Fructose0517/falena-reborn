@@ -48,6 +48,12 @@ $started = Get-Date
 # FALENA_SETUP_MACHINE=1 (the setup window, launcher/): extra lines it reads, written to stdout:
 # "@@STEP <id>" when a step starts, "@@MISSING <name>|<size>" per missing tool, "@@FAIL <text>".
 $machine = $env:FALENA_SETUP_MACHINE -eq "1"
+if ($machine) {
+    # UTF-8 both ways: native tools (winget writes UTF-8) are decoded with it, and the window
+    # reads this script's output as UTF-8 (accented messages of non-English Windows).
+    [Console]::OutputEncoding = [Text.Encoding]::UTF8
+    $OutputEncoding = [Text.Encoding]::UTF8
+}
 function Step([string]$text, [string]$id = "") {
     if ($machine -and $id) { Write-Output "@@STEP $id" }
     Write-Host ("[{0:mm\:ss}] {1}" -f ((Get-Date) - $started), $text) -ForegroundColor Cyan
@@ -69,7 +75,56 @@ function Invoke-Checked([scriptblock]$command, [string]$what) {
 function Update-Path {
     $machine = [Environment]::GetEnvironmentVariable("Path", "Machine")
     $user = [Environment]::GetEnvironmentVariable("Path", "User")
-    $env:Path = "$machine;$user"
+    # (WindowsApps holds winget's alias; it is in the user Path once App Installer has run)
+    $env:Path = "$machine;$user;$env:LOCALAPPDATA\Microsoft\WindowsApps"
+}
+# winget comes with App Installer on Windows 10 21H2+ and 11, but some PCs lack it (Windows
+# Sandbox, LTSC editions, systems where it was removed or never updated). Microsoft publishes it as a
+# signed package on GitHub that installs for this user without administrator rights: its
+# dependencies (VCLibs, Windows App Runtime) first, then App Installer. SHA-256 checked against the
+# release's own hash files; Add-AppxPackage checks Microsoft's signature.
+function Install-Winget {
+    $base = "https://github.com/microsoft/winget-cli/releases/latest/download"
+    $arch = switch ($env:PROCESSOR_ARCHITECTURE) { "ARM64" { "arm64" } "x86" { "x86" } default { "x64" } }
+    $dir = Join-Path ([IO.Path]::GetTempPath()) "falena-winget"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $oldProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue" # (the progress bar makes Invoke-WebRequest very slow)
+    try {
+        foreach ($name in "DesktopAppInstaller_Dependencies", "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe") {
+            $ext = if ($name -like "DesktopAppInstaller_*") { "zip" } else { "msixbundle" }
+            $file = Join-Path $dir "$name.$ext"
+            Write-Host "Downloading $name.$ext"
+            Invoke-WebRequest "$base/$name.$ext" -OutFile $file -UseBasicParsing
+            # (GitHub serves the .txt as application/octet-stream: Windows PowerShell's .Content
+            # is then a byte array, so it is read from a file)
+            Invoke-WebRequest "$base/$name.txt" -OutFile "$file.sha256" -UseBasicParsing
+            $expected = (Get-Content "$file.sha256" -Raw).Trim()
+            $actual = (Get-FileHash $file -Algorithm SHA256).Hash
+            if ($expected -notmatch '^[0-9A-Fa-f]{64}$' -or $actual -ne $expected.ToUpperInvariant()) {
+                Fail "The downloaded $name.$ext does not match its published checksum. Try again later."
+            }
+        }
+        $deps = Join-Path $dir "deps"
+        Expand-Archive (Join-Path $dir "DesktopAppInstaller_Dependencies.zip") $deps -Force
+        Get-ChildItem $deps -Recurse -Filter *.appx | Where-Object { $_.FullName -match "\\$arch\\" } | ForEach-Object {
+            Write-Host "Installing $($_.Name)"
+            Add-AppxPackage $_.FullName -ErrorAction SilentlyContinue # (a newer copy already installed is fine)
+        }
+        Write-Host "Installing App Installer (winget)"
+        Add-AppxPackage (Join-Path $dir "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe.msixbundle")
+    }
+    catch {
+        Fail "winget could not be installed: $($_.Exception.Message) Install App Installer from the Microsoft Store, or install Git, Python and Visual Studio Build Tools yourself, then try again."
+    }
+    finally {
+        $ProgressPreference = $oldProgress
+        Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    Update-Path
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+        Fail "winget was installed but is not found yet. Sign out of Windows and in again, then try again."
+    }
 }
 function Find-Python {
     # A real Python 3.11+, not Windows' Store shortcut (WindowsApps\python.exe opens the Store).
@@ -105,6 +160,10 @@ if (-not (Find-VisualStudio)) {
         Override = "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
     }
 }
+# (winget installs the others; listed only when they need it)
+if ($missing -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
+    $missing = @([pscustomobject]@{ Name = "Windows Package Manager (winget)"; Size = "about 320 MB"; Id = ""; Override = "" }) + $missing
+}
 if ($machine) { $missing | ForEach-Object { Write-Output ("@@MISSING {0}|{1}" -f $_.Name, $_.Size) } }
 if ($CheckOnly) {
     if ($missing) { exit 2 } else { exit 0 }
@@ -115,10 +174,12 @@ if ($missing) {
     if (-not $InstallPrerequisites) {
         Fail "Install them, or run setup.ps1 again with -InstallPrerequisites to install them with winget."
     }
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-        Fail "winget (App Installer, from the Microsoft Store) is needed to install them automatically."
-    }
     foreach ($item in $missing) {
+        if (-not $item.Id) {
+            Step "Installing $($item.Name)" "install"
+            Install-Winget
+            continue
+        }
         Step "Installing $($item.Name)" "install"
         $wingetArgs = @("install", "--id", $item.Id, "--exact", "--source", "winget",
                         "--accept-package-agreements", "--accept-source-agreements")
