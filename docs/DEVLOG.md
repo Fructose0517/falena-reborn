@@ -7624,6 +7624,20 @@ size (8 game lines), 80% opacity, no box and no shadow (`suikodenUiCounter` in
   unless `SUIKODEN_FPS_DETAIL=0`.
 Captures: `fps-plain-2083`, `fps-interp-2084` (first size, with a shadow), `fps-small-2085` (final).
 
+**Regression found by the user: the game-style drawing halved the frame rate.** In a hand-played
+60 fps run with interpolation the game ran at 30 fps (`check-fps-2086`); `bench60.sh` and scripted
+walks without the counter stayed at 59.9 (`bench-now-*-2087..2090`, `perf-interp-*-2091/-2092`),
+the walk with the new counter dropped to 34-35 with or without interpolation
+(`perf-counter-nointerp`, `perf-counter-interp`), with the plain counter it was 59.9
+(`perf-counter-plain`), and messages ("Auto-saved") did the same while shown
+(`perf-toast-2106`: 34.1). The cause was the custom shader that doubled the textures' PS2 alpha:
+once it had been used the game stayed at ~35 even between messages (drawing each message once into
+a texture changed nothing, `perf-toast-2107`). The shader is gone: every texture becomes plain RGBA
+with the alpha doubled when loaded (BC3/BC7 decompressed by the driver through `glGetTexImage`).
+After: messages during the walk 59.9 (`perf-toast-2110`), interpolation + counter in a `--free` run
+59.9 (`perf-free-2111`), same look (`perf-toast-2110/toast-5.png`). Lesson: check the frame rate
+after any change to what the window draws every frame (`SUIKODEN_FPS=1`, a scripted walk).
+
 ## Voice filter removed (2026-11-28)
 
 User decision: the optional voice filter ("Voices checked", PC Settings > Sound > Voice filter,
