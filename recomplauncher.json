@@ -1,0 +1,199 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Falena Reborn",
+  "repo": "Fructose0517/falena-reborn",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your disc image (.iso) of the USA PlayStation 2 release of Suikoden V, serial SLUS-21291.",
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "iso9660": "SLUS_212.91" }
+    },
+    {
+      "id": "dlc1",
+      "label": "Optional: your Gensou Suikoden V disc image (.iso, Japan, SLPM-66286) for Japanese voices.",
+      "role": "dlc",
+      "optional": true,
+      "formats": [{ "type": "file", "extensions": ["iso"] }],
+      "check": { "iso9660": "SLPM_662.86" }
+    }
+  ],
+  "prepare": {
+    "program": ["FalenaRebornSetup.exe"],
+    "args": ["--prepare", "--iso={input:game}", "--jp-iso={input:dlc1}"],
+    "label": "Building Falena Reborn from your disc (first build: 25 to 40 minutes)",
+    "done": ["{data}/game/.prepared"],
+    "options": [
+      {
+        "id": "build_tools",
+        "label": "Build tools: Python and Visual Studio Build Tools",
+        "note": "The game is built on your PC. Missing tools are installed with Windows' winget (several GB); Git comes as a portable copy in the game's folder.",
+        "os": ["windows"],
+        "required": true,
+        "args": ["--build-tools"],
+        "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
+      },
+      {
+        "id": "hd_pack",
+        "label": "HD texture pack by Panda_Venom",
+        "note": "Downloads the pack from its author's link (about 2.3 GB).",
+        "os": ["windows"],
+        "default": true,
+        "args": ["--hd-pack"]
+      }
+    ]
+  },
+  "start": {
+    "program": ["FalenaRebornSetup.exe"],
+    "args": ["--play", "--iso={input:game}"]
+  },
+  "exit_codes": {
+    "2": "The game is not built yet. Press Set Up Again on its page.",
+    "3": "Your disc image was not found. Pick it again on the game's page."
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/settings.ini" }]
+    }
+  ],
+  "saves": ["{data}/game/private/game/mc0", "{data}/settings.ini"],
+  "folders": {
+    "saves": [{ "path": "{data}/game/private/game/mc0" }],
+    "logs": [{ "path": "{data}/game/logs" }],
+    "settings": [{ "path": "{data}" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Memory card", "help": "The game's memory card folder.", "open": "saves" },
+    { "id": "logs", "label": "Logs", "open": "logs" }
+  ],
+  "looks": {
+    "allowed": false,
+    "reason": "Falena Reborn has its own colour modes (Vibrant, colour-blind modes) in its settings."
+  },
+  "system": {
+    "windows": { "version": "10", "graphics": { "vulkan": "1.2" } }
+  },
+  "settings": [
+    {
+      "id": "window", "label": "Window mode", "group": "Display",
+      "choices": [
+        { "label": "Windowed", "set": { "SUIKODEN_FULLSCREEN": "" } },
+        { "label": "Borderless full screen", "set": { "SUIKODEN_FULLSCREEN": "1" } }
+      ],
+      "defaults": { "SUIKODEN_FULLSCREEN": "" }
+    },
+    {
+      "id": "aspect", "label": "Aspect ratio", "group": "Display",
+      "help": "16:9 shows more of each scene; menus and movies keep their 4:3 shape.",
+      "choices": [
+        { "label": "16:9", "set": { "SUIKODEN_WIDESCREEN": "" } },
+        { "label": "4:3 (original)", "set": { "SUIKODEN_WIDESCREEN": "0" } }
+      ],
+      "defaults": { "SUIKODEN_WIDESCREEN": "" }
+    },
+    {
+      "id": "upscale", "label": "Upscaling", "group": "Display",
+      "help": "How the picture is enlarged to the window.",
+      "choices": [
+        { "label": "FSR 1", "set": { "SUIKODEN_UPSCALE": "" } },
+        { "label": "Bilinear", "set": { "SUIKODEN_UPSCALE": "bilinear" } }
+      ],
+      "defaults": { "SUIKODEN_UPSCALE": "" }
+    },
+    {
+      "id": "resolution", "label": "Rendering resolution", "group": "Graphics",
+      "choices": [
+        { "label": "2560 x 1792 (4x)", "set": { "SUIKODEN_PGS_4X": "" } },
+        { "label": "1280 x 896 (2x)", "set": { "SUIKODEN_PGS_4X": "0" } }
+      ],
+      "defaults": { "SUIKODEN_PGS_4X": "" }
+    },
+    {
+      "id": "hd", "label": "HD textures", "group": "Graphics",
+      "help": "Uses the HD texture pack when it was installed during setup.",
+      "choices": [
+        { "label": "On", "set": { "SUIKODEN_HD_TEXTURES": "" } },
+        { "label": "Off", "set": { "SUIKODEN_HD_TEXTURES": "0" } }
+      ],
+      "defaults": { "SUIKODEN_HD_TEXTURES": "" }
+    },
+    {
+      "id": "fps", "label": "Frame rate", "group": "Graphics",
+      "help": "60 fps keeps the game's own speed in walking, battles and cutscenes.",
+      "choices": [
+        { "label": "30 fps (original)", "set": { "SUIKODEN_FPS60": "" } },
+        { "label": "60 fps", "set": { "SUIKODEN_FPS60": "1" } }
+      ],
+      "defaults": { "SUIKODEN_FPS60": "" }
+    },
+    {
+      "id": "interp", "label": "Frame interpolation", "group": "Graphics",
+      "help": "Draws extra pictures between the game's frames on high refresh rate screens. Can show faint lines on some scenery.",
+      "advanced": true,
+      "choices": [
+        { "label": "Off", "set": { "SUIKODEN_FRAMEGEN": "" } },
+        { "label": "On", "set": { "SUIKODEN_FRAMEGEN": "geometry" } }
+      ],
+      "defaults": { "SUIKODEN_FRAMEGEN": "" }
+    },
+    {
+      "id": "colours", "label": "Colours", "group": "Graphics",
+      "choices": [
+        { "label": "Original", "set": { "SUIKODEN_COLOURS": "" } },
+        { "label": "Vibrant", "set": { "SUIKODEN_COLOURS": "vibrant" } }
+      ],
+      "defaults": { "SUIKODEN_COLOURS": "" }
+    },
+    {
+      "id": "colourblind", "label": "Colour blindness", "group": "Graphics",
+      "choices": [
+        { "label": "Off", "set": { "SUIKODEN_COLOUR_BLIND": "" } },
+        { "label": "Protanopia", "set": { "SUIKODEN_COLOUR_BLIND": "protan" } },
+        { "label": "Deuteranopia", "set": { "SUIKODEN_COLOUR_BLIND": "deutan" } },
+        { "label": "Tritanopia", "set": { "SUIKODEN_COLOUR_BLIND": "tritan" } }
+      ],
+      "defaults": { "SUIKODEN_COLOUR_BLIND": "" }
+    },
+    {
+      "id": "battlespeed", "label": "Battle speed", "group": "Gameplay",
+      "help": "Also changed in battle with L2.",
+      "choices": [
+        { "label": "Normal", "set": { "SUIKODEN_BATTLE_SPEED": "" } },
+        { "label": "x2", "set": { "SUIKODEN_BATTLE_SPEED": "2" } },
+        { "label": "x3", "set": { "SUIKODEN_BATTLE_SPEED": "3" } }
+      ],
+      "defaults": { "SUIKODEN_BATTLE_SPEED": "" }
+    },
+    {
+      "id": "autosave", "label": "Auto-save", "group": "Gameplay",
+      "help": "Saves your place after every scene change; it does not replace the game's save points.",
+      "choices": [
+        { "label": "On", "set": { "SUIKODEN_AUTOSAVE": "" } },
+        { "label": "Off", "set": { "SUIKODEN_AUTOSAVE": "0" } }
+      ],
+      "defaults": { "SUIKODEN_AUTOSAVE": "" }
+    },
+    {
+      "id": "prompts", "label": "Button prompts", "group": "Gameplay",
+      "choices": [
+        { "label": "Auto", "set": { "SUIKODEN_BUTTON_PROMPTS": "" } },
+        { "label": "Xbox", "set": { "SUIKODEN_BUTTON_PROMPTS": "xbox" } },
+        { "label": "PlayStation", "set": { "SUIKODEN_BUTTON_PROMPTS": "playstation" } },
+        { "label": "Keyboard", "set": { "SUIKODEN_BUTTON_PROMPTS": "keyboard" } }
+      ],
+      "defaults": { "SUIKODEN_BUTTON_PROMPTS": "" }
+    },
+    {
+      "id": "voices", "label": "Voices", "group": "Sound",
+      "help": "Japanese needs your Japanese disc picked during setup.",
+      "choices": [
+        { "label": "English", "set": { "SUIKODEN_VOICES": "" } },
+        { "label": "Japanese", "set": { "SUIKODEN_VOICES": "ja" } }
+      ],
+      "defaults": { "SUIKODEN_VOICES": "" }
+    }
+  ]
+}

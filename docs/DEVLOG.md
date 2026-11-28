@@ -7742,3 +7742,47 @@ longer push tens of thousands of lines through the window, which is the likely r
 faster recompiler and game compile. The game then crashed at start in the NVIDIA OpenGL/Vulkan ICD
 (`vk_icdNegotiateLoaderICDInterfaceVersion` / `DrvPresentBuffers`), the same sandbox-only driver
 crash as the earlier run (`out8` in the sandbox folder).
+
+## RecompLauncher (2026-11-28)
+
+[RecompLauncher](https://github.com/elripalda/RecompLauncher) installs recomps from their GitHub
+releases and reads a `recomplauncher.json` placed at the top of the release zip (its
+`docs/ADD-SUPPORT.md` and `docs/DEVELOPERS.md` are the rules followed here).
+
+- **Manifest** (`recomplauncher.json`, repo root; checked against the launcher's JSON schema, 0
+  errors): the US disc as input `game` (check: `SLUS_212.91` in the ISO root) and, optionally, the
+  Japanese disc as `dlc1` (`SLPM_662.86`; both names read from the real images); `prepare` runs
+  `FalenaRebornSetup.exe --prepare --iso={input:game} --jp-iso={input:dlc1}` with two ticks: the
+  build tools (required, Visual Studio's licence) and the HD pack (on by default, as in the window);
+  `done` is `{data}/game/.prepared`; `start` runs `FalenaRebornSetup.exe --play --iso={input:game}`;
+  the launcher's settings page writes `{data}/settings.ini` with the game's own PC Settings values
+  (window, aspect, upscaling, resolution, HD textures, frame rate, interpolation, colours,
+  colour-blind modes, battle speed, auto-save, prompts, voices); saves are the memory card folder and
+  settings.ini; ReShade looks off (own colour modes); no `dumps` (no Redump values checked).
+- **Setup exe, windowless modes** (`launcher/FalenaSetup/Cli.cs`): `--prepare` downloads the
+  project's files if needed, runs `setup.ps1` and turns its `@@STEP` and `[n/total]` lines into
+  `progress F text` lines (repeats dropped), prints the reason last on failure and writes `.prepared`
+  only after a finished build (an unchanged version, disc and options print `progress 1 Already
+  built`). `--play` starts the built game with the disc image as `tools/play.ps1` does, its output in
+  `logs\play-DATE.log` (10 kept); exit 2 = not built, 3 = disc not found (`exit_codes`).
+- **Data folder:** when `RECOMPLAUNCHER_DATA` is set, the setup exe builds into `{data}\game` and
+  keeps the player's files in `{data}`; the game gets `SUIKODEN_DATA_DIR` (new in
+  `runtime/suikoden5_paths.h`, also read by `tools/cmake/disc-voices.h`; the menu art in
+  `suikoden5_game_ui.cpp` now uses the same folder). Without these variables nothing changes.
+- **Release:** `setup-exe.yml` also packs `FalenaReborn-<tag>-Windows-x64.zip` (the exe with
+  `recomplauncher.json` beside it) and attaches it to the draft release. There is no self-update to
+  turn off.
+
+Checked on this PC (not yet in RecompLauncher itself): `--prepare` as the launcher starts it ran
+tools check, Python environment, fetch and the recompiler build with the expected progress lines and
+everything inside `{data}\game` (stopped at the disc step: C: had no room for a full build);
+`--play` started the game with settings from `{data}\settings.ini` and the menu art looked up in
+`{data}` (log 17 KB); error paths give exit 2 with the reason on stdout; the setup window without
+arguments is unchanged; the release zip has both files at its top. Python (42), IOP (3) and EE
+regression tests pass.
+
+Seen on the way, not changed: in disc-image mode (how players run) the intro movie logs a few
+`[CDSTALL]` lines in 45 s, but the game runs at 60 VBlanks / 30 flips per second and the movie plays
+(window capture at frame 900). A game folder without the disc's `MODULES` makes the IOP print "failed
+to open IRX" about 2 million times in 45 s (171 MB of log); setup always extracts it, so only a
+damaged install would show this.
