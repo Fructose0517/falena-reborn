@@ -7838,3 +7838,40 @@ Lesson: switches that `probe.sh` exports by default (`SUIKODEN_SPU2`, `SUIKODEN_
 `SUIKODEN_QUIT_CONFIRM`, `SUIKODEN_RESUME`...) hide what players get; check player-facing behaviour
 with a direct start of the executable, not a probe.
 
+## Switch registry (2026-11-29, ROADMAP section 5 stage A)
+
+Every `SUIKODEN_*` switch the runtime reads is now declared once in `runtime/switches.json`: 205
+names (every quoted `"SUIKODEN_..."` in `runtime/` and in the C++ that `tools/cmake/` inserts), each
+with a tier: 16 **player** (the PC Settings entries), 15 **experimental** (settings.ini only: quick
+resume, HD movies, colour tuning, text language/patch, audio latency, hold-Start skip), 4 **system**
+(`SETTINGS`, `DATA_DIR`, `DISC_IMAGE`, `EXPERIMENTAL_CDVD`) and 170 **debug** (their "about" lines
+are still empty: stage C).
+
+`tools/switches.py` writes, from the registry:
+- `runtime/suikoden5_switches.inc`: the PC Settings model. `runtime/suikoden5_menu.cpp` builds its
+  items from it, and the Options-screen page (`settingsList()` in
+  `runtime/suikoden5_options_page.cpp`) is now the model's entries in order, minus those whose
+  `requires` switch is not `1` (Auto-save needs `SUIKODEN_RESUME=1`). The two hand-kept lists that
+  drifted apart (DEVLOG "Quick resume and auto-save hidden for v0.1.0") are gone.
+- `recomplauncher.json` `settings` (the rest of the manifest is kept; written in a compact layout).
+  The launcher now offers the same 15 settings as the page, in the same order, including window
+  size, the frame-rate counter and volume, which it lacked. Schema check: 0 errors.
+- `docs/SWITCHES.md`: every switch by tier.
+
+Two in-game choice labels changed to match the launcher's: "Borderless full screen" (was
+"Borderless fullscreen") and "4:3 (original)" (was "4:3").
+
+`tests/test_switches.py` (7 tests, run by CI) fails when a generated file is stale, when code quotes a
+`SUIKODEN_*` name the registry lacks or the registry keeps a non-player name nobody reads, when
+README.md lacks a player setting's phrase, when the setup window's presets (`SettingsIni.cs`) use a
+key or value the setting does not have, or when the setup or `play.ps1` use an undeclared name.
+
+Checked in game (`registry-page-2120`, from `pre-boat`, temporary `SUIKODEN_SETTINGS`): the page
+lists the 15 entries in order without Auto-save; Right on Window size wrote
+`SUIKODEN_WINDOW_SIZE=1280x720` and applied it; scrolling and "Applies at the next start." work. With
+`SUIKODEN_RESUME=1` (`registry-page-2121`) Auto-save is second again.
+
+Not done yet: code still reads switches with its own `getenv` (stage B adds one reader and forbids
+raw reads of player/experimental/system switches; stage C moves the debug ones and ignores them in
+release builds).
+

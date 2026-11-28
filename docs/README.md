@@ -6,5 +6,7 @@
   evidence; code comments cite it as `DEVLOG "Section title"`. Search it for a symptom before
   debugging one.
 - [ROADMAP](../ROADMAP.md): planned work and its status.
+- [SWITCHES](SWITCHES.md): every `SUIKODEN_*` setting and debug switch, by tier (generated from
+  `runtime/switches.json` by `tools/switches.py`).
 - [address-lists](../address-lists/README.md): the function ranges the recompiler needs.
 - [THIRD_PARTY_NOTICES](../THIRD_PARTY_NOTICES.md): every third-party component and its licence.

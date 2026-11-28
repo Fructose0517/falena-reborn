@@ -7,16 +7,16 @@
     {
       "id": "game",
       "label": "Your disc image (.iso) of the USA PlayStation 2 release of Suikoden V, serial SLUS-21291.",
-      "formats": [{ "type": "file", "extensions": ["iso"] }],
-      "check": { "iso9660": "SLUS_212.91" }
+      "formats": [{"type": "file", "extensions": ["iso"]}],
+      "check": {"iso9660": "SLUS_212.91"}
     },
     {
       "id": "dlc1",
       "label": "Optional: your Gensou Suikoden V disc image (.iso, Japan, SLPM-66286) for Japanese voices.",
       "role": "dlc",
       "optional": true,
-      "formats": [{ "type": "file", "extensions": ["iso"] }],
-      "check": { "iso9660": "SLPM_662.86" }
+      "formats": [{"type": "file", "extensions": ["iso"]}],
+      "check": {"iso9660": "SLPM_662.86"}
     }
   ],
   "prepare": {
@@ -32,7 +32,10 @@
         "os": ["windows"],
         "required": true,
         "args": ["--build-tools"],
-        "license": { "name": "Microsoft Visual Studio license terms", "url": "https://visualstudio.microsoft.com/license-terms/" }
+        "license": {
+          "name": "Microsoft Visual Studio license terms",
+          "url": "https://visualstudio.microsoft.com/license-terms/"
+        }
       },
       {
         "id": "hd_pack",
@@ -44,147 +47,207 @@
       }
     ]
   },
-  "start": {
-    "program": ["FalenaRebornSetup.exe"],
-    "args": ["--play", "--iso={input:game}"]
-  },
+  "start": {"program": ["FalenaRebornSetup.exe"], "args": ["--play", "--iso={input:game}"]},
   "exit_codes": {
     "2": "The game is not built yet. Press Set Up Again on its page.",
     "3": "Your disc image was not found. Pick it again on the game's page."
   },
-  "config": [
-    {
-      "id": "main",
-      "format": "ini",
-      "file": [{ "path": "{data}/settings.ini" }]
-    }
-  ],
+  "config": [{"id": "main", "format": "ini", "file": [{"path": "{data}/settings.ini"}]}],
   "saves": ["{data}/game/private/game/mc0", "{data}/settings.ini"],
   "folders": {
-    "saves": [{ "path": "{data}/game/private/game/mc0" }],
-    "logs": [{ "path": "{data}/game/logs" }],
-    "settings": [{ "path": "{data}" }]
+    "saves": [{"path": "{data}/game/private/game/mc0"}],
+    "logs": [{"path": "{data}/game/logs"}],
+    "settings": [{"path": "{data}"}]
   },
   "actions": [
-    { "id": "saves", "label": "Memory card", "help": "The game's memory card folder.", "open": "saves" },
-    { "id": "logs", "label": "Logs", "open": "logs" }
+    {
+      "id": "saves",
+      "label": "Memory card",
+      "help": "The game's memory card folder.",
+      "open": "saves"
+    },
+    {"id": "logs", "label": "Logs", "open": "logs"}
   ],
   "looks": {
     "allowed": false,
     "reason": "Falena Reborn has its own colour modes (Vibrant, colour-blind modes) in its settings."
   },
-  "system": {
-    "windows": { "version": "10", "graphics": { "vulkan": "1.2" } }
-  },
+  "system": {"windows": {"version": "10", "graphics": {"vulkan": "1.2"}}},
   "settings": [
     {
-      "id": "window", "label": "Window mode", "group": "Display",
+      "id": "battlespeed",
+      "label": "Battle speed",
+      "group": "Gameplay",
+      "help": "Also changed in battle with L2.",
       "choices": [
-        { "label": "Windowed", "set": { "SUIKODEN_FULLSCREEN": "" } },
-        { "label": "Borderless full screen", "set": { "SUIKODEN_FULLSCREEN": "1" } }
+        {"label": "Normal", "set": {"SUIKODEN_BATTLE_SPEED": ""}},
+        {"label": "x2", "set": {"SUIKODEN_BATTLE_SPEED": "2"}},
+        {"label": "x3", "set": {"SUIKODEN_BATTLE_SPEED": "3"}}
       ],
-      "defaults": { "SUIKODEN_FULLSCREEN": "" }
+      "defaults": {"SUIKODEN_BATTLE_SPEED": ""}
     },
     {
-      "id": "aspect", "label": "Aspect ratio", "group": "Display",
+      "id": "prompts",
+      "label": "Button prompts",
+      "group": "Gameplay",
+      "choices": [
+        {"label": "Auto", "set": {"SUIKODEN_BUTTON_PROMPTS": ""}},
+        {"label": "Xbox", "set": {"SUIKODEN_BUTTON_PROMPTS": "xbox"}},
+        {"label": "PlayStation", "set": {"SUIKODEN_BUTTON_PROMPTS": "playstation"}},
+        {"label": "Keyboard", "set": {"SUIKODEN_BUTTON_PROMPTS": "keyboard"}}
+      ],
+      "defaults": {"SUIKODEN_BUTTON_PROMPTS": ""}
+    },
+    {
+      "id": "window",
+      "label": "Window mode",
+      "group": "Display",
+      "choices": [
+        {"label": "Windowed", "set": {"SUIKODEN_FULLSCREEN": ""}},
+        {"label": "Borderless full screen", "set": {"SUIKODEN_FULLSCREEN": "1"}}
+      ],
+      "defaults": {"SUIKODEN_FULLSCREEN": ""}
+    },
+    {
+      "id": "window_size",
+      "label": "Window size",
+      "group": "Display",
+      "choices": [
+        {"label": "Default", "set": {"SUIKODEN_WINDOW_SIZE": ""}},
+        {"label": "1280 x 720", "set": {"SUIKODEN_WINDOW_SIZE": "1280x720"}},
+        {"label": "1600 x 900", "set": {"SUIKODEN_WINDOW_SIZE": "1600x900"}},
+        {"label": "1920 x 1080", "set": {"SUIKODEN_WINDOW_SIZE": "1920x1080"}},
+        {"label": "2560 x 1440", "set": {"SUIKODEN_WINDOW_SIZE": "2560x1440"}}
+      ],
+      "defaults": {"SUIKODEN_WINDOW_SIZE": ""}
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect ratio",
+      "group": "Display",
       "help": "16:9 shows more of each scene; menus and movies keep their 4:3 shape.",
       "choices": [
-        { "label": "16:9", "set": { "SUIKODEN_WIDESCREEN": "" } },
-        { "label": "4:3 (original)", "set": { "SUIKODEN_WIDESCREEN": "0" } }
+        {"label": "16:9", "set": {"SUIKODEN_WIDESCREEN": ""}},
+        {"label": "4:3 (original)", "set": {"SUIKODEN_WIDESCREEN": "0"}}
       ],
-      "defaults": { "SUIKODEN_WIDESCREEN": "" }
+      "defaults": {"SUIKODEN_WIDESCREEN": ""}
     },
     {
-      "id": "upscale", "label": "Upscaling", "group": "Display",
+      "id": "upscale",
+      "label": "Upscaling",
+      "group": "Display",
       "help": "How the picture is enlarged to the window.",
       "choices": [
-        { "label": "FSR 1", "set": { "SUIKODEN_UPSCALE": "" } },
-        { "label": "Bilinear", "set": { "SUIKODEN_UPSCALE": "bilinear" } }
+        {"label": "FSR 1", "set": {"SUIKODEN_UPSCALE": ""}},
+        {"label": "Bilinear", "set": {"SUIKODEN_UPSCALE": "bilinear"}}
       ],
-      "defaults": { "SUIKODEN_UPSCALE": "" }
+      "defaults": {"SUIKODEN_UPSCALE": ""}
     },
     {
-      "id": "resolution", "label": "Rendering resolution", "group": "Graphics",
+      "id": "show_fps",
+      "label": "Show frame rate",
+      "group": "Display",
       "choices": [
-        { "label": "2560 x 1792 (4x)", "set": { "SUIKODEN_PGS_4X": "" } },
-        { "label": "1280 x 896 (2x)", "set": { "SUIKODEN_PGS_4X": "0" } }
+        {"label": "Off", "set": {"SUIKODEN_SHOW_FPS": ""}},
+        {"label": "On", "set": {"SUIKODEN_SHOW_FPS": "1"}}
       ],
-      "defaults": { "SUIKODEN_PGS_4X": "" }
+      "defaults": {"SUIKODEN_SHOW_FPS": ""}
     },
     {
-      "id": "hd", "label": "HD textures", "group": "Graphics",
+      "id": "resolution",
+      "label": "Rendering resolution",
+      "group": "Graphics",
+      "choices": [
+        {"label": "2560 x 1792 (4x)", "set": {"SUIKODEN_PGS_4X": ""}},
+        {"label": "1280 x 896 (2x)", "set": {"SUIKODEN_PGS_4X": "0"}}
+      ],
+      "defaults": {"SUIKODEN_PGS_4X": ""}
+    },
+    {
+      "id": "hd",
+      "label": "HD textures",
+      "group": "Graphics",
       "help": "Uses the HD texture pack when it was installed during setup.",
       "choices": [
-        { "label": "On", "set": { "SUIKODEN_HD_TEXTURES": "" } },
-        { "label": "Off", "set": { "SUIKODEN_HD_TEXTURES": "0" } }
+        {"label": "On", "set": {"SUIKODEN_HD_TEXTURES": ""}},
+        {"label": "Off", "set": {"SUIKODEN_HD_TEXTURES": "0"}}
       ],
-      "defaults": { "SUIKODEN_HD_TEXTURES": "" }
+      "defaults": {"SUIKODEN_HD_TEXTURES": ""}
     },
     {
-      "id": "fps", "label": "Frame rate", "group": "Graphics",
+      "id": "colours",
+      "label": "Colours",
+      "group": "Graphics",
+      "choices": [
+        {"label": "Original", "set": {"SUIKODEN_COLOURS": ""}},
+        {"label": "Vibrant", "set": {"SUIKODEN_COLOURS": "vibrant"}}
+      ],
+      "defaults": {"SUIKODEN_COLOURS": ""}
+    },
+    {
+      "id": "colourblind",
+      "label": "Colour blindness",
+      "group": "Graphics",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_COLOUR_BLIND": ""}},
+        {"label": "Protanopia", "set": {"SUIKODEN_COLOUR_BLIND": "protan"}},
+        {"label": "Deuteranopia", "set": {"SUIKODEN_COLOUR_BLIND": "deutan"}},
+        {"label": "Tritanopia", "set": {"SUIKODEN_COLOUR_BLIND": "tritan"}}
+      ],
+      "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
+    },
+    {
+      "id": "fps",
+      "label": "Frame rate",
+      "group": "Graphics",
       "help": "60 fps keeps the game's own speed in walking, battles and cutscenes.",
       "choices": [
-        { "label": "30 fps (original)", "set": { "SUIKODEN_FPS60": "" } },
-        { "label": "60 fps", "set": { "SUIKODEN_FPS60": "1" } }
+        {"label": "30 fps (original)", "set": {"SUIKODEN_FPS60": ""}},
+        {"label": "60 fps", "set": {"SUIKODEN_FPS60": "1"}}
       ],
-      "defaults": { "SUIKODEN_FPS60": "" }
+      "defaults": {"SUIKODEN_FPS60": ""}
     },
     {
-      "id": "interp", "label": "Frame interpolation", "group": "Graphics",
+      "id": "interp",
+      "label": "Frame interpolation",
+      "group": "Graphics",
       "help": "Draws extra pictures between the game's frames on high refresh rate screens. Can show faint lines on some scenery.",
       "advanced": true,
       "choices": [
-        { "label": "Off", "set": { "SUIKODEN_FRAMEGEN": "" } },
-        { "label": "On", "set": { "SUIKODEN_FRAMEGEN": "geometry" } }
+        {"label": "Off", "set": {"SUIKODEN_FRAMEGEN": ""}},
+        {"label": "On", "set": {"SUIKODEN_FRAMEGEN": "geometry"}}
       ],
-      "defaults": { "SUIKODEN_FRAMEGEN": "" }
+      "defaults": {"SUIKODEN_FRAMEGEN": ""}
     },
     {
-      "id": "colours", "label": "Colours", "group": "Graphics",
+      "id": "volume",
+      "label": "Volume",
+      "group": "Sound",
       "choices": [
-        { "label": "Original", "set": { "SUIKODEN_COLOURS": "" } },
-        { "label": "Vibrant", "set": { "SUIKODEN_COLOURS": "vibrant" } }
+        {"label": "0%", "set": {"SUIKODEN_VOLUME": "0"}},
+        {"label": "10%", "set": {"SUIKODEN_VOLUME": "10"}},
+        {"label": "20%", "set": {"SUIKODEN_VOLUME": "20"}},
+        {"label": "30%", "set": {"SUIKODEN_VOLUME": "30"}},
+        {"label": "40%", "set": {"SUIKODEN_VOLUME": "40"}},
+        {"label": "50%", "set": {"SUIKODEN_VOLUME": "50"}},
+        {"label": "60%", "set": {"SUIKODEN_VOLUME": "60"}},
+        {"label": "70%", "set": {"SUIKODEN_VOLUME": "70"}},
+        {"label": "80%", "set": {"SUIKODEN_VOLUME": "80"}},
+        {"label": "90%", "set": {"SUIKODEN_VOLUME": "90"}},
+        {"label": "100%", "set": {"SUIKODEN_VOLUME": ""}}
       ],
-      "defaults": { "SUIKODEN_COLOURS": "" }
+      "defaults": {"SUIKODEN_VOLUME": ""}
     },
     {
-      "id": "colourblind", "label": "Colour blindness", "group": "Graphics",
-      "choices": [
-        { "label": "Off", "set": { "SUIKODEN_COLOUR_BLIND": "" } },
-        { "label": "Protanopia", "set": { "SUIKODEN_COLOUR_BLIND": "protan" } },
-        { "label": "Deuteranopia", "set": { "SUIKODEN_COLOUR_BLIND": "deutan" } },
-        { "label": "Tritanopia", "set": { "SUIKODEN_COLOUR_BLIND": "tritan" } }
-      ],
-      "defaults": { "SUIKODEN_COLOUR_BLIND": "" }
-    },
-    {
-      "id": "battlespeed", "label": "Battle speed", "group": "Gameplay",
-      "help": "Also changed in battle with L2.",
-      "choices": [
-        { "label": "Normal", "set": { "SUIKODEN_BATTLE_SPEED": "" } },
-        { "label": "x2", "set": { "SUIKODEN_BATTLE_SPEED": "2" } },
-        { "label": "x3", "set": { "SUIKODEN_BATTLE_SPEED": "3" } }
-      ],
-      "defaults": { "SUIKODEN_BATTLE_SPEED": "" }
-    },
-    {
-      "id": "prompts", "label": "Button prompts", "group": "Gameplay",
-      "choices": [
-        { "label": "Auto", "set": { "SUIKODEN_BUTTON_PROMPTS": "" } },
-        { "label": "Xbox", "set": { "SUIKODEN_BUTTON_PROMPTS": "xbox" } },
-        { "label": "PlayStation", "set": { "SUIKODEN_BUTTON_PROMPTS": "playstation" } },
-        { "label": "Keyboard", "set": { "SUIKODEN_BUTTON_PROMPTS": "keyboard" } }
-      ],
-      "defaults": { "SUIKODEN_BUTTON_PROMPTS": "" }
-    },
-    {
-      "id": "voices", "label": "Voices", "group": "Sound",
+      "id": "voices",
+      "label": "Voices",
+      "group": "Sound",
       "help": "Japanese needs your Japanese disc picked during setup.",
       "choices": [
-        { "label": "English", "set": { "SUIKODEN_VOICES": "" } },
-        { "label": "Japanese", "set": { "SUIKODEN_VOICES": "ja" } }
+        {"label": "English", "set": {"SUIKODEN_VOICES": ""}},
+        {"label": "Japanese", "set": {"SUIKODEN_VOICES": "ja"}}
       ],
-      "defaults": { "SUIKODEN_VOICES": "" }
+      "defaults": {"SUIKODEN_VOICES": ""}
     }
   ]
 }

@@ -228,9 +228,9 @@ players had no sound (DEVLOG "Sound was off for players").
 
 | Stage | Work | Status |
 | --- | --- | --- |
-| A | One table (`runtime/suikoden5_switches.h`): name, default, tier (player / experimental / debug); for player switches label, group, choices, live or restart, help. A single reader; PC Settings page and F1 menu built from it; `recomplauncher.json` `settings` generated from it; a Python test (CI too) fails when README, release notes or the manifest disagree, or a raw `getenv("SUIKODEN_...")` is added | todo |
-| B | The 16 player switches and the experimental ones (quick resume) moved to the table | todo |
-| C | The ~165 debug switches moved file by file (they keep working meanwhile); debug tier ignored in release builds, one `FALENA_DEV` build flag replaces `SUIKODEN_DEBUG` and `-DebugKeys`; `probe.sh` adds only debug-tier switches, never player defaults; generated `docs/SWITCHES.md` | todo |
+| A | `runtime/switches.json` declares all 205 `SUIKODEN_*` switches the code reads, by tier (16 player, 15 experimental, 4 system, 170 debug); player entries carry label, group, choices, live/restart, README phrase and launcher id. `tools/switches.py` generates the PC Settings model (`runtime/suikoden5_switches.inc`; page and F1 menu use it), the `settings` of `recomplauncher.json` and `docs/SWITCHES.md`. `tests/test_switches.py` (CI too) fails on stale generated files, undeclared or unused switches, a README missing a player setting, or setup presets with unknown values (DEVLOG "Switch registry") | done |
+| B | One C++ reader (`suikodenSwitch("NAME")`, default from the registry) for the player, experimental and system switches; the test then rejects a raw `getenv` of those; release notes checked like the README | todo |
+| C | The 170 debug switches through the reader, file by file, with an "about" line each; debug tier ignored in release builds, one `FALENA_DEV` build flag replaces `SUIKODEN_DEBUG` and `-DebugKeys`; `probe.sh` adds only debug-tier switches, never player defaults | todo |
 
 ## Known issues
 
