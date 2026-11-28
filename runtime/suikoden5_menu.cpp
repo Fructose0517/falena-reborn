@@ -37,9 +37,6 @@ bool &suikodenShowFps();                    // below (F3 and the menu)
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
 void suikodenSetPromptStyle(int style);
-bool suikodenResumeEnabled();               // runtime/suikoden5_savestate.cpp (quick resume)
-void suikodenResumeSetEnabled(bool on);
-void suikodenQuitConfirmSet(bool on);       // runtime/suikoden5_resume.cpp (quit dialog)
 
 namespace
 {
@@ -128,8 +125,6 @@ namespace
         Prompts,
         Colours,
         ColourBlind,
-        Resume,
-        QuitConfirm,
     };
 
     struct Item
@@ -172,8 +167,6 @@ namespace
             {"Gameplay", "Battle speed", "SUIKODEN_BATTLE_SPEED", {{"Normal", ""}, {"x2", "2"}, {"x3", "3"}}, Live::BattleSpeed},
             {"Gameplay", "Button prompts", "SUIKODEN_BUTTON_PROMPTS",
              {{"Auto", ""}, {"Xbox", "xbox"}, {"PlayStation", "playstation"}, {"Keyboard", "keyboard"}}, Live::Prompts},
-            {"Gameplay", "Resume on start", "SUIKODEN_RESUME", {{"On", ""}, {"Off", "0"}}, Live::Resume},
-            {"Gameplay", "Confirm quit", "SUIKODEN_QUIT_CONFIRM", {{"On", ""}, {"Off", "0"}}, Live::QuitConfirm},
             {"Display", "Window mode", "SUIKODEN_FULLSCREEN", {{"Windowed", ""}, {"Borderless fullscreen", "1"}}, Live::WindowMode},
             {"Display", "Window size", "SUIKODEN_WINDOW_SIZE",
              {{"Default", ""}, {"1280 x 720", "1280x720"}, {"1600 x 900", "1600x900"}, {"1920 x 1080", "1920x1080"}, {"2560 x 1440", "2560x1440"}},
@@ -246,12 +239,6 @@ namespace
             break;
         case Live::Colours:
             suikodenColourSet(item.current == 1);
-            break;
-        case Live::QuitConfirm:
-            suikodenQuitConfirmSet(item.current == 0);
-            break;
-        case Live::Resume:
-            suikodenResumeSetEnabled(item.current == 0);
             break;
         case Live::ColourBlind:
             suikodenColourBlindSet(item.current);

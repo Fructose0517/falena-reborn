@@ -19,7 +19,8 @@
 // %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE overrides; written to .tmp,
 // then renamed). At the next start the boot stops at its first clean point and the window asks
 // "Resume / Title screen" (runtime/suikoden5_resume.cpp). SUIKODEN_RESUME=0 (PC Settings >
-// Gameplay > Resume on start) turns both off; tools/probe.sh sets it to 0.
+// is not a player option (user decision 2026-11-28): only debug runs (SUIKODEN_DEBUG=1) honour
+// it, and tools/probe.sh sets it.
 
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
@@ -127,8 +128,11 @@ namespace
     {
         static Resume *r = [] {
             Resume *out = new Resume;
+            // Always on for players (user decision 2026-11-28); SUIKODEN_RESUME=0 counts only in
+            // debug runs (SUIKODEN_DEBUG=1, tools/probe.sh), so a settings.ini line cannot turn it off.
             const char *on = std::getenv("SUIKODEN_RESUME");
-            out->enabled = !(on && std::strcmp(on, "0") == 0);
+            const char *debug = std::getenv("SUIKODEN_DEBUG");
+            out->enabled = !(on && std::strcmp(on, "0") == 0 && debug && debug[0] == '1');
             if (const char *v = std::getenv("SUIKODEN_RESUME_FILE"); v && v[0])
                 out->path = v;
             else if (const auto dir = suikodenDataDir(); !dir.empty())
@@ -1357,14 +1361,6 @@ bool suikodenCloseRequested()
 }
 
 // ---- Quick resume, window side (runtime/suikoden5_resume.cpp, the window loop's close check) ----
-bool suikodenResumeEnabled()
-{
-    return resumeState().enabled.load(std::memory_order_acquire);
-}
-void suikodenResumeSetEnabled(bool on)
-{
-    resumeState().enabled.store(on, std::memory_order_release);
-}
 // True while the boot waits for the player's answer.
 bool suikodenResumePromptOpen()
 {

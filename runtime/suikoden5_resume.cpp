@@ -6,8 +6,8 @@
 // Quit dialog (DEVLOG "Quit dialog"): closing the window (its X button, Alt+F4 or Esc) first asks
 // "Quit the game?" with the age of the last auto-save and whether quitting writes a new one;
 // the game is paused meanwhile (g_suikodenPauseGame). Quit / Keep playing; Esc or Circle keeps
-// playing, a second close request quits. SUIKODEN_QUIT_CONFIRM=0 (PC Settings > Gameplay >
-// Confirm quit; tools/probe.sh sets 0) skips it. SUIKODEN_QUIT_AUTO=keep|quit answers after
+// playing, a second close request quits. Not a player option; SUIKODEN_QUIT_CONFIRM=0 skips it in
+// debug runs only (SUIKODEN_DEBUG=1; tools/probe.sh sets both). SUIKODEN_QUIT_AUTO=keep|quit answers after
 // 1.5 s and writes quit-dialog.png into SUIKODEN_VRAM_DUMP_DIR (probes).
 #include "raylib.h"
 #include "rlgl.h"
@@ -42,7 +42,12 @@ namespace
     int g_quitStage = 0;
     int g_quitChoice = 0; // 0 quit, 1 keep playing
     std::chrono::steady_clock::time_point g_quitOpened;
-    std::atomic<bool> g_quitConfirm{[] { const char *v = std::getenv("SUIKODEN_QUIT_CONFIRM"); return !(v && std::strcmp(v, "0") == 0); }()};
+    // Always on for players (user decision 2026-11-28); SUIKODEN_QUIT_CONFIRM=0 only in debug runs.
+    std::atomic<bool> g_quitConfirm{[] {
+        const char *v = std::getenv("SUIKODEN_QUIT_CONFIRM");
+        const char *debug = std::getenv("SUIKODEN_DEBUG");
+        return !(v && std::strcmp(v, "0") == 0 && debug && debug[0] == '1');
+    }()};
 
     std::string ageText(long long seconds)
     {
@@ -99,7 +104,7 @@ namespace
         const int plan = suikodenResumeQuitPlan();
         std::string lines[2];
         lines[0] = plan == 0   ? "Your place will be auto-saved for next time."
-                   : plan == 1 ? "Auto-save is off (PC Settings > Resume on start)."
+                   : plan == 1 ? "Auto-save is not available."
                                : "Played less than 5 minutes: no new auto-save.";
         lines[1] = ageText(suikodenResumeAgeSeconds());
         const char *const choices[2] = {"Quit", "Keep playing"};
@@ -118,15 +123,6 @@ namespace
             UnloadImage(image);
         }
     }
-}
-
-bool suikodenQuitConfirmEnabled()
-{
-    return g_quitConfirm.load();
-}
-void suikodenQuitConfirmSet(bool on)
-{
-    g_quitConfirm.store(on);
 }
 
 // Window thread, after EndDrawing, every frame. closeEvent: raylib's close request of this frame

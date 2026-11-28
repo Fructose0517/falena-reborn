@@ -887,6 +887,17 @@ namespace ps2x::iop::detail
                              offset >= kCoreVolumes ? static_cast<int>((offset - kCoreVolumes) / kCoreVolumesStep)
                                                     : (offset >= 0x400u ? 1 : 0));
         }
+        // SUIKODEN_SPU2_VOLLOG=1: every write to the cores' master, AVOL and BVOL volumes (which
+        // game setting reaches which input; DEVLOG "Movie sound and the BGM volume").
+        static const bool volLogged = []()
+        {
+            const char *env = std::getenv("SUIKODEN_SPU2_VOLLOG");
+            return env != nullptr && env[0] == '1';
+        }();
+        if (volLogged && offset >= kCoreVolumes && offset < kCoreVolumes + 2u * kCoreVolumesStep &&
+            (offset - kCoreVolumes) % kCoreVolumesStep <= kStreamRight && reg(offset) != value)
+            std::fprintf(stderr, "[SPU2VOL] cycle %llu core %d +%02x = %04x\n", static_cast<unsigned long long>(cycle),
+                         static_cast<int>((offset - kCoreVolumes) / kCoreVolumesStep), (offset - kCoreVolumes) % kCoreVolumesStep, value);
         if (offset >= kCoreVolumes)
         {
             reg(offset) = value;

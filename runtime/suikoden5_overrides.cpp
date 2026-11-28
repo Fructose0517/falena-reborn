@@ -323,12 +323,35 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+    // Movie volume (DEVLOG "Movie sound and the BGM volume", user decision 2026-11-28): the movie
+    // sound set-up 0x2ED060 sets both cores' master volume (MVOL, which carries every sound) to
+    // BGM level x 0x800 - 1, read through the Options getter 0x3D4080(2) (values at 0xA49170). With
+    // the BGM bar at its lowest, movies and their voices were silent (as on a PS2). Movies now get
+    // the default level (6: MVOL 0x2FFF) whatever the BGM bar says; every other caller of the
+    // getter sees the real values. SUIKODEN_MOVIE_VOLUME_FIX=0 keeps the game's behaviour.
+    constexpr uint32_t kOptionGetter = 0x003D4080u;
+    constexpr uint32_t kOptionValues = 0x00A49170u;
+    constexpr uint32_t kMovieVolumeReturn = 0x002ED120u; // after jal 0x3D4080 with a0 = 2 in 0x2ED060
+    constexpr uint32_t kDefaultBgmLevel = 6u;
+
+    void optionGetterOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        const uint32_t index = getRegU32(ctx, 4);
+        uint32_t value = readGuest32(rdram, kOptionValues + index * 4u);
+        if (index == 2u && getRegU32(ctx, 31) == kMovieVolumeReturn)
+            value = kDefaultBgmLevel;
+        setReturnS32(ctx, static_cast<int32_t>(value));
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
         void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
         suikoden5OptionsPageApply(runtime);
         void suikoden5BattleHintApply(PS2Runtime &runtime); // runtime/suikoden5_battle_hint.cpp
         suikoden5BattleHintApply(runtime);
+        if (const char *v = std::getenv("SUIKODEN_MOVIE_VOLUME_FIX"); !v || v[0] != '0')
+            runtime.replaceFunction(kOptionGetter, &optionGetterOverride);
         if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')
             runtime.replaceFunction(kFrustumTest, &frustumTestOverride);
         g_suikodenFps60 = fps60Enabled() ? 1 : 0;

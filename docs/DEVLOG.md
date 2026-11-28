@@ -7268,8 +7268,8 @@ Circle = title screen; the answering press is held back from the game).
   `SUIKODEN_RESUME_AUTO=resume` came back on the same dialogue line (`qol-resume-b-1995`);
   `=title` continued the boot to the title (`qol-resume-c-1996`); a 45 s session wrote nothing
   (`qol-resume-d-1997`). The prompt itself (keys, pad) has not been tried by hand.
-- Switches: `SUIKODEN_RESUME=0` (PC Settings > Gameplay > Resume on start; `tools/probe.sh` sets
-  0 unless given), `SUIKODEN_RESUME_FILE`, `SUIKODEN_RESUME_AUTO=resume|title`. The new script
+- Switches: `SUIKODEN_RESUME=0`, honoured only in debug runs (`SUIKODEN_DEBUG=1`; `tools/probe.sh`
+  sets both unless given). Not a player option (see "Quick resume and quit dialog: always on" below), `SUIKODEN_RESUME_FILE`, `SUIKODEN_RESUME_AUTO=resume|title`. The new script
   step `close` acts like closing the window. Scripts waiting after a resume need
   `SUIKODEN_SCRIPT_CLOCK=flips` + `untilf:` (the load moves the clocks).
 - Limits: a state only loads in the build that wrote it (layout check; a rebuild with the same
@@ -7279,11 +7279,11 @@ Circle = title screen; the answering press is held back from the game).
 
 User request: closing the window (X button, Alt+F4, Esc) first asks "Quit the game?", with what
 quitting will do ("Your place will be auto-saved for next time.", "Played less than 5 minutes: no
-new auto-save." or "Auto-save is off") and the age of the last auto-save ("Last auto-save: 5 days
+new auto-save." or "Auto-save is not available") and the age of the last auto-save ("Last auto-save: 5 days
 ago", from `resume.state`'s file time). Quit / Keep playing; Esc, Backspace or Circle = keep
 playing; a second close request quits. `runtime/suikoden5_resume.cpp` (`suikodenQuitFrame`, called
-by the window loop's close check), PC Settings > Gameplay > Confirm quit (`SUIKODEN_QUIT_CONFIRM`,
-`tools/probe.sh` sets 0 so Esc still ends probes at once).
+by the window loop's close check). `SUIKODEN_QUIT_CONFIRM=0` skips it in debug runs only
+(`tools/probe.sh` sets it so Esc still ends probes at once).
 - **Bug found while building it:** raylib's `WindowShouldClose()` is true for one frame only (the
   GLFW flag is reset at every poll, `rcore_desktop_glfw.c`). The first quick-resume gate only
   called the save function on that frame, so a real close would have started the save and then
@@ -7301,6 +7301,35 @@ by the window loop's close check), PC Settings > Gameplay > Confirm quit (`SUIKO
   Probe switches: script step `closeask` (one close request), `SUIKODEN_QUIT_AUTO=keep|quit`.
 - The 5-minute count now starts at a `--load`/F9 load too (it counted from boot, so the dialog
   promised an auto-save after a fresh `--load`).
+
+### Quick resume and quit dialog: always on
+
+User decision: neither is optional. The "Resume on start" and "Confirm quit" entries are gone from
+PC Settings, and `SUIKODEN_RESUME=0` / `SUIKODEN_QUIT_CONFIRM=0` only count together with
+`SUIKODEN_DEBUG=1`, so a settings.ini line cannot turn them off. Check: without the debug switch
+and with `SUIKODEN_RESUME=0`, the boot still asked (`qol-resume-forced-2006`).
+
+### Movie sound and the BGM volume
+
+User report: with the BGM bar at its lowest, movies were silent, voices included. Movie sound is
+the PSS's PCM track streamed to the SPU2 by AutoDMA. It is a single mixed track (music, voices and
+effects together), so it cannot follow the three bars separately.
+- `SUIKODEN_SPU2_VOLLOG=1` (new; `iop_spu2.cpp`) logs writes to the cores' master, AVOL and BVOL
+  registers. Moving the bars writes none of them (`qol-movie-vol-2003`). The music bar acts on
+  the ADX streams' own output volume: `0x26C990` → `0x30DB50` stores the level in the sound
+  manager (`*(gp+0x439C)+0x28`) and `0x30F670` multiplies it into each music object's
+  `0x2AA068` call (private/notes/volume).
+- The movie sound set-up `0x2ED060` sets both cores' master volume (MVOL) to
+  `BGM level × 0x800 − 1` from the Options getter `0x3D4080(2)`: `0x2FFF` at the default level 6
+  (`qol-movie-vol-base-2004`), 0 at the lowest. MVOL carries everything, so the movie went silent.
+  The PS2 game does the same; it is not a port bug.
+- Fix (`runtime/suikoden5_overrides.cpp`): an override of the getter answers 6 for the call that
+  returns to `0x2ED120` (that set-up) and the real value everywhere else. With BGM at its lowest,
+  the Options music is silent and the boat movie plays at the default level (MVOL `0x2FFF`, RMS
+  1,100-4,400 per second, as in the default run; `qol-movie-vol-fix-2005`).
+  `SUIKODEN_MOVIE_VOLUME_FIX=0` keeps the game's behaviour.
+- Side effect: before the fix, a BGM bar at its lowest left MVOL at 0 after the movie too, until
+  the game set it again. With the fix, MVOL after a movie is the default level's.
 
 ### Text-to-speech (question)
 
