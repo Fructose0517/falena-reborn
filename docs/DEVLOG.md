@@ -7346,7 +7346,7 @@ with the movie volume fix. The fix is not the cause: without it the counts below
 - Key-on counts per 2 s at the title / memory card screen vary too much between identical runs to
   compare settings (2 to 29 for the same steps, `sfx-title-*-2010..2017`); use audio dumps with the
   music muted instead.
-Open: which menu and which way the game was started; nothing found so far.
+It was the Options screen; the user then found it working again and dropped the report (2026-11-28).
 
 ### Text-to-speech (question)
 
