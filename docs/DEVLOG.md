@@ -7568,6 +7568,19 @@ as compressed OpenGL textures (`glCompressedTexImage2D` through `glfwGetProcAddr
 in OpenGL 4.2). Layout is in the game's 640x448 space mapped to the centred 4:3 area, so text and
 frame have the game's size. The quick-resume prompt uses the same panel (not captured yet).
 Without the pack (or `SUIKODEN_HD_TEXTURES=0`, `SUIKODEN_GAME_UI=0`) the plain panel stays.
+User request (same day): everything that stays in the public build uses the game's art too.
+- On-screen messages ("Auto-saved", "Saving your place...", state messages): a small game window
+  at the top centre (`suikodenUiToast`, called by the window loop; plain label without the art).
+  Bottom right was tried first: it covered the battle speed hint and NOW LOADING
+  (`toast-user-battle-2076`, `toast-lordlake-street-spu2-2075`); the top centre is clear in the
+  field, cutscenes and battle (`toast-lordlake-street-2077`, `-spu2-2078`, `toast-user-battle-2079`;
+  sheet in `private/mockups/autosave-popup.png`). Script step `toast:TEXT` shows a message,
+  `SUIKODEN_TOAST_SHOT=1` saves the window 0.4 s after each new one (`toast-N.png`).
+- Dialogue log: the same frame and font, lines wrapped by character (the font has a fixed width),
+  speaker names gold, `#Name#`/`[Place]` tinted; the frame's fill is drawn twice, as the
+  translucent fill let the game's own text box show through (`dlog-game-2080`, `-2081`).
+- Not changed: the F3 frame-rate label (also a PC Settings option) and the debug-only labels.
+
 User report: Esc closed a hand-played probe at once. `tools/probe.sh` turned the dialog off for
 every run; it now stays on in `--free` runs and off only in scripted ones (`free-quit-2069`:
 asked, then quit).

@@ -201,10 +201,15 @@ function(suikoden_attach_generated_code)
                         std::lock_guard<std::mutex> lock(g_suikodenToastMutex);
                         toast = g_suikodenToast;
                     }
-                    const int toastSize = std::max(14, static_cast<int>(screenHeight / 30.0f));
-                    const int toastWidth = MeasureText(toast.c_str(), toastSize);
-                    DrawRectangle(6, screenHeight - toastSize - 18, toastWidth + 12, toastSize + 8, Color{0, 0, 0, 170});
-                    DrawText(toast.c_str(), 12, screenHeight - toastSize - 14, toastSize, Color{255, 255, 255, 255});
+                    // In the game's window style when the HD pack's art is there (runtime/suikoden5_game_ui.cpp).
+                    bool suikodenUiToast(int width, int height, const std::string &text);
+                    if (!suikodenUiToast(static_cast<int>(screenWidth), static_cast<int>(screenHeight), toast))
+                    {
+                        const int toastSize = std::max(14, static_cast<int>(screenHeight / 30.0f));
+                        const int toastWidth = MeasureText(toast.c_str(), toastSize);
+                        DrawRectangle(6, screenHeight - toastSize - 18, toastWidth + 12, toastSize + 8, Color{0, 0, 0, 170});
+                        DrawText(toast.c_str(), 12, screenHeight - toastSize - 14, toastSize, Color{255, 255, 255, 255});
+                    }
                 }
             }
             {

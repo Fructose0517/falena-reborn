@@ -331,6 +331,230 @@ void suikodenDialogueLogClose()
     setOpen(false);
 }
 
+
+bool suikodenUiBegin(int width, int height); // runtime/suikoden5_game_ui.cpp
+void suikodenUiEnd();
+void suikodenUiWindow(float x, float y, float w, float h);
+float suikodenUiTextWidth(const std::string &latin1);
+void suikodenUiText(float x, float y, const std::string &latin1, Color tint);
+Rectangle suikodenUiScreenRect(float x, float y, float w, float h);
+
+namespace
+{
+    void scrollInput(float lineH, float view, float maxScroll)
+    {
+        auto pressed = [](int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); };
+        if (pressed(KEY_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP))
+            g_scroll += lineH;
+        if (pressed(KEY_DOWN) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+            g_scroll -= lineH;
+        if (pressed(KEY_PAGE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1))
+            g_scroll += view - lineH;
+        if (pressed(KEY_PAGE_DOWN) || padPressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1))
+            g_scroll -= view - lineH;
+        if (IsKeyPressed(KEY_HOME))
+            g_scroll = maxScroll;
+        if (IsKeyPressed(KEY_END))
+            g_scroll = 0;
+        // Held D-pad (after a short delay) or a stick: scroll smoothly.
+        if (IsGamepadAvailable(0))
+        {
+            static float held = 0;
+            float dpad = padDown(GAMEPAD_BUTTON_LEFT_FACE_UP) ? -1.0f : padDown(GAMEPAD_BUTTON_LEFT_FACE_DOWN) ? 1.0f : 0.0f;
+            held = dpad != 0.0f ? held + GetFrameTime() : 0.0f;
+            float axis = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y) + GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y);
+            if (held > 0.3f)
+                axis = dpad;
+            if (std::fabs(axis) > 0.3f)
+                g_scroll -= axis * lineH * 12.0f * GetFrameTime();
+        }
+        g_scroll -= GetMouseWheelMove() * lineH * 3.0f;
+        g_scroll = std::clamp(g_scroll, 0.0f, maxScroll);
+    }
+
+    void probeShot()
+    {
+        static bool shot = false;
+        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        if (g_scripted && !shot && dir && dir[0] && std::chrono::steady_clock::now() - g_openedAt > std::chrono::milliseconds(1000))
+        {
+            shot = true;
+            rlDrawRenderBatchActive();
+            Image image = LoadImageFromScreen();
+            const std::string path = std::string(dir) + "/dialogue-log.png";
+            ExportImage(image, path.c_str());
+            UnloadImage(image);
+        }
+    }
+
+    // ---- In the game's style (DEVLOG "Dialogue log"): the game's window frame and font from the HD
+    // pack (runtime/suikoden5_game_ui.cpp), laid out in the game's 640x448 space; the font has a
+    // fixed width, so lines wrap by characters. False without the art (the plain panel is drawn).
+    struct GameLine
+    {
+        std::vector<std::pair<std::string, Color>> runs; // Latin-1 text and its tint
+        float x = 0;                                     // indent, PS2 pixels
+        float gapAfter = 0;
+    };
+    std::vector<GameLine> g_gameLines;
+    uint64_t g_gameGeneration = ~0ull;
+
+    void gameWrap(const std::string &text, float indent, int columns, std::vector<GameLine> &out)
+    {
+        struct Word
+        {
+            std::vector<std::pair<std::string, Color>> runs;
+            size_t length = 0;
+        };
+        std::vector<Word> words(1);
+        bool name = false, place = false;
+        for (char c : text)
+        {
+            if (c == '#' || c == '[' || c == ']')
+            {
+                if (c == '#')
+                    name = !name;
+                else
+                    place = c == '[';
+                continue;
+            }
+            if (c == ' ')
+            {
+                if (words.back().length != 0)
+                    words.emplace_back();
+                continue;
+            }
+            const Color colour = name ? kName : place ? kPlace : kText;
+            Word &w = words.back();
+            if (w.runs.empty() || std::memcmp(&w.runs.back().second, &colour, sizeof(Color)) != 0)
+                w.runs.emplace_back(std::string(), colour);
+            w.runs.back().first.push_back(c);
+            ++w.length;
+        }
+        const int width = columns - int(indent / 10.0f);
+        GameLine line;
+        line.x = indent;
+        int used = 0;
+        for (const Word &w : words)
+        {
+            if (w.length == 0)
+                continue;
+            if (used != 0 && used + 1 + int(w.length) > width)
+            {
+                out.push_back(std::move(line));
+                line = GameLine{};
+                line.x = indent;
+                used = 0;
+            }
+            if (used != 0)
+            {
+                line.runs.emplace_back(" ", kText);
+                ++used;
+            }
+            for (const auto &run : w.runs)
+                line.runs.push_back(run);
+            used += int(w.length);
+        }
+        if (!line.runs.empty())
+            out.push_back(std::move(line));
+    }
+
+    void gameLayout(int columns)
+    {
+        std::vector<Entry> entries;
+        {
+            std::lock_guard<std::mutex> lock(g_mutex);
+            if (g_generation == g_gameGeneration)
+                return;
+            g_gameGeneration = g_generation;
+            entries.assign(g_entries.begin(), g_entries.end());
+        }
+        g_gameLines.clear();
+        const std::string *previous = nullptr;
+        for (const Entry &e : entries)
+        {
+            if (!e.speaker.empty() && (!previous || *previous != e.speaker))
+            {
+                if (!g_gameLines.empty())
+                    g_gameLines.back().gapAfter = 8.0f;
+                GameLine l;
+                l.runs.emplace_back(e.speaker, kSpeaker);
+                g_gameLines.push_back(std::move(l));
+            }
+            else if (e.speaker.empty() && !g_gameLines.empty())
+                g_gameLines.back().gapAfter = 8.0f;
+            previous = &e.speaker;
+            gameWrap(e.text, e.speaker.empty() ? 0.0f : 20.0f, columns, g_gameLines);
+            if (!g_gameLines.empty())
+                g_gameLines.back().gapAfter = std::max(g_gameLines.back().gapAfter, 4.0f);
+        }
+    }
+
+    bool gameStyleFrame(int width, int height)
+    {
+        static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+        if (!on || !suikodenUiBegin(width, height))
+            return false;
+        suikodenUiEnd();
+        constexpr float wx = 32, wy = 18, ww = 576, wh = 412, lineH = 22;
+        const float tx = wx + 24, top = wy + 46, bottom = wy + wh - 42, view = bottom - top;
+        gameLayout(int((ww - 48) / 10));
+        float total = 0;
+        for (const GameLine &l : g_gameLines)
+            total += lineH + l.gapAfter;
+        const float maxScroll = std::max(0.0f, total - view);
+        scrollInput(lineH, view, maxScroll);
+
+        DrawRectangle(0, 0, width, height, Color{0, 0, 0, 130});
+        suikodenUiBegin(width, height);
+        // Twice: the frame's fill is translucent (the game's boxes show the scene through it), and
+        // the text underneath showed through a full-screen log (dlog-game-2080).
+        suikodenUiWindow(wx, wy, ww, wh);
+        suikodenUiWindow(wx, wy, ww, wh);
+        const std::string title = "Dialogue log";
+        suikodenUiText(wx + (ww - suikodenUiTextWidth(title)) / 2.0f, wy + 16, title, kTitle);
+        if (g_gameLines.empty())
+        {
+            const std::string none = "No dialogue yet.";
+            suikodenUiText(wx + (ww - suikodenUiTextWidth(none)) / 2.0f, top + view / 2.0f - 10.0f, none, kHint);
+        }
+        else
+        {
+            const Rectangle clip = suikodenUiScreenRect(wx + 8, top, ww - 16, view);
+            BeginScissorMode(int(clip.x), int(clip.y), int(clip.width), int(clip.height));
+            float y = bottom + g_scroll;
+            for (size_t i = g_gameLines.size(); i-- > 0;)
+            {
+                const GameLine &l = g_gameLines[i];
+                y -= lineH + l.gapAfter;
+                if (y > bottom)
+                    continue;
+                if (y + lineH < top)
+                    break;
+                float x = tx + l.x;
+                for (const auto &[run, colour] : l.runs)
+                {
+                    suikodenUiText(x, y, run, colour);
+                    x += suikodenUiTextWidth(run);
+                }
+            }
+            EndScissorMode();
+            if (maxScroll > 0)
+            {
+                const float barH = std::max(12.0f, view * view / total);
+                const float barY = top + (view - barH) * (1.0f - g_scroll / maxScroll);
+                const Rectangle bar = suikodenUiScreenRect(wx + ww - 14, barY, 2, barH);
+                DrawRectangleRec(bar, Color{220, 180, 80, 200});
+            }
+        }
+        const std::string hint = IsGamepadAvailable(0) ? "D-pad: scroll  L1/R1: page  Circle or R3: close"
+                                                       : "Up/Down: scroll  Page Up/Down: page  L or Esc: close";
+        suikodenUiText(wx + (ww - suikodenUiTextWidth(hint)) / 2.0f, wy + wh - 34, hint, kHint);
+        suikodenUiEnd();
+        return true;
+    }
+}
+
 // Window thread, every drawn frame (from suikodenResumeFrame, under the quit dialog).
 void suikodenDialogueLogFrame(int width, int height)
 {
@@ -358,6 +582,11 @@ void suikodenDialogueLogFrame(int width, int height)
         setOpen(false);
         return;
     }
+    if (gameStyleFrame(width, height))
+    {
+        probeShot();
+        return;
+    }
 
     const int size = std::max(16, height / 32);
     const Font &f = font(size);
@@ -377,33 +606,7 @@ void suikodenDialogueLogFrame(int width, int height)
         total += lineH + l.gapAfter;
     const float view = bottom - top;
     const float maxScroll = std::max(0.0f, total - view);
-    auto pressed = [](int key) { return IsKeyPressed(key) || IsKeyPressedRepeat(key); };
-    if (pressed(KEY_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP))
-        g_scroll += lineH;
-    if (pressed(KEY_DOWN) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN))
-        g_scroll -= lineH;
-    if (pressed(KEY_PAGE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_TRIGGER_1))
-        g_scroll += view - lineH;
-    if (pressed(KEY_PAGE_DOWN) || padPressed(GAMEPAD_BUTTON_RIGHT_TRIGGER_1))
-        g_scroll -= view - lineH;
-    if (IsKeyPressed(KEY_HOME))
-        g_scroll = maxScroll;
-    if (IsKeyPressed(KEY_END))
-        g_scroll = 0;
-    // Held D-pad (after a short delay) or a stick: scroll smoothly.
-    if (IsGamepadAvailable(0))
-    {
-        static float held = 0;
-        float dpad = padDown(GAMEPAD_BUTTON_LEFT_FACE_UP) ? -1.0f : padDown(GAMEPAD_BUTTON_LEFT_FACE_DOWN) ? 1.0f : 0.0f;
-        held = dpad != 0.0f ? held + GetFrameTime() : 0.0f;
-        float axis = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y) + GetGamepadAxisMovement(0, GAMEPAD_AXIS_RIGHT_Y);
-        if (held > 0.3f)
-            axis = dpad;
-        if (std::fabs(axis) > 0.3f)
-            g_scroll -= axis * lineH * 12.0f * GetFrameTime();
-    }
-    g_scroll -= GetMouseWheelMove() * lineH * 3.0f;
-    g_scroll = std::clamp(g_scroll, 0.0f, maxScroll);
+    scrollInput(lineH, view, maxScroll);
 
     DrawRectangle(0, 0, width, height, Color{0, 0, 0, 170});
     DrawRectangleRounded(Rectangle{px, py, panelW, panelH}, 0.02f, 8, kPanel);
@@ -447,16 +650,5 @@ void suikodenDialogueLogFrame(int width, int height)
     const float hintSize = float(size) * 0.8f;
     DrawTextEx(f, hint, Vector2{px + (panelW - MeasureTextEx(f, hint, hintSize, 0).x) / 2.0f, py + panelH - pad - hintSize}, hintSize, 0, kHint);
 
-    // Probe screenshot (script step dlog).
-    static bool shot = false;
-    const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
-    if (g_scripted && !shot && dir && dir[0] && std::chrono::steady_clock::now() - g_openedAt > std::chrono::milliseconds(1000))
-    {
-        shot = true;
-        rlDrawRenderBatchActive();
-        Image image = LoadImageFromScreen();
-        const std::string path = std::string(dir) + "/dialogue-log.png";
-        ExportImage(image, path.c_str());
-        UnloadImage(image);
-    }
+    probeShot();
 }

@@ -763,6 +763,13 @@ namespace
                 write("-gs-vram.bin", memory.getGSVRAM(), PS2_GS_VRAM_SIZE);
                 std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu r=%llu dump %s\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()), static_cast<unsigned long long>(g_scriptPadReads.load()), parts[1].c_str());
             }
+            else if (kind == "toast")
+            {
+                // Shows an on-screen message (its look; SUIKODEN_TOAST_SHOT=1 saves the window).
+                void suikodenShowToast(const std::string &text);
+                std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu toast\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()));
+                suikodenShowToast(parts.size() > 1 ? parts[1] : std::string("Auto-saved"));
+            }
             else if (kind == "dlog")
             {
                 // Opens the dialogue log; it writes dialogue-log.png and closes itself (DEVLOG "Dialogue log").

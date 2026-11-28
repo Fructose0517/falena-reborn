@@ -290,3 +290,50 @@ void suikodenUiText(float x, float y, const std::string &latin1, Color tint)
         DrawTexturePro(g_ui.font, src, screen(x + float(i) * 10.0f, y, 10.0f, 20.0f), Vector2{0, 0}, 0.0f, tint);
     }
 }
+
+// A screen rectangle for a rectangle of the game's 640x448 space (after suikodenUiBegin).
+Rectangle suikodenUiScreenRect(float x, float y, float w, float h)
+{
+    return screen(x, y, w, h);
+}
+
+// On-screen messages ("Auto-saved", "Saving your place..."; runtime/suikoden5_savestate.cpp) as a
+// small game window at the top centre of the game's picture. Called by the window loop
+// (tools/cmake/runtime-integration.cmake); false when the art is missing (the plain label is drawn).
+bool suikodenUiToast(int width, int height, const std::string &text)
+{
+    static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+    if (!on || !suikodenUiBegin(width, height))
+        return false;
+    std::string latin1;
+    for (unsigned char c : text)
+        latin1.push_back(c >= 0x20 && c < 0x7F ? char(c) : ' ');
+    const float w = std::min(624.0f, suikodenUiTextWidth(latin1) + 36.0f), h = 40.0f;
+    // Top centre: clear of the battle menus and HP boxes (top corners), the battle speed hint and
+    // NOW LOADING (bottom right) and the dialogue boxes (bottom); toast-*-2074..2076.
+    const float x = (640.0f - w) / 2.0f, y = 12.0f;
+    suikodenUiWindow(x, y, w, h);
+    suikodenUiText(x + (w - suikodenUiTextWidth(latin1)) / 2.0f, y + 10.0f, latin1, WHITE);
+    suikodenUiEnd();
+    // SUIKODEN_TOAST_SHOT=1 (probes): the window 0.4 s after each new message, toast-N.png.
+    static const bool shots = [] { const char *v = std::getenv("SUIKODEN_TOAST_SHOT"); return v && v[0] == '1'; }();
+    if (shots)
+    {
+        static std::string last;
+        static int count = 0, frames = 0;
+        if (text != last)
+        {
+            last = text;
+            frames = 0;
+        }
+        if (++frames == 24)
+            if (const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR"); dir && dir[0])
+            {
+                rlDrawRenderBatchActive();
+                Image image = LoadImageFromScreen();
+                ExportImage(image, (std::string(dir) + "/toast-" + std::to_string(++count) + ".png").c_str());
+                UnloadImage(image);
+            }
+    }
+    return true;
+}

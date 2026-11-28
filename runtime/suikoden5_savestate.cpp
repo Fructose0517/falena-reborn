@@ -172,6 +172,12 @@ static void suikodenToast(const std::string &text)
                                  std::memory_order_release);
 }
 
+// Script step toast:TEXT (runtime/suikoden5_diagnostics.cpp): shows a message, for checking its look.
+void suikodenShowToast(const std::string &text)
+{
+    suikodenToast(text);
+}
+
 // Window hotkeys (tools/cmake/runtime-integration.cmake): F5 saves <capture dir>/quick-N.state,
 // F9 loads the latest (or the SUIKODEN_LOAD_STATE file when there is no quick state yet).
 namespace
