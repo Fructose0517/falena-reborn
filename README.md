@@ -110,7 +110,7 @@ wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, rendering resolution, HD textures,
 colours (Original or a more vivid Vibrant),
-frame rate, frame interpolation, volume, a voice filter and the voice language. They are saved in
+frame rate, frame interpolation, volume and the voice language. They are saved in
 `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,

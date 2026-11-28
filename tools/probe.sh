@@ -78,8 +78,6 @@
 #                    rasteriser still runs for the game's VRAM readbacks
 #   --gpu-only [N]   paraLLEl-GS alone: the CPU rasteriser stops drawing, its VRAM is
 #                    copied from the GPU at readbacks, save states and captures
-#   --voice-filter   replace CRI's linear 24 -> 48 kHz voice resampling by a half-band
-#                    filter (SUIKODEN_VOICE_FILTER=1; an enhancement, DEVLOG "Voices checked")
 #   --play FILE      replay a pad recording (pad.txt of an earlier attempt), then
 #                    hand control to the keyboard
 # Every run records the buttons the game sees to <attempt>/pad.txt ("FLIP MASK"
@@ -112,7 +110,6 @@ while (($#)); do
         --free) free=1; shift ;;
         --sound) sound=1; shift ;;
         --no-sound) sound=0; shift ;;
-        --voice-filter) export SUIKODEN_VOICE_FILTER=1; export WSLENV="SUIKODEN_VOICE_FILTER:${WSLENV:-}"; shift ;;
         --fullscreen) export SUIKODEN_FULLSCREEN=1; export WSLENV="SUIKODEN_FULLSCREEN:${WSLENV:-}"; shift ;;
         --widescreen) export SUIKODEN_WIDESCREEN=1; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
         --4x3) export SUIKODEN_WIDESCREEN=0; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;

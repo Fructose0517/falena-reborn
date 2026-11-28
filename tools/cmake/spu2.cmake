@@ -51,8 +51,6 @@ function(suikoden_spu2_patch target regex name)
     set_property(TARGET ${target} PROPERTY SOURCES "${sources}")
 endfunction()
 
-include("${CMAKE_CURRENT_LIST_DIR}/cri-voice-resample.cmake")
-
 function(suikoden_setup_spu2)
     set(model "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../third_party/transformers-armada-recomp/spu2")
     target_sources(ps2_iop PRIVATE "${model}/iop_spu2.cpp"
@@ -110,6 +108,4 @@ function(suikoden_setup_spu2)
         "        RpcResult emulated = m_impl->emulator.handleRpc(request);\n        {\n            // SUIKODEN_RPC_LOG=1 with SUIKODEN_RPC_LOG_SID=<hex sid>: arguments and reply words of that server's calls.\n            static const uint32_t detailSid = [] { const char *v = std::getenv(\"SUIKODEN_RPC_LOG_SID\"); return v ? static_cast<uint32_t>(std::strtoul(v, nullptr, 16)) : 0u; }();\n            if (detailSid != 0u && request.sid == detailSid)\n            {\n                uint32_t sent[4] = {}, reply[4] = {};\n                (void)m_impl->host.readGuest(request.send.address, sent, sizeof(sent));\n                (void)m_impl->host.readGuest(request.receive.address, reply, sizeof(reply));\n                std::fprintf(stderr, \"[RPCLOG]   fn=%u send %08x %08x %08x %08x reply %08x %08x %08x %08x\\n\", request.function,\n                             sent[0], sent[1], sent[2], sent[3], reply[0], reply[1], reply[2], reply[3]);\n            }\n        }\n"
         "    RpcResult IopSubsystem::handleRpc(const RpcRequest &request)\n    {\n"
         "    RpcResult IopSubsystem::handleRpc(const RpcRequest &request)\n    {\n        {\n            static const bool rpcLog = [] { const char *v = std::getenv(\"SUIKODEN_RPC_LOG\"); return v && v[0] == '1'; }();\n            if (rpcLog)\n                std::fprintf(stderr, \"[RPCLOG] sid=%08x fn=%u mode=%u send=%u recv=%u\\n\", request.sid, request.function, request.mode,\n                             static_cast<unsigned>(request.send.size), static_cast<unsigned>(request.receive.size));\n        }\n")
-    # ---- Optional cleaner voice resampling (SUIKODEN_VOICE_FILTER=1).
-    suikoden_patch_cri_voice_resample()
 endfunction()
