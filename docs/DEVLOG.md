@@ -3641,7 +3641,7 @@ CRI's PSM mixer. A PS2 should give the same output. Not compared yet: a PCSX2 re
 of the same line.
 
 **Optional cleaner voices (`--voice-filter`, `SUIKODEN_VOICE_FILTER=1`, off by
-default).** The resampler is `CRI_ADXI .text+0xA3BC`, a leaf function reached
+default; removed 2026-11-28 at the user's request, see "Voice filter removed").** The resampler is `CRI_ADXI .text+0xA3BC`, a leaf function reached
 through a function pointer. For each 24 kHz input it writes `(previous + current) >> 1`
 and then the input. An odd output room leaves a flag at +0x14 and the last input at
 +0x18; it adds the inputs and outputs to +0x2C/+0x30 and returns both counts through
@@ -7475,7 +7475,8 @@ width at spaces and punctuation, and copies the result to a fresh allocation at 
 returns -1 while the object is still showing a string; the show-message command (`0x24DBA0`) then
 waits a frame and calls again. The hook runs the original to its return, ignores the -1 calls, and
 reads object+0x3C, so the log gets exactly the string shown, `$N` already replaced. Callers: return
-address `0x24DBE4` = dialogue text, `0x258294` and `0x2522CC` = the name box.
+address `0x24DBE4` = dialogue text, `0x258294` and `0x2522CC` = the name box in cutscenes,
+`0x24E824` = the name box of a field conversation (set through `0x24E660`).
 
 **Speaker.** `0x252190` sets the name box only when the name changes (it compares with a copy at
 its +0x10), so a speaker's following lines set no name. The log keeps the last name set, cleared
@@ -7485,11 +7486,35 @@ cursor (it ends past the string). Boat scene (`dlog-boat-2035`): all 16 lines wi
 speakers, in the order of the earlier `[TEXTCALL]` trace (Girl, Woman, Woman, Lyon, Lyon, Lyon,
 Knight...). Screenshots: `dlog-boat-2032` (first layout), `dlog-boat-2036`.
 
+`0x252190` is also hooked: its argument is the name of every line, even when unchanged, so a line
+whose name was set before a state load still gets it (names with `$`-codes are left to the setter's
+expanded copy).
+
+Field scenes (2026-11-28, X every 3 s from three states, `SUIKODEN_TEXT_LOG=2`):
+- `pre-lordlake` (palace audience, then Lordlake arrival): every line with its speaker
+  (`dlog-pre-lordlake-2038`), except the first, whose name was set before the state was saved;
+  fixed by the `0x252190` hook (`dlog-pre-lordlake-2040`: "Arshtat: Please continue to take good
+  care of him.").
+- `talgeyl-dialogue` (talking to Talgeyl in the field): the name came through `0x24E824`, unknown
+  at first, so no speaker (`dlog-talgeyl-dialogue-2037`); now "Talgeyl: ..."
+  (`dlog-talgeyl-dialogue-2041`). Talking again repeats his lines in the log, as in the game.
+- `palace-after-battle`: no dialogue reached (`dlog-palace-after-battle-2039`).
+Other `0x234EA0` callers seen and not logged: `0x251478` (empty string, between scenes),
+`0x3D6188` (Options help line).
+
 Not yet checked: lines of a box without a name (narration) would show the previous speaker;
-choices (the Prince's answers) and battle or menu texts are not captured (other code paths); field
-scenes with NPC talk. `SUIKODEN_DIALOGUE_LOG=2` prints each line (`[DLOG]`), `=0` turns the capture
+choices (the Prince's answers) and battle or menu texts are not captured (other code paths). `SUIKODEN_DIALOGUE_LOG=2` prints each line (`[DLOG]`), `=0` turns the capture
 and the log off. Script step `dlog` opens it, writes `dialogue-log.png` after 1 s and closes it
 after 2 s.
+
+## Voice filter removed (2026-11-28)
+
+User decision: the optional voice filter ("Voices checked", PC Settings > Sound > Voice filter,
+`--voice-filter`, `SUIKODEN_VOICE_FILTER=1`) is gone. It replaced CRI's linear 24 -> 48 kHz voice
+resampler with a half-band filter, an enhancement that was never on by default; voices now always
+use the game's own resampler. Removed: `tools/cmake/cri-voice-resample.cmake`, its call in
+`tools/cmake/spu2.cmake`, the PC Settings entry (13 entries now), the probe flag and the README
+mention. A `SUIKODEN_VOICE_FILTER` line left in a player's settings.ini is ignored.
 
 ## Clean-PC install test
 

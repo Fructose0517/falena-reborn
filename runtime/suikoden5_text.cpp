@@ -256,6 +256,33 @@ namespace
     PS2Runtime::RecompiledFunction g_textSetOriginal = nullptr;
     std::string g_speaker, g_speakerEvent;
 
+    void forgetOnNewEvent(const uint8_t *rdram)
+    {
+        const std::string event = readString(rdram, kEventName, 64);
+        if (event != g_speakerEvent)
+        {
+            g_speakerEvent = event;
+            g_speaker.clear();
+        }
+    }
+
+    // 0x252190(name box pair, name): called by the show-name commands for every line, also when the
+    // name is unchanged (then it does not reach 0x234EA0). Names with $-codes are left to the
+    // expanded string the setter stores.
+    PS2Runtime::RecompiledFunction g_nameOriginal = nullptr;
+    void nameWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t name = getRegU32(ctx, 5);
+        if (name >= 0x100000u && name < 0x2000000u)
+        {
+            forgetOnNewEvent(rdram);
+            const std::string s = readString(rdram, name, 128);
+            if (s.find('$') == std::string::npos)
+                g_speaker = s;
+        }
+        g_nameOriginal(rdram, ctx, runtime); // waits frames inside: nothing to do after it
+    }
+
     void textSetWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t object = getRegU32(ctx, 4), ra = getRegU32(ctx, 31);
@@ -271,7 +298,7 @@ namespace
         }
         if (ctx->pc != ra || (getRegU32(ctx, 2) & 0xFFFFu) == 0xFFFFu || object < 0x100000u || object >= 0x2000000u)
             return;
-        const bool text = ra == 0x0024DBE4u, speaker = ra == 0x00258294u || ra == 0x002522CCu;
+        const bool text = ra == 0x0024DBE4u, speaker = ra == 0x00258294u || ra == 0x002522CCu || ra == 0x0024E824u;
         if (!text && !speaker)
             return;
         const uint32_t string = read32(rdram, object + 0x3Cu);
@@ -281,13 +308,9 @@ namespace
         // The name box keeps its name until another one is set (0x252190 does not even set it again
         // when it is unchanged), so the speaker is the last name set, forgotten when another event
         // file is loaded (dlog-obj-2033: object+0x2A and +0x40 are no use, +0x40 is the typewriter
-        // cursor).
-        const std::string event = readString(rdram, kEventName, 64);
-        if (event != g_speakerEvent)
-        {
-            g_speakerEvent = event;
-            g_speaker.clear();
-        }
+        // cursor). 0x252190's own argument (below) covers lines whose name was set before a state
+        // load.
+        forgetOnNewEvent(rdram);
         if (speaker)
             g_speaker = s;
         else
@@ -302,6 +325,9 @@ void suikoden5TextApply(PS2Runtime &runtime)
     // SUIKODEN_TEXT_LOG=2 probes, so it chains to them.
     if (const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG"); v && std::strcmp(v, "0") == 0)
         return;
+    g_nameOriginal = runtime.lookupFunction(0x00252190u);
+    if (g_nameOriginal)
+        runtime.replaceFunction(0x00252190u, &nameWrapper);
     g_textSetOriginal = runtime.lookupFunction(kTextSet);
     if (g_textSetOriginal)
         runtime.replaceFunction(kTextSet, &textSetWrapper);
