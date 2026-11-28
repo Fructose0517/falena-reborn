@@ -170,6 +170,10 @@ Nothing here changes the game's look. Order chosen by the user: 3, 1, 5 first.
 
 ## 4. First release (user plan, 2026-11-25)
 
+**Released 2026-11-29: v0.1.0** (tag on `c4d1458`; `FalenaRebornSetup.exe` and
+`FalenaReborn-v0.1.0-Windows-x64.zip` built by `setup-exe.yml`, published by hand from the draft).
+Open rows below carry over to the next release (section 5 first).
+
 Order: frame interpolation fixes, then the in-game options menu and the battle speed-up
 (feature table above), then this section.
 
