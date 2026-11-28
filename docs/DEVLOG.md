@@ -7820,3 +7820,21 @@ gap that vanished once "Back" reached that row. Entering the page now moves node
 spacing (344) and leaving restores it (`optpage-gap-2119`: even rows, highlight follows, the
 Options screen keeps its own gap).
 
+## Sound was off for players (2026-11-28)
+
+Found while bringing ROADMAP up to date: the SPU2 model (all music, effects, voices and movie sound)
+was only on with `SUIKODEN_SPU2=1`, and only `tools/probe.sh` set it. `Play.bat` (`tools/play.ps1`),
+the setup window's Play button and the RecompLauncher `--play` mode set nothing, so players got the
+old silent HLE stubs. Every sound check so far ran through `probe.sh`, and the clean-PC sandbox run
+(DEVLOG "Clean-PC run with the final setup exe") did not listen.
+
+The model is now on unless `SUIKODEN_SPU2=0` (`runtime/suikoden5_spu2_glue.cpp`); `probe.sh
+--no-sound` exports 0. Checked by starting `FalenaReborn.exe` directly as `play.ps1` does (disc
+image, `SUIKODEN_SETTINGS=0`, no other switch) with `SUIKODEN_AUDIO_DUMP`: the log says "SPU2 model
+on", and the dump has RMS 0 for the first ~8 s, then 1,900-4,400 per second (the intro movie's
+sound) for the rest of the 50 s run. `suikoden_priority_test` passes.
+
+Lesson: switches that `probe.sh` exports by default (`SUIKODEN_SPU2`, `SUIKODEN_DEBUG`,
+`SUIKODEN_QUIT_CONFIRM`, `SUIKODEN_RESUME`...) hide what players get; check player-facing behaviour
+with a direct start of the executable, not a probe.
+
