@@ -7436,8 +7436,21 @@ unchanged.
 - Removing PS2 references means rewording the executable's memory-card strings (fixed 32-byte
   slots, or new strings in guest memory with the struct pointers changed).
 
+**How a dialogue box is filled** (`SUIKODEN_TEXT_LOG=2` wraps the commands' text helpers and
+logs their strings with the return address; boat scene, `text-calls-boat-2031`):
+- portrait: `0x250B00(?, "VOL_COM:face_pc009.rom")`, called from `0x250C48` (command `0x250C00`);
+- speaker name: the text-object setter `0x234EA0(object, "Lyon")`, called from `0x258294`, or
+  from `0x2522CC` inside `0x252190` (command `0x2523D0`);
+- dialogue text: `0x234EA0(object, text)` called from `0x24DBE4`, the "show message N" command
+  `0x24DBA0` (table entry N, dump index N-1). It returns -1 while the box is busy and is
+  retried every frame, so a capture must de-duplicate.
+Every command reads its strings through `ctx+0x418` (23 functions read it,
+private/notes/text/msgcmds.c). So one hook on `0x234EA0`, sorted by return address, gives the
+speaker and text of every message, in order: what a dialogue log, text-to-speech and
+auto-advance need.
+
 Open:
 - which code reads `0x36D410` for the Options and name-entry screens;
 - the `$xNN` codes;
 - battle and menu texts outside event files (overlays, `COMMON2/*.ROM`);
-- a per-message index (which strings form one message) for a dialogue log.
+- voiced lines: which messages have a voice clip (for text-to-speech to skip them).

@@ -11,7 +11,8 @@
 // breaks; characters above U+00FF are dropped): when the loaded event file has replacements, a
 // copy of its current message table with those strings replaced is built in guest memory and
 // 0x89AE98 points at it before 0x25B5A0 runs. The event file itself is not changed.
-// SUIKODEN_TEXT_LOG=1 prints every message table the game selects.
+// SUIKODEN_TEXT_LOG=1 prints every message table the game selects; =2 also the strings passed to
+// the event commands' text helpers (which one shows speaker names, dialogue text...).
 #include "ps2_runtime.h"
 
 #include <algorithm>
@@ -22,6 +23,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -144,7 +146,7 @@ namespace
 
     void setScriptWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] == '1'; }();
+        static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] >= '1'; }();
         const uint32_t table = read32(rdram, kMessageTable);
         const std::string name = baseName(readString(rdram, kEventName, 64));
         if (log)
@@ -197,10 +199,53 @@ namespace
     }
 }
 
+namespace
+{
+    // SUIKODEN_TEXT_LOG=2: helpers called by the event commands with a message-table string.
+    struct Probe
+    {
+        uint32_t address;
+        int argument; // register holding the string (4 = a0, 5 = a1)
+        PS2Runtime::RecompiledFunction original;
+    };
+    Probe g_probes[] = {
+        {0x00252190u, 5, nullptr}, // dialogue text (0x2523D0)
+        {0x0024ED70u, 5, nullptr}, // 0x24F130
+        {0x0024E660u, 5, nullptr}, // 0x24EA80
+        {0x00250B00u, 5, nullptr}, // 0x250C00
+        {0x00250480u, 4, nullptr}, // 0x250560
+        {0x00234740u, 4, nullptr}, // 0x24DCE0
+        {0x00234EA0u, 5, nullptr}, // text object set (0x24DBA0 and others)
+    };
+    template <int I>
+    void probeWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const Probe &p = g_probes[I];
+        const uint32_t text = getRegU32(ctx, p.argument);
+        if (text >= 0x100000u && text < 0x2000000u)
+        {
+            std::string s = readString(rdram, text, 200);
+            for (char &c : s)
+                if (c == '\n')
+                    c = '|';
+            std::fprintf(stderr, "[TEXTCALL] %06X ra=%06X \"%s\"\n", p.address, getRegU32(ctx, 31), s.c_str());
+        }
+        p.original(rdram, ctx, runtime);
+    }
+    template <int... I>
+    void installProbes(PS2Runtime &runtime, std::integer_sequence<int, I...>)
+    {
+        ((g_probes[I].original = runtime.lookupFunction(g_probes[I].address),
+          g_probes[I].original ? (void)runtime.replaceFunction(g_probes[I].address, &probeWrapper<I>) : (void)0), ...);
+    }
+}
+
 void suikoden5TextApply(PS2Runtime &runtime)
 {
     loadPatch();
-    static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] == '1'; }();
+    static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] >= '1'; }();
+    if (const char *v = std::getenv("SUIKODEN_TEXT_LOG"); v && v[0] == '2')
+        installProbes(runtime, std::make_integer_sequence<int, 7>{});
     if (g_patch.empty() && !log)
         return;
     g_original = runtime.lookupFunction(kSetScript);
