@@ -52,7 +52,9 @@ series in `patches/ps2recomp/`. Everything else is a **build-copy patch**: CMake
 file, replaces exact text with `suikoden_replace_once` (which fails when upstream changes) and
 compiles the copy (`tools/cmake/*.cmake`, entry point `runtime-integration.cmake`, included through
 `CMAKE_PROJECT_PS2RetroX_INCLUDE`). `tools/check-upstream.ps1` tries all of them against a newer
-upstream revision without touching the checkout.
+upstream revision without touching the checkout (`-Compile` also links). Upstream main has since
+re-implemented several of these areas itself (its own SPU2, threaded GS backend, IOP scheduling), so
+moving the pin is a planned merge (ROADMAP section 5, "PS2Recomp upstream move").
 
 ## Settings and switches
 

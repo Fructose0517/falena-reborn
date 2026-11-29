@@ -8,11 +8,18 @@
 #      [PATCHCHECK] line instead of stopping at the first.
 #
 #   powershell -ExecutionPolicy Bypass -File tools\check-upstream.ps1 [-Ref main|<commit>] [-Keep]
+#   powershell ... -File tools\check-upstream.ps1 -Compile   (also compile the runtime and IOP
+#       libraries and link suikoden_priority_test: finds clashes no text check sees, such as an
+#       upstream file or class with the same name as one we add; about 15 minutes)
+#   powershell ... -File tools\check-upstream.ps1 -Checkout DIR   (an existing, already patched
+#       checkout, e.g. one being re-anchored: steps 1 and 2 are skipped)
 #
 # Exit code 0 when everything applies. Run it monthly or before moving ps2recomp-revision.txt.
 param(
     [string]$Ref = "main",
-    [switch]$Keep # keep the temporary checkout and build directory
+    [switch]$Keep, # keep the temporary checkout and build directory
+    [string]$Checkout = "", # use this checkout as it is (no clone, no patch series)
+    [switch]$Compile # 4. compile and link after the configure
 )
 
 $ErrorActionPreference = "Stop"
@@ -20,10 +27,20 @@ Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $local = Join-Path $root "external\PS2Recomp"
 $work = Join-Path ([IO.Path]::GetTempPath()) "falena-upstream-check"
-$checkout = Join-Path $work "PS2Recomp"
 $build = Join-Path $work "build"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
 New-Item -ItemType Directory $work | Out-Null
+$failed = @()
+$pinned = (Get-Content (Join-Path $root "ps2recomp-revision.txt") -Raw).Trim()
+if ($Checkout) {
+    $checkout = (Resolve-Path $Checkout).ProviderPath
+    $ErrorActionPreference = "Continue" # (a checkout on another file system: git may refuse it)
+    $commit = "$(& git -C $checkout rev-parse HEAD 2>$null)".Trim()
+    $ErrorActionPreference = "Stop"
+    if (-not $commit) { $commit = "(unknown commit)" }
+    Write-Host "Checkout $checkout at $commit (pinned: $pinned)"
+} else {
+$checkout = Join-Path $work "PS2Recomp"
 
 # 1. The checkout (objects borrowed from external/PS2Recomp when it exists: a small download).
 $clone = @("clone", "--quiet", "--no-checkout")
@@ -35,11 +52,9 @@ if ($LASTEXITCODE -ne 0) { throw "git clone failed" }
 & git -c core.longpaths=true -C $checkout checkout --quiet $Ref
 if ($LASTEXITCODE -ne 0) { throw "git checkout $Ref failed" }
 $commit = (& git -C $checkout rev-parse HEAD).Trim()
-$pinned = (Get-Content (Join-Path $root "ps2recomp-revision.txt") -Raw).Trim()
 Write-Host "PS2Recomp $Ref = $commit (pinned: $pinned)"
 
 # 2. The patch series.
-$failed = @()
 $ErrorActionPreference = "Continue" # (git's messages on stderr)
 foreach ($patch in Get-ChildItem (Join-Path $root "patches\ps2recomp\*.patch") | Sort-Object Name) {
     $why = & git -C $checkout apply --whitespace=nowarn $patch.FullName 2>&1 | ForEach-Object { "$_" } |
@@ -47,6 +62,7 @@ foreach ($patch in Get-ChildItem (Join-Path $root "patches\ps2recomp\*.patch") |
     if ($LASTEXITCODE -ne 0) { $failed += "patch series: $($patch.Name) does not apply ($why)" }
 }
 $ErrorActionPreference = "Stop"
+}
 
 # 3. The build-copy patches, through a configure with the build's own options.
 $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
@@ -76,6 +92,20 @@ $checks = @($output | Select-String -Pattern '\[PATCHCHECK\] (patching .*)$' | F
 $failed += $checks | ForEach-Object { "build-copy patch: $_" }
 $errors = @($output | Select-String -Pattern 'CMake Error' | Where-Object { $_ -notmatch 'PATCHCHECK' })
 $applied = @($output | Select-String -Pattern 'every build-copy patch applies').Count -gt 0
+
+# 4. Compile and link (only when the configure finished: a stale patch already explains errors).
+if ($Compile -and $failed.Count -eq 0 -and $applied) {
+    Write-Host "Compiling the runtime and IOP libraries..."
+    $ErrorActionPreference = "Continue"
+    $compileLog = & $cmake --build $build --target suikoden_priority_test 2>&1 | ForEach-Object { "$_" }
+    $compileOk = $LASTEXITCODE -eq 0
+    $ErrorActionPreference = "Stop"
+    $compileLog | Set-Content (Join-Path $work "build.log")
+    if (-not $compileOk) {
+        $first = @($compileLog | Select-String -Pattern ': (fatal )?error |LNK[0-9]+' | Select-Object -First 5 | ForEach-Object { "$_".Trim() })
+        $failed += "compile/link failed: $($first -join ' / ') (full log: $work\build.log)"
+    }
+}
 
 Write-Host ""
 if ($failed.Count -eq 0 -and $applied) {

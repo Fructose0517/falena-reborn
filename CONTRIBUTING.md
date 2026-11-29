@@ -83,7 +83,10 @@ Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a bat
 a memory card save) with what players get and checks each: no missing translated code, frame rate,
 sound, and the picture against stored references (`--update` stores new ones). Before moving
 `ps2recomp-revision.txt`, `tools/check-upstream.ps1 -Ref <revision>` lists every one of our
-PS2Recomp changes that no longer applies, without touching the checkout.
+PS2Recomp changes that no longer applies, without touching the checkout; `-Compile` also builds and
+links the runtime and IOP libraries (name clashes), `-Checkout DIR` checks a checkout being reworked.
+A text check passing is not enough: read upstream's changes too (ROADMAP section 5, "PS2Recomp
+upstream move").
 
 In-game checks use `tools/probe.sh` (WSL): it rebuilds, runs the game with a scripted input route
 and optional diagnostics, and archives everything in `private/attempts/<name>-<NN>/`.

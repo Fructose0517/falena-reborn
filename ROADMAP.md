@@ -212,11 +212,33 @@ features until this section is done.
 | 2 | Player smoke test | One command before each release: start `FalenaReborn.exe` as players do (no `probe.sh` defaults), from states at the title, Lordlake street, a battle, a movie end and a memory card save/load; check sound (RMS), frame rate, no missing targets, pictures close to stored references (flip clock + `untilf:`) | done (`tools/smoke.sh`, DEVLOG "Player smoke test") |
 | 3 | Save states tied to their build | States carry format version 1 only; add a build fingerprint and refuse a mismatch with a clear message (resume.state, F5 states, `private/states/` after recompiles) | done (CODE section; DEVLOG "Save states tied to their build") |
 | 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | done (`aliases` in the registry; DEVLOG "Settings that survive renames") |
-| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`): upstream main needs 19 changes re-anchored; upstreaming not started |
+| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`); moving to upstream main deferred and planned below (user decision 2026-11-29: stay pinned); upstreaming not started |
 | 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | done (DEVLOG "Crash dumps") |
 | 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`); CLAUDE.md not shrunk yet |
 | 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | Dependabot done; toolset pin open (needs a clean-PC test) |
 | 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only) |
+
+### PS2Recomp upstream move (plan, user decision 2026-11-29: stay pinned until it is done)
+
+Upstream main `ccc1655` (one commit, #359, 91 changes) re-implements much of what we patch: its own
+SPU2 (`IopSpu2` in `iop_spu2.cpp`, the same names as the transformers model we add, so both cannot
+link), a threaded band-parallel CPU GS backend, IOP threads that never time-slice, RPCs held during
+`CpuSuspendIntr` and behind higher-priority IOP threads, the shared IOP arena, `SQRT.S`/sign-branch
+fixes, plus IPU, SIO2 memory card and libpad2 (DEVLOG "Upstream patch dry run"). The move is a
+merge of two forks, done area by area in a separate checkout (`private/upstream/PS2Recomp`,
+`tools/check-upstream.ps1 -Checkout DIR -Compile`); the pin moves only when every area passes. Each
+area: adopt upstream where it covers ours (fewer patches), keep ours where ours is verified, then
+EE regression, IOP tests, `tools/smoke.sh`, and the area's own check.
+
+| Area | Ours today | Approach | Check | Status |
+| --- | --- | --- | --- | --- |
+| Patch series | `0001` CDVDFSV search file | Re-applied (`--3way`, one test-header conflict) | IOP tests | done in the checkout |
+| Recompiler | `project.py` rewrites: SQRT.S, sign branches, MOVZ/MOVN, PHMADH | Drop the rewrites upstream now does; recompile into a separate generated folder and diff | generated code identical where both fix the same thing; `audit_fpu.py` | todo |
+| IOP kernel and RPC | critical sections, RPC server priority, timer period, DelayThread latency, arena leak (`iop-cd-buffer`, `iop-memory`, `iop-sif-get-other-data`) | Compare each with upstream's; keep the DelayThread latency and timer fix unless upstream matches them | palace freeze repro (`palace-iopcs`), sound timing at track changes | todo |
+| SPU2 | transformers model (`spu2.cmake`), checked against PCSX2 | Keep ours: leave upstream's out of the build (or rename), re-anchor our DMA/register hooks on upstream's new memory paths; evaluate upstream's later | title music vs the ADX decode, PCSX2 recording comparison | todo |
+| CPU GS backend | band rasteriser, GS worker, pixel-centre fix, partial barriers (`gs-parallel-raster`, `gs_async`) | Prefer upstream's threaded backend; keep only correctness fixes; it is the fallback renderer (`--cpu`) and the `--present-dump` shadow | `suikoden_gs_replay` against stored VRAM; `--cpu` street fps | todo |
+| EE stubs and pacing | `ee-gs-image` (StoreImage address), vblank 59.94 Hz, host pacing | Check upstream's libgraph/GS image/vblank re-anchor against our overrides | deterministic route pictures identical; harbour/street fps | todo |
+| New upstream subsystems | MPEG HLE, memory card HLE, raylib pad | Keep IPU, SIO2 card and libpad2 unused unless they replace ours cleanly | movie endings, memory card save/load (smoke) | todo |
 
 ### Switch registry stages
 

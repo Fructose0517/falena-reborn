@@ -8014,6 +8014,28 @@ need updating: the patch series (`0001-iop-cdvdfsv-search-file.patch`, in
 memory (2), RPC (1) and 12 in the CPU GS backend's rasteriser. Updating the pin is therefore real
 work; the report lists each text to re-anchor.
 
+**Upstream main is a second fork, not a few moved texts (2026-11-29).** A first attempt at the move
+(checkout `private/upstream/PS2Recomp` at `ccc1655`): the patch series re-applies with `git apply
+--3way` after one conflict in the IOP test helper (our `audioOutput` and upstream's CD-root
+`hostPath` both kept); 17 build-copy patches remain. Reading upstream's single commit (#359, 91
+listed changes) shows why the count understates the work: it re-implements many of the same things.
+It has its own SPU2 emulation (`ps2xIOP/src/emulator/core/iop_spu2.cpp`, class `IopSpu2`, wired into
+`IopMemory`), the same file and class names as the transformers model `tools/cmake/spu2.cmake` adds,
+so the two cannot link together; a GS CPU backend on its own thread with row bands (where our 12
+rasteriser patches sit); IOP threads that never time-slice, EE RPCs held during `CpuSuspendIntr`
+and behind higher-priority IOP threads (our two palace-freeze fixes), the IOP in 2048-cycle batches;
+the shared IOP arena; `SQRT.S` from ft and 64-bit sign-comparing branches (our `project.py`
+rewrites); and new IPU, SIO2 memory card and libpad2 emulation. The text check cannot see such
+overlaps or name clashes. User decision: stay on the pinned revision; the move is planned area by
+area (ROADMAP section 5, "PS2Recomp upstream move").
+
+`tools/check-upstream.ps1` gained `-Checkout DIR` (check an existing checkout as it is, for the
+area-by-area work) and `-Compile` (after a clean configure, build `suikoden_priority_test`, which
+compiles and links the runtime and IOP libraries, so a clash like the SPU2 one fails the check).
+Checked on the pinned revision: `-Ref e563698 -Compile` configures, compiles and links, exit 0. The
+compile step runs only once every text patch applies, so on upstream main it waits for the
+re-anchoring; it has not yet been seen catching the SPU2 clash.
+
 ## Architecture overview (2026-11-29, ROADMAP section 5 item 7)
 
 `docs/ARCHITECTURE.md`: the pipeline from the player's disc to the executable, a table of the running
