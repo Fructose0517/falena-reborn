@@ -204,7 +204,7 @@ namespace suikoden
             return;
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()).count();
-        static const bool log = suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "1");
+        static const bool log = suikodenSwitchSet(suikoden_switch::SPEECH_LOG);
         if (log)
             std::cerr << "[SPEECH] " << now << " ms: clip at sector " << lbn << ", encoding " << int(dst[4]) << std::endl;
         if (dst[4] != 0x10u && dst[4] != 0x11u)

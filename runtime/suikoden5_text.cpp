@@ -24,6 +24,7 @@
 #include "ps2_runtime.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cctype>
 #include <cstdint>
 #include <cstdio>
@@ -35,6 +36,10 @@
 #include <string>
 #include <vector>
 
+void suikodenSpeechScene(int voiced); // runtime/suikoden5_speech.cpp
+void suikodenSpeechSceneVoiced(int voiced);
+void suikodenSpeechNextLine(int voiced);
+
 namespace
 {
     constexpr uint32_t kSetScript = 0x0025B5A0u;  // (context 0x89AA80, script)
@@ -42,6 +47,11 @@ namespace
     constexpr uint32_t kEventName = 0x00493E70u;
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
+    // Text-to-speech (DEVLOG "Text-to-speech"): the script command FF B5 voices the next message
+    // (it always comes right before show-message, opcode 0x71); a scene whose script has none is
+    // not voice-acted. Set when a scene's script is set (setScriptWrapper), keyed by its event file.
+    std::string g_scriptEvent;
+    int g_scriptVoiced = -1;
     std::map<std::string, std::map<uint32_t, std::string>> g_patch; // lower-case name -> index -> Latin-1 text
     uint32_t g_buffer = 0;
     uint32_t g_bufferSize = 0;
@@ -203,6 +213,25 @@ namespace
                     std::fprintf(stderr, "[TEXT] %s: no guest memory for %u bytes\n", name.c_str(), size);
             }
         }
+        // The scene's script runs up to its message table (the event file's next section).
+        const uint32_t script = getRegU32(ctx, 5);
+        g_scriptEvent = readString(rdram, kEventName, 64);
+        g_scriptVoiced = -1;
+        if (table > script && table - script < 0x100000u && script >= 0x100000u)
+        {
+            g_scriptVoiced = 0;
+            for (uint32_t at = script; at + 2u < table; ++at)
+                if (rdram[at & 0x01FFFFFFu] == 0xFFu && rdram[(at + 1u) & 0x01FFFFFFu] == 0xB5u &&
+                    rdram[(at + 2u) & 0x01FFFFFFu] == 0x71u)
+                {
+                    g_scriptVoiced = 1;
+                    break;
+                }
+        }
+        suikodenSpeechSceneVoiced(g_scriptVoiced);
+        if (log || suikodenSwitchSet(suikoden_switch::SPEECH_LOG))
+            std::fprintf(stderr, "[TEXT] event %s: script 0x%08X, %s\n", name.c_str(), script,
+                         g_scriptVoiced < 0 ? "voice unknown" : g_scriptVoiced ? "voice-acted" : "no voice");
         g_original(rdram, ctx, runtime);
     }
 }
@@ -250,7 +279,6 @@ namespace
 
 void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text); // runtime/suikoden5_dialogue_log.cpp
 void suikoden5TextApplyReplacements(PS2Runtime &runtime);
-void suikodenSpeechScene(); // runtime/suikoden5_speech.cpp
 
 namespace
 {
@@ -265,7 +293,9 @@ namespace
         {
             g_speakerEvent = event;
             g_speaker.clear();
-            suikodenSpeechScene(); // text-to-speech: a new scene (runtime/suikoden5_speech.cpp)
+            // Text-to-speech: a new scene, voiced or not as its script said (-1: script not seen,
+            // e.g. after a state load).
+            suikodenSpeechScene(event == g_scriptEvent ? g_scriptVoiced : -1);
         }
     }
 
@@ -284,6 +314,21 @@ namespace
                 g_speaker = s;
         }
         g_nameOriginal(rdram, ctx, runtime); // waits frames inside: nothing to do after it
+    }
+
+    // Show-message command 0x24DBA0 (opcode 0x71, 2-byte message number): the dispatcher has set
+    // the argument pointer at vm+8, so the opcode is at arg-1 and a voice command FF B5 right
+    // before it at arg-3. Runs once per command: when the task resumes inside the command, the
+    // runtime enters the translated code at that PC, not this wrapper.
+    PS2Runtime::RecompiledFunction g_showMessageOriginal = nullptr;
+    void showMessageWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t arg = read32(rdram, getRegU32(ctx, 4) + 8u);
+        if (arg >= 0x100003u && arg < 0x2000000u && rdram[(arg - 1u) & 0x01FFFFFFu] == 0x71u)
+            suikodenSpeechNextLine(rdram[(arg - 3u) & 0x01FFFFFFu] == 0xFFu && rdram[(arg - 2u) & 0x01FFFFFFu] == 0xB5u ? 1 : 0);
+        else
+            suikodenSpeechNextLine(-1);
+        g_showMessageOriginal(rdram, ctx, runtime);
     }
 
     void textSetWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -321,8 +366,38 @@ namespace
     }
 }
 
+namespace
+{
+    // SUIKODEN_SPEECH_LOG=2: every event script command (dispatcher 0x25B700, DEVLOG "Scene skip"
+    // notes: opcode byte < 0xFD indexes the handler table at 0x492D0C, 0xFD-0xFF + a second byte
+    // select the extended tables), with the host time, to find the voice command.
+    PS2Runtime::RecompiledFunction g_dispatchOriginal = nullptr;
+    void dispatchWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t vm = getRegU32(ctx, 4);
+        const uint32_t script = read32(rdram, vm + 4u);
+        if (script >= 0x100000u && script < 0x2000000u)
+        {
+            char bytes[64] = {};
+            int at = 0;
+            for (uint32_t i = 0; i < 12u; ++i)
+                at += std::snprintf(bytes + at, sizeof(bytes) - at, "%02X", rdram[(script + i) & 0x01FFFFFFu]);
+            const long long ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now().time_since_epoch()).count();
+            std::fprintf(stderr, "[EVOP] %lld ms: vm %08X at %08X: %s\n", ms, vm, script, bytes);
+        }
+        g_dispatchOriginal(rdram, ctx, runtime);
+    }
+}
+
 void suikoden5TextApply(PS2Runtime &runtime)
 {
+    if (suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "2"))
+    {
+        g_dispatchOriginal = runtime.lookupFunction(0x0025B700u);
+        if (g_dispatchOriginal)
+            runtime.replaceFunction(0x0025B700u, &dispatchWrapper);
+    }
     suikoden5TextApplyReplacements(runtime);
     // Dialogue log capture, on unless SUIKODEN_DIALOGUE_LOG=0. Installed after the
     // SUIKODEN_TEXT_LOG=2 probes, so it chains to them.
@@ -331,6 +406,9 @@ void suikoden5TextApply(PS2Runtime &runtime)
     g_nameOriginal = runtime.lookupFunction(0x00252190u);
     if (g_nameOriginal)
         runtime.replaceFunction(0x00252190u, &nameWrapper);
+    g_showMessageOriginal = runtime.lookupFunction(0x0024DBA0u);
+    if (g_showMessageOriginal)
+        runtime.replaceFunction(0x0024DBA0u, &showMessageWrapper);
     g_textSetOriginal = runtime.lookupFunction(kTextSet);
     if (g_textSetOriginal)
         runtime.replaceFunction(kTextSet, &textSetWrapper);
@@ -344,8 +422,7 @@ void suikoden5TextApplyReplacements(PS2Runtime &runtime)
     static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::TEXT_LOG); return v && v[0] >= '1'; }();
     if (const char *v = suikodenSwitch(suikoden_switch::TEXT_LOG); v && v[0] == '2')
         installProbes(runtime, std::make_integer_sequence<int, 7>{});
-    if (g_patch.empty() && !log)
-        return;
+    // (installed even without replacements: text-to-speech reads the scene's script there)
     g_original = runtime.lookupFunction(kSetScript);
     if (g_original == nullptr)
     {

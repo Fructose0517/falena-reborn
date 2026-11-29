@@ -8214,3 +8214,34 @@ Second listening (user, `listen-2167`, `pre-lordlake`), three remarks:
   settings). The runs `dlog-pre-lordlake-2038` and `-2040` (2026-11-28, before the switch fixes and
   text-to-speech) show 24-38 ms at the same place, so it is not new; listed under ROADMAP Known
   issues.
+
+**The script says which lines are voiced** (user request: right in every cutscene, from its first
+line). Found with `SUIKODEN_SPEECH_LOG=2`, which logs every event script command (`[EVOP]`, a wrapper
+on the dispatcher `0x25B700`):
+- `evop-pre-lordlake-2170`: each line is shown by opcode `0x71` (handler `0x24DBA0`, the
+  show-message command; 2-byte message number: `71 41 00` = entry 0x41, "Please continue..."), and
+  every voiced one is preceded by the extended command `FF B5` (no arguments); "Arshtat..."
+  (`71 4D 00`) is not.
+- The clip path, followed down from CRI's error strings in the ELF (`cri-pre-lordlake-2172` to
+  `-2174`, temporary probes, removed): `ADXF_OpenAfs` (`0x2A03B8`, through `0x2A0370`) opens entry
+  0x114 = 276 = `PC009C_016_R` for that line, then 0x115, 0x116 for the next voiced ones, from a
+  voice task at `0x271140` (it resumes into itself, reached only indirectly). `adxt_StartAfs`
+  (`0x2ABBE8`) is music only (`startafs-pre-lordlake-2171`: never called for a line). So `FF B5`
+  queues the next clip of the scene's sequence.
+- Offline, over the 1,893 event files with a script (`tools/text_dump.py`'s parser): `FF B5` occurs
+  1,749 times, always right before `0x71`, in 138 files; the palace file `EV000_0_800_00R01.ROM`
+  has 19. The archive has 4,109 AHX clips; the rest are not event dialogue (battle voices and
+  others, not checked).
+
+Now: `showMessageWrapper` (`0x24DBA0`) reads the two bytes before the opcode (the dispatcher left
+the argument pointer at vm+8) and marks the line voiced or not; the scene loader's script setter
+(`0x25B5A0`, now always wrapped) scans the script up to the message table for `FF B5 71` and marks
+the scene voice-acted (`[TEXT] event ...: voice-acted / no voice`). A line marked by the script is
+decided at once (no 0.4 s wait); the clip rule stays for lines and scenes the script did not
+reach (a state loaded inside a scene, text shown by other commands).
+`speech-script-pre-lordlake-2175`: the palace lines decided from the script (the state was saved
+inside the scene, so the scene came from the clips), the Lordlake flashback's script scanned at
+load (`ev056_0_000_00r00.rom: voice-acted`) and its lines decided from it, each before its clip
+arrived (-3 to -12 s for the previous clip). `speech-script-talgeyl-2176`: the field lines marked
+unvoiced and read. Not yet seen: an unvoiced scene's script scanned at its load (the probes start
+from states inside scenes).

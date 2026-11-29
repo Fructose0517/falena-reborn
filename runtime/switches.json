@@ -333,6 +333,6 @@
   {"name": "SUIKODEN_WINDOW_SHOT", "tier": "debug", "about": "SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp)"},
   {"name": "SUIKODEN_STATE_ANY_BUILD", "tier": "debug", "about": "1: load a save state made by a build with other translated code (DEVLOG \"Save states tied to their build\"; runtime/suikoden5_savestate.cpp)."},
   {"name": "SUIKODEN_CRASH_TEST", "tier": "debug", "about": "1: crash on purpose 5 s after start, to check the minidump and \"Report a problem\" (DEVLOG \"Crash dumps\"; runtime/suikoden5_profiler.cpp)."},
-  {"name": "SUIKODEN_SPEECH_LOG", "tier": "debug", "about": "1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp)."}
+  {"name": "SUIKODEN_SPEECH_LOG", "tier": "debug", "about": "1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp); 2 also every event script command ([EVOP], runtime/suikoden5_text.cpp)."}
  ]
 }

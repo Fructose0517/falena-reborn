@@ -4,14 +4,16 @@
 //
 // Lines come from the dialogue log's capture (runtime/suikoden5_text.cpp -> suikodenDialogueLogAdd,
 // runtime/suikoden5_dialogue_log.cpp), already expanded by the game and in its Latin-1. A line the
-// game voices is not read: voice clips are AHX clips of the voice archive, counted as the disc reads
-// them (tools/cmake/disc-voices.h, discVoicesNoteClip). The game reads a line's clip around the
-// moment it shows the line, so a line waits kSettleMs, then counts as voiced when a clip started
-// between kBeforeMs before it and that moment. A new line stops the one being read.
-// Suikoden V voices only part of its cutscenes: in the default mode (1) no line is read in a scene
-// (one event file, suikodenSpeechScene from runtime/suikoden5_text.cpp) where a clip has played,
-// so the voice never alternates with the game's actors (user report: Sialeeds' unvoiced lines
-// between voiced ones). "all" reads every unvoiced line.
+// game voices is not read. The event script says which ones: the command FF B5 right before a
+// show-message (opcode 0x71) plays the next voice clip (suikodenSpeechNextLine), and a scene's
+// script without any FF B5 is not voice-acted (suikodenSpeechSceneVoiced, read when the scene's
+// script is set). Where the script was not seen (text shown another way, a scene entered by a
+// save state), the voice clips the disc reads decide (tools/cmake/disc-voices.h,
+// discVoicesNoteClip): the line waits kSettleMs and counts as voiced when an AHX clip started
+// between kBeforeMs before it and then. A new line stops the one being read.
+// Suikoden V voices only part of its cutscenes: in the default mode (1) no line is read in a
+// voice-acted scene, so the reading never alternates with the game's actors (user report:
+// Sialeeds' unvoiced lines between voiced ones). "all" reads every unvoiced line.
 //
 // Speech uses Windows' own voices (SAPI) on its own thread: the game never waits for it. The voice
 // is the first English one installed (englishVoice), Windows' default voice when there is none. SUIKODEN_SPEECH_LOG=1 prints each decision ([SPEECH]).
@@ -49,6 +51,7 @@ namespace
         std::wstring say;
         std::string shown; // for the log
         int64_t at = 0;    // when the game showed it
+        int script = -1;   // the script's FF B5: 1 voiced, 0 not, -1 unknown
         uint64_t clips = 0;
         uint64_t id = 0;
     };
@@ -60,6 +63,8 @@ namespace
     bool g_started = false;
     std::atomic<int> g_enabled{-1}; // -1: not read yet, 0 off, 1 unvoiced scenes, 2 every unvoiced line
     std::atomic<uint64_t> g_sceneClips{0}; // clip count when the current scene's event file was loaded
+    std::atomic<int> g_sceneVoiced{-1};    // the scene's script: 1 voice-acted, 0 not, -1 unknown
+    int g_nextLine = -1;                   // EE thread: the show-message command's FF B5
     std::atomic<int> g_rate{0};     // SAPI -10..10
     std::string g_lastSpeaker;      // EE thread only
 
@@ -72,7 +77,7 @@ namespace
 
     bool logging()
     {
-        static const bool log = suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "1");
+        static const bool log = suikodenSwitchSet(suikoden_switch::SPEECH_LOG);
         return log;
     }
 
@@ -195,9 +200,11 @@ namespace
             voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
             // Wait until the game has had time to start the line's voice clip (a newer line restarts
             // the wait).
+            // (the script already said whether the line is voiced: no need to wait for its clip)
             const uint64_t id = g_line.id;
-            while (g_line.id == id && nowMs() < g_line.at + kSettleMs)
-                g_wake.wait_for(lock, std::chrono::milliseconds(g_line.at + kSettleMs - nowMs()));
+            const int64_t settle = g_line.script >= 0 ? 0 : kSettleMs;
+            while (g_line.id == id && nowMs() < g_line.at + settle)
+                g_wake.wait_for(lock, std::chrono::milliseconds(g_line.at + settle - nowMs()));
             if (g_line.id != id)
                 continue;
             done = id;
@@ -205,13 +212,16 @@ namespace
             lock.unlock();
             const uint64_t clips = suikoden::discVoiceClipCount().load();
             const int64_t clipAt = suikoden::discVoiceClipMs().load();
-            const bool voiced = clips != line.clips || (clips != 0u && clipAt >= line.at - kBeforeMs);
-            const bool voicedScene = !voiced && clips != g_sceneClips.load();
+            const bool voiced = line.script >= 0 ? line.script == 1
+                                                 : clips != line.clips || (clips != 0u && clipAt >= line.at - kBeforeMs);
+            const int scene = g_sceneVoiced.load();
+            const bool voicedScene = !voiced && (scene == 1 || (scene < 0 && clips != g_sceneClips.load()));
             const int mode = g_enabled.load();
             const bool read = !voiced && mode != 0 && (mode == 2 || !voicedScene);
             if (logging())
-                std::fprintf(stderr, "[SPEECH] %s (last clip %lld ms from the line): \"%s\"\n",
+                std::fprintf(stderr, "[SPEECH] %s (%s; last clip %lld ms from the line): \"%s\"\n",
                              voiced ? "voiced, not read" : voicedScene && mode != 2 ? "unvoiced in a voiced scene, not read" : "read",
+                             line.script >= 0 ? (scene >= 0 ? "script" : "script line, scene from clips") : scene >= 0 ? "script scene, line from clips" : "clips",
                              clips ? (long long)(clipAt - line.at) : 0LL, line.shown.c_str());
             if (read)
             {
@@ -256,19 +266,33 @@ void suikodenSpeechLine(const std::string &speaker, const std::string &text)
             c = ' ';
     g_line.at = nowMs();
     g_line.clips = suikoden::discVoiceClipCount().load();
+    g_line.script = g_nextLine;
+    g_nextLine = -1;
     g_line.id = ++g_lineId;
     if (logging())
         std::fprintf(stderr, "[SPEECH] %lld ms: line \"%s\"\n", (long long)g_line.at, g_line.shown.c_str());
     g_wake.notify_all();
 }
 
-// PC Settings (runtime/suikoden5_menu.cpp, window thread).
-// EE thread (runtime/suikoden5_text.cpp): another event file was loaded, a new scene.
-void suikodenSpeechScene()
+// EE thread (runtime/suikoden5_text.cpp). The first line of another event file: a new scene,
+// voice-acted or not as its script said (-1: its script was not seen).
+void suikodenSpeechScene(int voiced)
 {
     g_sceneClips = suikoden::discVoiceClipCount().load();
+    g_sceneVoiced = voiced;
+}
+// A scene's script was set (also when the same event file is entered again).
+void suikodenSpeechSceneVoiced(int voiced)
+{
+    g_sceneVoiced = voiced;
+}
+// The show-message command about to show a line: 1 the script voices it, 0 not, -1 unknown.
+void suikodenSpeechNextLine(int voiced)
+{
+    g_nextLine = voiced;
 }
 
+// PC Settings (runtime/suikoden5_menu.cpp, window thread).
 // mode: 0 off, 1 unvoiced scenes, 2 every unvoiced line (the setting's choices in order).
 void suikodenSpeechSet(int mode)
 {

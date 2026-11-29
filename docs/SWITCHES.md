@@ -192,7 +192,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_SHOW_DUMP_CROP` | SUIKODEN_SHOW_DUMP_CROP=X,Y,W,H (fractions of the picture): keep that region at full resolution instead of the 640-wide picture (thin lines vanish when shrunk). (runtime/suikoden5_framegen.cpp) |
 | `SUIKODEN_SKIP_LOG` | 1: log of the hold-Start cutscene skip presses (runtime/suikoden5_turbo.cpp). |
 | `SUIKODEN_SKIP_TEST` | SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls (the filter runs ~6 times per game pad read). (runtime/suikoden5_turbo.cpp) |
-| `SUIKODEN_SPEECH_LOG` | 1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp). |
+| `SUIKODEN_SPEECH_LOG` | 1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp); 2 also every event script command ([EVOP], runtime/suikoden5_text.cpp). |
 | `SUIKODEN_SPEED` | SUIKODEN_SPEED=N, 1-16): host-time deadlines (VBlank, alarms, timers) are compressed N times, so emulated time runs up to N times faster when the host keeps up. (tools/cmake/runtime-integration.cmake) |
 | `SUIKODEN_SPU2` | SUIKODEN_SPU2=0 off; SUIKODEN_AUDIO=0 keeps the device closed (runtime/suikoden5_audio.cpp) |
 | `SUIKODEN_SPU2_DMALOG` | SUIKODEN_SPU2_DMALOG=1: every start and stop of SPU2 DMA (DEVLOG \"Sound: SPU2 model\"). (tools/cmake/spu2.cmake) |
