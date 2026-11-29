@@ -1,0 +1,82 @@
+# How Falena Reborn fits together
+
+A map for new contributors: what each part does, where it lives and which DEVLOG section explains
+it. The DEVLOG ([docs/DEVLOG.md](DEVLOG.md)) holds the evidence for every claim; cite its sections
+as `DEVLOG "Section title"`. For the rules of changing things, see [CONTRIBUTING](../CONTRIBUTING.md).
+
+## From the disc to the game
+
+```
+player's ISO ──► tools/project.py prepare ──► private/game/  (boot ELF SLUS_212.91, DATA.PAK, MODULES, OVL/)
+                  (ISO 9660, SYSTEM.CNF and ELF hash checked)
+boot ELF + address-lists/ ──► PS2Recomp (ps2xRecomp) ──► private/generated/*.cpp  (one C++ function per
+                  guest function; tools/project.py recompile applies our translation fixes)
+OVL/*.ROM ──► tools/overlays.py + recompile-overlay ──► private/generated-ovl/<overlay>/
+generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► FalenaReborn.exe
+```
+
+- **Static recompilation.** The game's MIPS (Emotion Engine) code is translated ahead of time into
+  C++ (`private/generated/`, never committed: it is derived from the game). Function boundaries come
+  from Ghidra (`tools/ghidra/`, exported to `address-lists/`). `tools/project.py` rewrites known
+  translator mistakes after every recompile (SQRT.S operands, MOVZ/MOVN, soft-float libm stubs...:
+  DEVLOG "Cause found and fixed: SQRT.S operand", "Elliptical shadows: wrong-ABI libm stubs").
+  `tools/analysis/audit_fpu.py` checks every translated FPU instruction against its word.
+- **Overlays.** `OVL/*.ROM` are LZSS-packed code loaded at `0xA51600` (battle, menus...). Each is
+  recompiled on its own; the runtime picks the table by the overlay id (`runtime/suikoden5_overlays.cpp`,
+  DEVLOG "Overlays").
+- **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`)
+  runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
+  is distributed (DEVLOG "Setup for players", "Building from the ISO alone").
+
+## The running game
+
+| Piece | What it does | Where |
+| --- | --- | --- |
+| EE (game) thread | Runs the translated functions. A dispatcher resumes guest PCs through a function table; translated code returns to it at checkpoints, where the scheduler charges EE cycles (counted per basic block), runs timers, VBlank and interrupts | PS2Recomp runtime + `tools/cmake/runtime-integration.cmake`; DEVLOG "Forest speed: split functions and EE cycle charge" |
+| Game-specific overrides | Guest functions replaced by C++ (`runtime.replaceFunction`): MPEG end, pad, heap, frame interval, widescreen, options page, battle hint... | `runtime/suikoden5_overrides.cpp` and the feature files |
+| IOP | The PlayStation 2's second processor, emulated: the game's own IOP modules (CRI ADX, sound driver, CD service) run on an R3000 interpreter driven by EE cycles; RPCs bridge the two | `external/PS2Recomp/ps2xIOP` + `tools/cmake/iop-*.cmake`; DEVLOG "Palace freeze: IOP critical sections", "Palace freeze: RPC server priority" |
+| Sound | An SPU2 model (from transformers-armada-recomp) under the IOP, played through raylib | `third_party/transformers-armada-recomp/spu2`, `runtime/suikoden5_spu2_glue.cpp`, `runtime/suikoden5_audio.cpp`; DEVLOG "Sound: SPU2 model" |
+| VU1 / VIF / DMA | Vector unit 1 programs (the 3D transform) through a JIT, with an exact interpreter as reference; VIF unpack and PATH3 ordering | `tools/cmake/vu1-*.cmake`, `vif-unpack-log.cmake`, `third_party/.../vu1`; DEVLOG "Harbour speed", "PATH3 window order" |
+| GS (graphics) | The game's GIF packets go to paraLLEl-GS (Vulkan) on a worker thread; a CPU rasteriser remains as fallback and reference | `runtime/suikoden5_pgs.cpp`, `runtime/suikoden5_gs_async.cpp`, `tools/cmake/parallel-gs.cmake`; DEVLOG "GPU renderer: paraLLEl-GS" |
+| Window | raylib/OpenGL window: picture latch at VBlank, FSR 1 upscaling, colour pass, 16:9 handling, overlays (dialogue log, quit dialog, toasts) | `tools/cmake/runtime-integration.cmake` (window loop), `runtime/suikoden5_upscale.cpp`, `suikoden5_colour.cpp`, `suikoden5_widescreen_*.cpp`, `suikoden5_game_ui.cpp` |
+| Frame interpolation | Optional in-between pictures drawn from GS packets on a second paraLLEl-GS instance | `runtime/suikoden5_interp.cpp`, `suikoden5_framegen.cpp`; DEVLOG "Frame interpolation from GS packets" |
+| Movies | MPEG decode as HLE (FFmpeg) behind the game's own libmpeg calls | `tools/cmake/ee-mpeg-nodata.cmake`; DEVLOG "The boat scene is a movie background" |
+| Disc | Reads from the player's ISO through the disc's own CD service | `tools/cmake/ee-cd-image.cmake`, `experimental-cdvd-service.cmake`, `iop-cd-buffer.cmake` |
+| Memory card | A folder per card; saves are the game's own files | `private/game/mc0`; DEVLOG "Memory card saves" |
+| Save states | Whole-machine snapshots at clean checkpoints (debug tool, F5/F9, probes) | `runtime/suikoden5_savestate.cpp`, `runtime/savestate/`; DEVLOG "Save states" |
+
+## Changing PS2Recomp without forking it
+
+`external/PS2Recomp` stays at the revision in `ps2recomp-revision.txt` plus the small committed
+series in `patches/ps2recomp/`. Everything else is a **build-copy patch**: CMake reads an upstream
+file, replaces exact text with `suikoden_replace_once` (which fails when upstream changes) and
+compiles the copy (`tools/cmake/*.cmake`, entry point `runtime-integration.cmake`, included through
+`CMAKE_PROJECT_PS2RetroX_INCLUDE`). `tools/check-upstream.ps1` tries all of them against a newer
+upstream revision without touching the checkout.
+
+## Settings and switches
+
+Every `SUIKODEN_*` variable is declared once in `runtime/switches.json` with a tier: **player** (PC
+Settings, settings.ini, RecompLauncher), **experimental** (settings.ini only), **system** (set by
+the setup or launcher), **debug** (development builds only). `tools/switches.py` generates the PC
+Settings model, the launcher's settings, the reader's constants and [SWITCHES.md](SWITCHES.md);
+code reads them with `suikodenSwitch(suikoden_switch::NAME)` (`runtime/suikoden5_switch.h`).
+`settings.ini` (in the data folder, `runtime/suikoden5_paths.h`) is applied to the environment at
+startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
+
+## Development builds and debugging
+
+- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...)
+  and debug switches. Player builds have neither.
+- `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and
+  archives everything in `private/attempts/<name>-<NN>/` (the evidence the DEVLOG cites). Start from
+  save states (`--load`), use the flip clock for reproducible runs, and the game's own debug room
+  (`--warp AREA:MAP`) to reach any map.
+- Diagnostic switches (watchpoints, GS/VU1/IOP logs, dumps) are listed in [SWITCHES.md](SWITCHES.md).
+
+## Tests
+
+- `tests/*.py`: Python tests (CI on every push), including the switch registry's consistency.
+- `tests/iop-cd-buffer`: IOP tests on Linux (`cmake --build build/iop-cd-buffer && ctest ...`).
+- `suikoden_priority_test.exe` (Windows build): the EE kernel regression test.
+- `suikoden_vu1_replay`, `suikoden_gs_replay`: replay recorded VU1 calls or GS streams and compare.

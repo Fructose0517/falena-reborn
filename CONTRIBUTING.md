@@ -27,6 +27,8 @@ and fixed) is in [docs/DEVLOG.md](docs/DEVLOG.md); code comments cite its sectio
 
 ## Layout
 
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the parts fit together.
+
 | Path | What it is |
 | --- | --- |
 | `runtime/` | The game-side C++ added to PS2Recomp's runtime: overrides, renderer glue (paraLLEl-GS), widescreen, frame interpolation, sound, save states, settings, in-game PC options |
@@ -50,14 +52,16 @@ For day-to-day work:
 
 ```powershell
 .\tools\build-windows.ps1 -Stage Tools      # the recompiler, once
-.\tools\build-windows.ps1 -Stage Runtime -DebugKeys   # configure and build the game, with the development keys
+.\tools\build-windows.ps1 -Stage Runtime -Dev   # configure and build the game as a development build
 .\tools\rebuild-windows.ps1                 # incremental rebuild of a configured build
 ```
 
-`-DebugKeys` compiles the development hotkeys into the game: F1 debug menu, F4/Space fast-forward
-(with `SUIKODEN_DEBUG=1`, which `tools/probe.sh` sets), F5/F9 save and load a state, F6 upscaler and
-F7 frame generation toggles. Player builds (`setup.ps1`, the setup window) leave them out; F3 (frame
-rate) and F11 (full screen) are in every build.
+`-Dev` (CMake `FALENA_DEV`; `-DebugKeys` is its old name) makes a development build: the hotkeys
+(F1 debug menu, F4/Space fast-forward, F5/F9 save and load a state, F6 upscaler, F7 frame
+generation) and every debug-tier switch of `runtime/switches.json`. Player builds (`setup.ps1`, the
+setup window) leave all of that out and read debug switches as unset; F3 (frame rate) and F11 (full
+screen) are in every build. `tools/probe.sh` sets only debug switches by default and runs without
+settings.ini (`--settings user|none|FILE`; `--free` runs use the player's file).
 
 The analysis side (Python, Ghidra, `tools/probe.sh`) is developed under WSL; the build always runs
 with MSVC on Windows, driven from WSL through `powershell.exe` (run it from a Windows directory, not
@@ -74,6 +78,12 @@ cmake -S tests/iop-cd-buffer -B build/iop-cd-buffer -G Ninja && cmake --build bu
 
 `suikoden_priority_test.exe` in the Windows build directory is the EE kernel regression test, and
 `suikoden_vu1_replay` replays recorded VU1 calls against the reference interpreter.
+
+Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a battle, a movie ending,
+a memory card save) with what players get and checks each: no missing translated code, frame rate,
+sound, and the picture against stored references (`--update` stores new ones). Before moving
+`ps2recomp-revision.txt`, `tools/check-upstream.ps1 -Ref <revision>` lists every one of our
+PS2Recomp changes that no longer applies, without touching the checkout.
 
 In-game checks use `tools/probe.sh` (WSL): it rebuilds, runs the game with a scripted input route
 and optional diagnostics, and archives everything in `private/attempts/<name>-<NN>/`.

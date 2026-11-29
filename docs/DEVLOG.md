@@ -7901,3 +7901,141 @@ Python tests pass; `registry-b-2122` (settings file with 4:3, 60 fps, Vibrant, f
 counter, 2x) applied all five ("[SETTINGS] 5 setting(s)", the page shows them, captures at 1280x896,
 SPU2 model on).
 
+### Switch registry, stage C: debug switches and development builds (2026-11-29)
+
+- **All debug reads through the reader.** 217 reads in 36 files (runtime and build patches) now use
+  `suikodenSwitch(suikoden_switch::NAME)`. The reader header is force-included (`/FI`, `-include`)
+  in `ps2_runtime` and `ps2_iop`, whose patched upstream files the build-copy patches fill with
+  switch reads. MSVC misread `/FI//wsl.localhost/...`; the native `\\wsl.localhost\...` path works.
+  One read stays a plain `getenv`: `SUIKODEN_HD_RENDERED` in the paraLLEl-GS patch (a separate
+  library; debug only, so the test allows it).
+- **`FALENA_DEV`.** `tools/build-windows.ps1 -Dev` (old name `-DebugKeys`; CMake `FALENA_DEBUG_KEYS`
+  still counts, so configured build folders keep working) defines it. Without it, the reader
+  returns "" for every debug switch: a stray variable or settings.ini line cannot reach a player
+  build. It also replaces `SUIKODEN_DEBUG`, which is gone: development builds always have the F1
+  menu, F4/Space fast-forward and the detailed frame-rate line; `SUIKODEN_QUIT_CONFIRM=0` (a debug
+  switch) works only there.
+- **Re-tiered.** `SUIKODEN_PGS` (CPU renderer for a GPU problem), `SUIKODEN_AUDIO` (no sound device),
+  `SUIKODEN_ASPECT` and `SUIKODEN_DIALOGUE_LOG` became experimental: a player may need them, and
+  player builds keep honouring experimental switches.
+- **Descriptions.** Every debug switch has an "about" line in `runtime/switches.json` (and
+  `docs/SWITCHES.md`): 135 taken from the code comment that states the switch's value, with the file
+  it comes from, 29 written from the code.
+- **`tools/probe.sh`** no longer exports `SUIKODEN_DEBUG`, `SUIKODEN_RESUME=0` or
+  `SUIKODEN_SPU2=1` (the defaults), and runs without settings.ini unless `--settings user|FILE` (or
+  `--free`, which uses the player's file): probes see what players get. Before, probes read the
+  developer's settings.ini, so captures showed x3 battle speed and Vibrant colours.
+- **Tests** (`tests/test_switches.py`, 11): the setup, launcher manifest, `play.ps1` and `setup.ps1`
+  use no debug switch; a small program compiled with and without `FALENA_DEV` shows that only the
+  development build reads a debug switch (`|1` against `0|1`; runs in CI with g++).
+
+Checked: full development build (1,377 steps, `FALENA_DEV` from the old option), EE regression test,
+Linux IOP tests 3/3, 53 Python tests. Probes still run their scripts (only possible when debug
+switches are read).
+
+## Save states tied to their build (2026-11-29, ROADMAP section 5 item 3)
+
+A save state stores resume PCs and return addresses into the translated code. After a recompile
+with other address lists, those can lose their entry points; the state then loads but the game
+fails later. New states carry a `CODE` section: a hash of every guest address with a translated
+function (0x100000-0x800000, through `PS2Runtime::hasFunction`). A state whose hash differs is
+refused before anything is applied: "state made by a build with other translated code (a recompile
+since): load it in that build, or make a new state". Quick resume ignores such a file. States
+without the section (all made before) still load. `SUIKODEN_STATE_ANY_BUILD=1` (debug) loads one
+anyway.
+
+The walk over 1.8 million slots takes ~0.7 s, so it runs on a background thread from the first
+dispatcher hook (a `std::thread` with a promise: MSVC's `std::async` needs the Concurrency Runtime,
+which this build does not link). Saves cost what they did (741 ms to the WSL attempt folder,
+against 706-857 ms in earlier runs: the 44 MB write).
+
+Checked (`stagec-state-2123`, `-2125`, `-2126`): an old state loads; a new one saves with its
+`CODE` value and loads again; a copy with one byte of the hash changed is refused with the message
+above.
+
+## Settings that survive renames (2026-11-29, ROADMAP section 5 item 4)
+
+A switch in `runtime/switches.json` can list `"aliases"` (its former names). `tools/switches.py`
+writes them to `suikoden_switch::kAliases`; at startup `runtime/suikoden5_settings.cpp` applies a
+settings.ini line under an old name to the new one, and copies a variable set under an old name
+when the new one is unset. The settings writer (`runtime/suikoden5_menu.cpp`) replaces old-name
+lines too, so the file does not keep both. No switch has been renamed yet; the registry's check
+rejects an alias that repeats a name.
+
+## Dependabot (2026-11-29, ROADMAP section 5 item 8)
+
+`.github/dependabot.yml` asks for monthly pull requests for the GitHub Actions and the pinned Python
+packages (`requirements.txt`), grouped. The toolchain the setup installs is not pinned yet: winget
+installs the current Visual Studio 2022 Build Tools and Python 3.12; pinning the MSVC toolset needs
+a test on a clean PC (sandbox), left open.
+
+## Player smoke test (2026-11-29, ROADMAP section 5 item 2)
+
+`tools/smoke.sh [-B] [--update] [SCENE...]` runs five short probes with what players get (probes
+now set only debug switches and read no settings.ini) and checks each automatically:
+
+| Scene | From | Checked |
+| --- | --- | --- |
+| title | boot, intro skipped | reaches the title |
+| street | `user-lordlake-savepoint`, a walk | the field |
+| battle | `user-battle`, auto battle | battle |
+| movie | `pre-boat` with `SUIKODEN_MOVIE_SWAP=MOV1_05E` | "program end code" in the log |
+| memcard | `user-lordlake-savepoint`, the game's own save | 4 memory card writes; the card is backed up first and restored after, also on interrupt |
+
+Every scene: no missing translated function and no unhandled RPC (probe summary), median frame
+rate at least 25 flips/s (`SUIKODEN_FPS=1`: the lowest 2-second sample dips at loads, movie
+starts and scene changes, as on the PS2), sound for all but the save (`SUIKODEN_SPU2_STATS` rms
+> 100), a capture that is not blank, and its PSNR against `private/reference/smoke/<scene>.png`
+(at least 18 dB; `--update` stores new references). Scripts run on the flip clock, so presses land
+on the same game frame each run.
+
+Two adjustments from the first runs: a minimum frame rate failed four scenes on load dips alone
+(street 9.5 flips/s for one sample, median 30), so the median counts; and the street scene first
+used `lordlake-street-spu2`, which runs into a palace cutscene whose camera and mouths make a few
+frames of drift visible (17.7 dB against its own reference), so it now walks in the Lordlake field.
+
+Results (`smoke-*-2142..2149`): all five pass; medians 59.9 (title, battle) and 30.0 flips/s; PSNR
+against the references 65 (title), 47.6 and 52.1 (field, two runs), 32 (battle), 34 (movie), 41 dB
+(save screen, its clock differs). The memory card was the player's single save after every run.
+
+## Upstream patch dry run (2026-11-29, ROADMAP section 5 item 5)
+
+`tools/check-upstream.ps1 [-Ref main|<commit>] [-Keep]` checks our PS2Recomp changes against another
+upstream revision without touching `external/` or the build: a temporary clone (objects borrowed
+from `external/PS2Recomp` when possible), the committed patch series applied with `git apply`, then a
+CMake configure (no compile) with `SUIKODEN_PATCH_CHECK=ON`. In that mode `suikoden_replace_once`
+(`tools/cmake/iop-cd-buffer.cmake`) reports each text it cannot find, or finds twice, as a
+`[PATCHCHECK]` line and carries on; a deferred summary fails the configure once with the count.
+Outside the check, its error now names the text (it only said "expected text not found").
+
+Pinned revision `e563698`: everything applies. Upstream main `ccc1655` (2026-11-29): 19 changes
+need updating: the patch series (`0001-iop-cdvdfsv-search-file.patch`, in
+`ps2xIOP/tests/iop_compat_test_support.h`) and 18 build-copy patches: the IOP emulator (3), IOP
+memory (2), RPC (1) and 12 in the CPU GS backend's rasteriser. Updating the pin is therefore real
+work; the report lists each text to re-anchor.
+
+## Architecture overview (2026-11-29, ROADMAP section 5 item 7)
+
+`docs/ARCHITECTURE.md`: the pipeline from the player's disc to the executable, a table of the running
+parts (EE thread and dispatcher, overrides, IOP, sound, VU1/VIF, GS, window, interpolation, movies,
+disc, memory card, save states) with their files and DEVLOG sections, how PS2Recomp is changed
+without forking it, the switch registry, development builds and the tests. Every DEVLOG section and
+path it cites was checked to exist. Linked from `docs/README.md` and CONTRIBUTING.
+
+## Crash dumps (2026-11-29, ROADMAP section 5 item 6)
+
+The always-on crash logger in `runtime/suikoden5_profiler.cpp` (stack to stderr on `abort()` and
+unhandled exceptions) now also writes a minidump: `MiniDumpNormal | MiniDumpWithThreadInfo` (thread
+stacks, registers, modules; not the 32 MB of game RAM) to `<data folder>\crashes\FalenaReborn-
+DATE-TIME.dmp`. The folder is prepared at start (the 5 newest earlier dumps kept), so the handler
+only formats a name. The setup's "Report a problem" and "Only collect logs" add the 3 newest dumps
+to the zip (`launcher/FalenaSetup/LogCollector.cs`), and the window's note says crash reports are
+included. With symbols (the build's `.pdb`) a dump opens in Visual Studio or WinDbg at the
+crashing line.
+
+`SUIKODEN_CRASH_TEST=1` (debug) crashes a worker thread 5 s after start. Checked
+(`crash-test-2150`, data folder in a temporary place): access violation logged with its stack, a
+795 KB dump written. The setup side: a local .NET 6 build of the setup exe, `--collect-logs` on a
+temporary install and data folder with one dump, made a zip with `logs/play-test.log`,
+`crashes/FalenaReborn-....dmp` and `system.txt`.
+

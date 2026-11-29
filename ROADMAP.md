@@ -120,7 +120,7 @@ Windows (RTX 4070, Arc). This PC: RTX 5070 Ti, Vulkan 1.4.
 | --- | --- | --- |
 | Internal resolution x2/x3/x4 | paraLLEl-GS x16: 2560x1792 (4x) output by default, FSR 1 to the window (DEVLOG "4x output", "Upscaling: FSR 1"); flat 2D stays at native detail | done |
 | Widescreen (16:9, 21:9) | 16:9 is the default (4:3 in PC Settings): camera from the PCSX2 pnach, 2D kept as a centred 4:3 layer, movies pillarboxed, backdrops widened (DEVLOG "Display aspect and widescreen", "Widescreen: the Sol-Falena backdrop"); 21:9 todo | 16:9 done; 21:9 todo |
-| Battle speed-up x2/x3 (user decision 2026-11-25) | L2 in battles cycles normal/x2/x3, remembered in settings.ini; fast-forward is debug-only (`SUIKODEN_DEBUG=1`); sound keeps its pitch and real-time speed (IOP on measured speed). Hint: a row of the battle's own command menu at the bottom right, "L2/LT/Shift Speed xN" by device, "Button prompts" setting; shown only with the main command menu, checked against submenus, Bribe, Retreat and the victory screen (DEVLOG "Battle speed") | done; x3 host-limited (~2.5x) |
+| Battle speed-up x2/x3 (user decision 2026-11-25) | L2 in battles cycles normal/x2/x3, remembered in settings.ini; fast-forward is development-build only (`FALENA_DEV`); sound keeps its pitch and real-time speed (IOP on measured speed). Hint: a row of the battle's own command menu at the bottom right, "L2/LT/Shift Speed xN" by device, "Button prompts" setting; shown only with the main command menu, checked against submenus, Bribe, Retreat and the victory screen (DEVLOG "Battle speed") | done; x3 host-limited (~2.5x) |
 | Dynamic shadows (user idea, 2026-11-26) | Dropped (user decision 2026-11-27): it changes the game's original lighting and look | dropped |
 | Third-person camera (user idea, 2026-11-26) | Dropped (user decision 2026-11-27): it alters the game's original direction (fixed, composed views) | dropped |
 | Cel-shading on characters (user idea, 2026-11-26) | Dropped (user decision 2026-11-27): it alters the game's original art style | dropped |
@@ -208,14 +208,14 @@ features until this section is done.
 
 | # | Item | Notes | Status |
 | --- | --- | --- | --- |
-| 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | todo, first |
-| 2 | Player smoke test | One command before each release: start `FalenaReborn.exe` as players do (no `probe.sh` defaults), from states at the title, Lordlake street, a battle, a movie end and a memory card save/load; check sound (RMS), frame rate, no missing targets, pictures close to stored references (flip clock + `untilf:`) | todo |
-| 3 | Save states tied to their build | States carry format version 1 only; add a build fingerprint and refuse a mismatch with a clear message (resume.state, F5 states, `private/states/` after recompiles) | todo |
-| 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | todo (after 1) |
-| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | todo |
-| 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | todo |
-| 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | todo |
-| 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | todo |
+| 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | done |
+| 2 | Player smoke test | One command before each release: start `FalenaReborn.exe` as players do (no `probe.sh` defaults), from states at the title, Lordlake street, a battle, a movie end and a memory card save/load; check sound (RMS), frame rate, no missing targets, pictures close to stored references (flip clock + `untilf:`) | done (`tools/smoke.sh`, DEVLOG "Player smoke test") |
+| 3 | Save states tied to their build | States carry format version 1 only; add a build fingerprint and refuse a mismatch with a clear message (resume.state, F5 states, `private/states/` after recompiles) | done (CODE section; DEVLOG "Save states tied to their build") |
+| 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | done (`aliases` in the registry; DEVLOG "Settings that survive renames") |
+| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`): upstream main needs 19 changes re-anchored; upstreaming not started |
+| 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | done (DEVLOG "Crash dumps") |
+| 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`); CLAUDE.md not shrunk yet |
+| 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | Dependabot done; toolset pin open (needs a clean-PC test) |
 | 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only) |
 
 ### Switch registry stages
@@ -230,7 +230,7 @@ players had no sound (DEVLOG "Sound was off for players").
 | --- | --- | --- |
 | A | `runtime/switches.json` declares all 205 `SUIKODEN_*` switches the code reads, by tier (16 player, 15 experimental, 4 system, 170 debug); player entries carry label, group, choices, live/restart, README phrase and launcher id. `tools/switches.py` generates the PC Settings model (`runtime/suikoden5_switches.inc`; page and F1 menu use it), the `settings` of `recomplauncher.json` and `docs/SWITCHES.md`. `tests/test_switches.py` (CI too) fails on stale generated files, undeclared or unused switches, a README missing a player setting, or setup presets with unknown values (DEVLOG "Switch registry") | done |
 | B | One C++ reader, `runtime/suikoden5_switch.h`: `suikodenSwitch(suikoden_switch::NAME)` (+ `Is`/`Set`/`Int`/`Float`), with one generated constant per declared switch (`runtime/suikoden5_switch_list.inc`), so an undeclared name does not compile. All 40 reads of player, experimental and system switches moved to it (runtime and build patches); the test rejects a string read of those and any `SUIKODEN_*` name in README/release notes that is not player or experimental (DEVLOG "Switch registry, stage B") | done |
-| C | The 170 debug switches through the reader, file by file, with an "about" line each; debug tier ignored in release builds, one `FALENA_DEV` build flag replaces `SUIKODEN_DEBUG` and `-DebugKeys`; `probe.sh` adds only debug-tier switches, never player defaults | todo |
+| C | All debug reads (217 in 36 files) go through the reader, except one in the paraLLEl-GS patch (separate library). Each debug switch has an "about" line (`docs/SWITCHES.md`). `FALENA_DEV` (`tools/build-windows.ps1 -Dev`, old name `-DebugKeys`) replaces `SUIKODEN_DEBUG` and `FALENA_DEBUG_KEYS`: without it the reader returns "" for debug switches. Four switches a player may need moved to experimental (`PGS`, `AUDIO`, `ASPECT`, `DIALOGUE_LOG`). `probe.sh` sets only debug switches and runs without settings.ini unless `--settings user|FILE` or `--free`. Tests: player scripts use no debug switch; a compiled check that player builds ignore them (DEVLOG "Switch registry, stage C") | done |
 
 ## Known issues
 
