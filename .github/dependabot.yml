@@ -1,0 +1,18 @@
+# Keeps the GitHub Actions and the pinned Python packages current (ROADMAP section 5, item 8):
+# Dependabot opens a pull request when a new version exists; CI (tests.yml, setup-exe.yml) runs on it.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      python:
+        patterns: ["*"]
