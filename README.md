@@ -70,8 +70,10 @@ pack.*
   the code addresses differ.
 
 Setup installs the free developer tools the build needs if they are missing: Python and Visual
-Studio's C++ Build Tools (several GB). Git comes as a portable copy in the game's folder, used only
-by the build. It asks first.
+Studio Build Tools 2026 with its C++ tools (several GB). Every PC builds the game with the same
+C++ compiler version (MSVC 14.51), the one the game is tested with: if you already have Visual
+Studio 2026, setup only adds that compiler to it. Git comes as a portable copy in the game's
+folder, used only by the build. It asks first.
 
 ## Installing
 
@@ -89,8 +91,9 @@ game there. Run it again at any time to rebuild, change the disc or collect logs
 button saves the logs to a zip on your Desktop and opens a bug report on this project's page with
 your version and PC filled in; drag the zip into the report.
 
-**From a clone instead:** with Git, Python 3.11+ and Visual Studio's C++ tools installed, run
-`.\setup.ps1 -Iso "path\to\Suikoden V.iso"` in PowerShell, then `Play.bat`.
+**From a clone instead:** with Git and Python 3.11+ installed, run
+`.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
+completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Play.bat`.
 
 ## Playing
 

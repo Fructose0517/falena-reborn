@@ -9,11 +9,11 @@ param(
 # beyond what CMake decides is needed; use build-windows.ps1 for a fresh build.
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
-$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw "Visual Studio x64 C++ build tools were not found." }
-Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64" | Out-Null
+. (Join-Path $PSScriptRoot "toolchain.ps1") # the pinned MSVC toolset (DEVLOG "Pinned toolchain")
+$instance = Find-FalenaVisualStudio -AllowOtherToolset
+if (-not $instance) { throw "Visual Studio x64 C++ build tools were not found." }
+$vs = $instance.Path
+Enter-FalenaVsShell $instance
 $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 if (-not $BuildRoot) { $BuildRoot = Join-Path $env:LOCALAPPDATA "Falena-Reborn\build" }
 $build = Join-Path $BuildRoot "windows-runtime"

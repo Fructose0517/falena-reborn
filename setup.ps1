@@ -4,11 +4,12 @@
     finished steps are kept, so an interrupted setup carries on.
 
 .DESCRIPTION
-    1. Checks what the build needs: Git, Python 3.11+, and Visual Studio's C++ build tools with their
-       CMake component. It lists what is missing with its download size; -InstallPrerequisites installs
-       it: Git as a portable copy in .tools\mingit (used only by this script), the others with winget
-       (Visual Studio Build Tools is several GB). Without it the script says what to
-       install and stops.
+    1. Checks what the build needs: Git, Python 3.11+, and Visual Studio Build Tools 2026 with the C++
+       tools, their CMake component and the MSVC toolset every build uses (tools\toolchain.ps1). It
+       lists what is missing with its download size; -InstallPrerequisites installs it: Git as a
+       portable copy in .tools\mingit (used only by this script), the others with winget (Visual
+       Studio Build Tools is several GB; an existing 2026 install only gets the missing parts added).
+       Without it the script says what to install and stops.
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
        the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
        recompiles the game's code from the shipped address lists (address-lists\) and builds
@@ -43,6 +44,7 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = $PSScriptRoot
 Set-Location $root
+. (Join-Path $root "tools\toolchain.ps1") # the pinned compiler and tool versions
 $statePath = Join-Path $root ".setup.json"
 $started = Get-Date
 
@@ -175,11 +177,29 @@ function Find-Python {
     return $null
 }
 function Find-VisualStudio {
+    # An instance with the C++ tools, CMake tools and the pinned MSVC toolset (tools\toolchain.ps1).
+    $instance = Find-FalenaVisualStudio
+    if ($instance) { return $instance.Path } else { return $null }
+}
+function Find-ModifiableVisualStudio {
+    # A Visual Studio 2026 (18) install that only lacks some of the parts: the installer adds them
+    # instead of a second install.
+    # (any 2026 instance, with or without C++ tools: a second Build Tools install would collide)
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not (Test-Path $vswhere)) { return $null }
-    $path = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
-        Microsoft.VisualStudio.Component.VC.CMake.Project -property installationPath
-    if ($path) { return $path } else { return $null }
+    $path = @(& $vswhere -all -products * -version "[18.0,19.0)" -property installationPath | Select-Object -First 1)
+    if ($path -and $path[0]) { return $path[0] } else { return $null }
+}
+function Add-VisualStudioParts([string]$path) {
+    $installer = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\setup.exe"
+    $arguments = @("modify", "--installPath", "`"$path`"", "--passive", "--wait", "--norestart")
+    foreach ($component in Get-FalenaVsComponents) { $arguments += @("--add", $component) }
+    # (the installer needs administrator rights: Windows asks, as for winget's install)
+    $process = Start-Process $installer -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+    # (3010: done, a restart is recommended)
+    if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
+        Fail "The Visual Studio Installer could not add the C++ parts (exit code $($process.ExitCode))."
+    }
 }
 
 Step "Checking the build tools" "tools-check"
@@ -189,17 +209,22 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     $missing += [pscustomobject]@{ Name = "Git (portable, for the build only)"; Size = "about 40 MB"; Id = "portable-git"; Override = "" }
 }
 if (-not (Find-Python)) {
-    $missing += [pscustomobject]@{ Name = "Python 3.12"; Size = "about 100 MB"; Id = "Python.Python.3.12"; Override = "" }
+    $missing += [pscustomobject]@{ Name = "Python $($FalenaToolchain.PythonVersion)"; Size = "about 100 MB"; Id = $FalenaToolchain.PythonId
+                                   Version = $FalenaToolchain.PythonVersion; Override = "" }
 }
 if (-not (Find-VisualStudio)) {
+    $partsOnly = Find-ModifiableVisualStudio
     $missing += [pscustomobject]@{
-        Name = "Visual Studio 2022 Build Tools (C++ and CMake tools)"; Size = "about 7 GB"
-        Id = "Microsoft.VisualStudio.2022.BuildTools"
-        Override = "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --add Microsoft.VisualStudio.Component.VC.CMake.Project --includeRecommended"
+        Name = if ($partsOnly) { "Visual Studio: C++ $($FalenaToolchain.MsvcToolset) and CMake tools (added to $($FalenaToolchain.BuildToolsName))" }
+               else { "$($FalenaToolchain.BuildToolsName) (C++ $($FalenaToolchain.MsvcToolset) and CMake tools)" }
+        Size = if ($partsOnly) { "up to 3 GB" } else { "about 7 GB" }
+        Id = if ($partsOnly) { "vs-modify" } else { $FalenaToolchain.BuildToolsId }
+        ModifyPath = $partsOnly
+        Override = "--wait --passive " + ((Get-FalenaVsComponents | ForEach-Object { "--add $_" }) -join " ") + " --includeRecommended"
     }
 }
 # (winget installs Python and Visual Studio; listed only when they need it)
-if (($missing | Where-Object { $_.Id -ne "portable-git" }) -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
+if (($missing | Where-Object { $_.Id -ne "portable-git" -and $_.Id -ne "vs-modify" }) -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
     $missing = @([pscustomobject]@{ Name = "Windows Package Manager (winget)"; Size = "about 320 MB"; Id = ""; Override = "" }) + $missing
 }
 if ($machine) { $missing | ForEach-Object { Write-Output ("@@MISSING {0}|{1}" -f $_.Name, $_.Size) } }
@@ -218,6 +243,11 @@ if ($missing) {
             Install-Winget
             continue
         }
+        if ($item.Id -eq "vs-modify") {
+            Step "Installing $($item.Name)" "install"
+            Add-VisualStudioParts $item.ModifyPath
+            continue
+        }
         if ($item.Id -eq "portable-git") {
             Step "Installing Git (portable)" "install"
             Install-PortableGit
@@ -227,6 +257,7 @@ if ($missing) {
         $wingetArgs = @("install", "--id", $item.Id, "--exact", "--source", "winget",
                         "--accept-package-agreements", "--accept-source-agreements")
         if ($item.Override) { $wingetArgs += @("--override", $item.Override) }
+        if ($item.PSObject.Properties["Version"]) { $wingetArgs += @("--version", $item.Version) }
         & winget @wingetArgs
         if ($LASTEXITCODE -ne 0) { Fail "winget could not install $($item.Name) (exit code $LASTEXITCODE)." }
     }
@@ -237,7 +268,7 @@ if ($missing) {
 }
 $python = Find-Python
 Write-Host "Python: $python"
-Write-Host "Visual Studio: $(Find-VisualStudio)"
+Write-Host "Visual Studio: $(Find-VisualStudio) (MSVC $((Find-FalenaVisualStudio).Toolset))"
 
 # --- The disc: given now, or remembered from an earlier run ---------------------------------------
 $state = if (Test-Path $statePath) { Get-Content $statePath -Raw | ConvertFrom-Json } else { [pscustomobject]@{ iso = "" } }

@@ -26,7 +26,9 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
   DEVLOG "Overlays").
 - **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`)
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
-  is distributed (DEVLOG "Setup for players", "Building from the ISO alone").
+  is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
+  takes the compiler from `tools/toolchain.ps1` (MSVC 14.51, Build Tools 2026; DEVLOG "Pinned
+  toolchain"), so players compile with the toolset the game is tested with.
 
 ## The running game
 

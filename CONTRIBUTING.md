@@ -63,6 +63,14 @@ setup window) leave all of that out and read debug switches as unset; F3 (frame 
 screen) are in every build. `tools/probe.sh` sets only debug switches by default and runs without
 settings.ini (`--settings user|none|FILE`; `--free` runs use the player's file).
 
+Every build uses one MSVC toolset, pinned in `tools/toolchain.ps1` (now 14.51, Visual Studio
+Build Tools 2026): the build scripts find the Visual Studio instance that has it and enter its
+shell with `-vcvars_ver`, so players compile with the compiler the game is tested with. Install
+the side-by-side component it names (Visual Studio Installer > Modify > Individual components) so a
+Visual Studio update does not remove it; without it the build warns and uses the newest compiler.
+Moving to a newer toolset is one change to that file, checked with `tools/smoke.sh` and the
+regression tests.
+
 The analysis side (Python, Ghidra, `tools/probe.sh`) is developed under WSL; the build always runs
 with MSVC on Windows, driven from WSL through `powershell.exe` (run it from a Windows directory, not
 the `\\wsl$` path). After re-exporting function ranges from Ghidra, run
@@ -90,6 +98,8 @@ upstream move").
 
 In-game checks use `tools/probe.sh` (WSL): it rebuilds, runs the game with a scripted input route
 and optional diagnostics, and archives everything in `private/attempts/<name>-<NN>/`.
+`tools/compact-attempts.py` shrinks older runs without losing anything (PPM frames to PNG, dumps
+to `.zst`); unpack a dump with `zstd -dk` before reading it with a tool.
 
 ```sh
 tools/probe.sh -n title-check --skip-intro -s "wait:8,cap:title"     # run tools/probe.sh -h for all options

@@ -1,0 +1,79 @@
+# The pinned build toolchain (ROADMAP section 5, item 8; DEVLOG "Pinned toolchain"), shared by
+# setup.ps1, build-windows.ps1, rebuild-windows.ps1 and check-upstream.ps1 (dot-source this file).
+#
+# The game is compiled on each player's PC, so the compiler is part of what we ship. Every build
+# uses the MSVC toolset below, the one the development PC builds and tests with, through
+# Visual Studio's side-by-side toolset component: a Visual Studio update installs a newer default
+# compiler but keeps this one. To move to a newer toolset: install its component here, rebuild,
+# run tools/smoke.sh and the regression tests, then change the values below in the same commit.
+
+$FalenaToolchain = [pscustomobject]@{
+    # MSVC toolset major.minor (cl 19.51); Enter-VsDevShell -vcvars_ver picks it.
+    MsvcToolset   = "14.51"
+    MsvcComponent = "Microsoft.VisualStudio.Component.VC.14.51.x86.x64"
+    # Visual Studio Build Tools 2026 (18.x) through winget; the bootstrapper always installs the
+    # channel's current release, so the toolset component above is what pins the compiler.
+    BuildToolsId  = "Microsoft.VisualStudio.BuildTools"
+    BuildToolsName = "Visual Studio Build Tools 2026"
+    # Python installed when none (3.11+) is found; an existing one is used as it is.
+    PythonId      = "Python.Python.3.12"
+    PythonVersion = "3.12.10"
+}
+
+function Get-FalenaVsComponents {
+    # What setup installs or adds: the C++ workload, CMake tools and the pinned toolset.
+    @("Microsoft.VisualStudio.Workload.VCTools", "Microsoft.VisualStudio.Component.VC.CMake.Project",
+      $FalenaToolchain.MsvcComponent)
+}
+
+function Get-FalenaVsInstances {
+    # Every Visual Studio instance with x64 C++ tools, newest first, with its MSVC toolset folders.
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+    if (-not (Test-Path $vswhere)) { return @() }
+    $json = & $vswhere -all -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json
+    if (-not $json) { return @() }
+    @($json | Out-String | ConvertFrom-Json) | Sort-Object { [version]$_.installationVersion } -Descending | ForEach-Object {
+        $msvc = Join-Path $_.installationPath "VC\Tools\MSVC"
+        $toolsets = @(if (Test-Path $msvc) { Get-ChildItem $msvc -Directory | ForEach-Object Name })
+        $cmake = Join-Path $_.installationPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+        [pscustomobject]@{
+            Path     = $_.installationPath
+            Version  = $_.installationVersion
+            Major    = ([version]$_.installationVersion).Major
+            Toolset  = @($toolsets | Where-Object { $_ -like "$($FalenaToolchain.MsvcToolset).*" } | Sort-Object -Descending | Select-Object -First 1)[0]
+            Toolsets = $toolsets
+            HasCMake = Test-Path $cmake
+        }
+    }
+}
+
+function Find-FalenaVisualStudio([switch]$AllowOtherToolset) {
+    # The instance with the pinned toolset and the CMake tools. With -AllowOtherToolset (developer
+    # builds only), the newest instance with CMake tools when none has the pinned toolset.
+    $instances = @(Get-FalenaVsInstances)
+    $pinned = @($instances | Where-Object { $_.Toolset -and $_.HasCMake } | Select-Object -First 1)
+    if ($pinned) { return $pinned[0] }
+    if ($AllowOtherToolset) {
+        $any = @($instances | Where-Object { $_.HasCMake } | Select-Object -First 1)
+        if ($any) { return $any[0] }
+    }
+    return $null
+}
+
+function Enter-FalenaVsShell($instance) {
+    # The compiler environment of $instance with the pinned toolset when it has it.
+    Import-Module (Join-Path $instance.Path "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
+    # (vsdevcmd calls vswhere by name: without its folder on PATH it prints "'vswhere.exe' is not
+    # recognized" into every build log)
+    $installer = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer"
+    if (($env:Path -split ';') -notcontains $installer) { $env:Path = "$installer;$env:Path" }
+    $arguments = "-arch=x64 -host_arch=x64"
+    if ($instance.Toolset) {
+        $arguments += " -vcvars_ver=$($FalenaToolchain.MsvcToolset)"
+    } else {
+        Write-Warning ("MSVC $($FalenaToolchain.MsvcToolset) is not installed in $($instance.Path) " +
+            "(found: $($instance.Toolsets -join ', ')). This build uses another compiler than players get: " +
+            "add the component $($FalenaToolchain.MsvcComponent) in the Visual Studio Installer.")
+    }
+    Enter-VsDevShell -VsInstallPath $instance.Path -SkipAutomaticLocation -DevCmdArguments $arguments | Out-Null
+}

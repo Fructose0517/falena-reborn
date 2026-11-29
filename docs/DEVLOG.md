@@ -8069,3 +8069,64 @@ crashing line.
 temporary install and data folder with one dump, made a zip with `logs/play-test.log`,
 `crashes/FalenaReborn-....dmp` and `system.txt`.
 
+
+## Compacting attempts (2026-11-29)
+
+`private/attempts/` had grown to 62 GB in 2244 runs: 21.9 GB of PPM frame dumps, 20 GB of binary
+dumps (`pgs-frames.bin`, `present-frames.bin`, `gs-packets.bin`...), 2.6 GB of generated-C++
+snapshots (`pre-*-generated`, about 15,000 `.cpp` each). About 960 runs are cited by name here, more
+by number, so deleting uncited runs was not safe. `tools/compact-attempts.py` re-encodes instead,
+losslessly, runs older than `--keep-days` (7 by default):
+
+- PPM to PNG with the same name (ffmpeg, `-pred mixed`; the PNG is decoded again and every pixel
+  compared before the PPM goes; written under a temporary name, so an interrupted run leaves no
+  half-written file). Where a PNG of that name already exists and holds the same picture, only the
+  PPM goes; a different picture gets `<name>.ppm.png` (8 such pairs, from Nov 23 tools).
+- Dumps (`.bin .raw .rgb .gs`, 1 MB or more) to `.zst` (zstd -10, checked with `zstd -t`):
+  unpack with `zstd -dk` before reading one with a tool.
+- Folders with more than 1000 `.cpp` files to `<folder>.tar.zst` (member list checked).
+
+Result: 62 GB to 32 GB (log `private/notes/compact-attempts-2026-11-29.log`; a first run was cut by
+a WSL shutdown, the rerun finished it with 0 failures). Three PPMs are left: truncated by the game
+when they were written (`interp-test-1167`, `interp-bridge-1186`, `interp-bridge-log-1176`).
+Freed space stays inside the WSL disk file (`ext4.vhdx`, 240 GB on C: for 179 GB used) until it is
+compacted from Windows with WSL shut down: `fstrim -av`, `wsl --shutdown`, diskpart `compact vdisk`
+took it to 183 GB, C: from 24 to 81 GB free.
+
+## Pinned toolchain (2026-11-29, ROADMAP section 5 item 8)
+
+Players compile the game on their own PC, so the compiler is part of what we ship; v0.1.0's setup
+installed whatever Visual Studio 2022 winget had, while the development PC builds with Visual Studio
+Build Tools 2026 and MSVC 14.51. Now one file, `tools/toolchain.ps1`, names the toolchain (MSVC
+toolset 14.51 through the side-by-side component `Microsoft.VisualStudio.Component.VC.14.51.x86.x64`,
+Build Tools 2026 from winget, Python 3.12.10 when no 3.11+ is installed), and `setup.ps1`,
+`build-windows.ps1`, `rebuild-windows.ps1` and `check-upstream.ps1` all use it:
+
+- `Find-FalenaVisualStudio` picks the instance that has the pinned toolset and the CMake tools
+  (`-AllowOtherToolset`, developer scripts only, falls back to the newest one with a warning).
+- `Enter-FalenaVsShell` enters it with `-vcvars_ver=14.51` and puts the Installer folder on PATH
+  (vsdevcmd calls vswhere by name: every build log used to start with "'vswhere.exe' n'est pas
+  reconnu").
+- `setup.ps1 -InstallPrerequisites`: no Visual Studio, Build Tools 2026 through winget with the
+  workload, CMake tools and toolset component; a Visual Studio 2026 without them, the components
+  added with the Installer's `modify` (one elevation prompt).
+
+Clean-PC test in Windows Sandbox (setup exe of v0.1.0, source zip of the working tree, the same
+harness as "Clean-PC run with the final setup exe"):
+
+- Run 9 (`private/attempts/sandbox-toolchain-run9`) died at Ninja step 1303/1379 with no logs: the
+  host's C: drive had filled (the sandbox disk grows there, while the sandbox shows 66-77 GB free).
+  `private/attempts` was compacted and WSL's disk shrunk first ("Compacting attempts").
+- Run 11 (`private/attempts/sandbox-toolchain-run11`, with `runner.ps1`): setup exited 0 after 25
+  minutes (tools 0:45-4:23, recompiler 7:01-8:17, game code 8:31-9:51...). The summary line reads
+  `Visual Studio: ...\18\BuildTools (MSVC 14.51.36231)`; both CMake caches (windows-tools and
+  windows-runtime) use `...\MSVC\14.51.36231\bin\Hostx64\x64\cl.exe`; Python 3.12.10 installed
+  (`Python312`). The game then started and hit the sandbox's known GPU driver crash
+  (`DrvPresentBuffers`, as in run 6; a sandbox limit).
+
+What the pin does not hold: the exact compiler build. The sandbox got Build Tools 18.12.1, whose
+14.51 folder (still `14.51.36231`) holds cl 19.51.36263; the development PC (18.10) has 19.51.36260
+in the same folder name. Visual Studio services a toolset in place, so the pin fixes the minor
+version (14.51), not the patch level. Not tested: the `modify` path (a Visual Studio 2026 without
+the parts) and a PC with only Visual Studio 2022 (it gets Build Tools 2026 next to it). The
+development PC should add the side-by-side component too, so an update to 14.52 keeps 14.51.

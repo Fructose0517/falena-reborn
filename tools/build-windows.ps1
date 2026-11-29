@@ -95,14 +95,13 @@ if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $root "private\generate
     throw "Run tools/project.py recompile before building the runtime."
 }
 
-$vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-if (-not (Test-Path $vswhere)) {
-    throw "Install Visual Studio Build Tools with Desktop development with C++ and CMake tools."
+. (Join-Path $PSScriptRoot "toolchain.ps1") # the pinned MSVC toolset (DEVLOG "Pinned toolchain")
+$instance = Find-FalenaVisualStudio -AllowOtherToolset
+if (-not $instance) {
+    throw "Install $($FalenaToolchain.BuildToolsName) with the C++ workload, the CMake tools and MSVC $($FalenaToolchain.MsvcToolset) (setup.ps1 -InstallPrerequisites does it)."
 }
-$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if (-not $vs) { throw "Visual Studio x64 C++ build tools were not found." }
-Import-Module (Join-Path $vs "Common7\Tools\Microsoft.VisualStudio.DevShell.dll")
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=x64 -host_arch=x64"
+$vs = $instance.Path
+Enter-FalenaVsShell $instance
 $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
 $ninja = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja\ninja.exe"
 if (-not (Test-Path $cmake) -or -not (Test-Path $ninja)) {
