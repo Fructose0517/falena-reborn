@@ -137,7 +137,8 @@ Fedora, Debian/Ubuntu and Arch), then, from a clone of this project:
 ```
 
 `setup.sh` takes the same options as `setup.ps1` (`--import-card`, `--hd-pack`, `--japanese-iso`,
-`--jobs`; `./setup.sh --help`) and, like it, keeps finished steps when run again. The first build
+`--jobs`; `./setup.sh --help`) and, like it, keeps finished steps when run again. `--hd-pack` unpacks
+the pack's .7z archive with the `7z` command (package `7zip`, or `p7zip-full` on Debian/Ubuntu). The first build
 takes about 10 minutes on a 24-thread PC with GCC. Your settings, HD textures and voices live in
 `~/.local/share/Falena-Reborn` (`$XDG_DATA_HOME/Falena-Reborn`), game logs in `logs/`. The Linux
 build is newer and less tested than the Windows one: please report what you find.

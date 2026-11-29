@@ -134,18 +134,19 @@ if [[ ! -x "$venv_python" ]]; then
     step "Preparing a Python environment for the build scripts"
     run "Creating the Python environment" "$python" -m venv "$root/.venv"
 fi
-# py7zr (the HD pack's .7z archives) is only needed for --hd-pack, and builds C extensions where no
-# wheel exists for this Python yet (Python.h from python3-devel): installed only then, its pip
-# output kept in logs/pip-py7zr.log rather than on screen.
+# py7zr unpacks the HD pack's .7z archive (--hd-pack); tools/hd_pack.py uses the 7z command when it
+# is missing. It builds C extensions where no wheel exists for this Python yet (Python.h from
+# python3-devel), so it is tried only when neither is there, its pip output kept in
+# logs/pip-py7zr.log rather than on screen.
 run "Installing the Python packages" "$venv_python" -m pip install --quiet --disable-pip-version-check \
     $(grep -v '^py7zr' requirements.txt)
-if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null; then
+if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null &&
+        ! command -v 7z >/dev/null && ! command -v 7zz >/dev/null && ! command -v 7za >/dev/null; then
     mkdir -p logs
     if ! "$venv_python" -m pip install --disable-pip-version-check "$(grep '^py7zr' requirements.txt)" \
             > logs/pip-py7zr.log 2>&1; then
-        echo "Note: py7zr could not be installed (details in logs/pip-py7zr.log), so a .7z HD pack cannot be"
-        echo "unpacked; a .zip pack still works. Installing your distribution's python3-devel package"
-        echo "(python3-dev on Debian/Ubuntu) usually fixes it."
+        echo "Note: a .7z HD pack needs the 7z command (package 7zip, or p7zip on Debian/Ubuntu) or py7zr,"
+        echo "which could not be installed (logs/pip-py7zr.log); a .zip pack still works."
     fi
 fi
 

@@ -10066,8 +10066,16 @@ for 95 s: Vulkan device on the RTX 4090, audio through miniaudio/PulseAudio (Pip
 `[AUDIO] playing the SPU2 output at 48000 Hz`, the intro movie played in 16:9 with 4:3 pillarboxing
 (window captures at 15 s steps), no missing translated functions or unhandled RPCs; the only warning
 is the known `unhandled import modload:22`. Python tests 54 of 55: `test_hd_pack` needs py7zr,
-which has no wheel for Python 3.15 yet (setup.sh installs it only for `--hd-pack`, its pip output in
-`logs/pip-py7zr.log`; GCC's `-Wvexing-parse` is off for the build-copy patches' local declarations).
+which has no wheel for Python 3.15 yet (its C parts need `Python.h`, from python3-devel); GCC's
+`-Wvexing-parse` is off for the build-copy patches' local declarations.
+
+HD pack without py7zr: `tools/hd_pack.py` unpacks a .7z with the `7z` command (7-Zip's `7z`/`7zz`,
+p7zip's `7z`/`7za`) when py7zr does not import, through a member list file (thousands of names pass
+the command-line limit); 7-Zip 26 lists folders by their `D` attribute with `-ba`, p7zip by
+`Folder = +`, and both are read. Its default destination follows the game's data folder on Linux.
+`setup.sh` tries pip for py7zr only when neither is there. Checked: `tests/test_hd_pack.py`
+(`test_7z_command_without_py7zr`, py7zr hidden) and `setup.sh --hd-pack` with a test .7z
+(`FALENA_SETUP_DATA_DIR` in a scratch folder).
 
 Not yet checked: playing past the title by hand (controller and keyboard input, saving), the
 sound by ear, `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the Steam

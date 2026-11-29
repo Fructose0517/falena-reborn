@@ -49,6 +49,11 @@ extern std::atomic<bool> g_suikodenDialogueLogToggle; // script step dlog (runti
 // link to the real one (MSVC did).
 void suikodenPgsCopyVram(uint8_t *dst, size_t size); // runtime/suikoden5_pgs.cpp (GPU-only mode)
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &);
+void suikoden5HotkeySaveState();                          // runtime/suikoden5_savestate.cpp
+void suikoden5HotkeyLoadState();
+bool suikoden5StateLoadFinished();
+void suikoden5RequestSaveState(const std::string &path);
+void suikodenShowToast(const std::string &text);
 
 namespace
 {
@@ -614,8 +619,6 @@ namespace
             else if (kind == "savequick" || kind == "reload")
             {
                 // The F5 / F9 hotkeys, for scripts (runtime/suikoden5_savestate.cpp).
-                void suikoden5HotkeySaveState();
-                void suikoden5HotkeyLoadState();
                 if (kind == "savequick")
                     suikoden5HotkeySaveState();
                 else
@@ -625,7 +628,6 @@ namespace
             else if (kind == "waitload")
             {
                 // Until SUIKODEN_LOAD_STATE has been applied (runtime/suikoden5_savestate.cpp).
-                bool suikoden5StateLoadFinished();
                 while (!suikoden5StateLoadFinished())
                 {
                     if (runtime->isStopRequested())
@@ -715,7 +717,6 @@ namespace
             else if (kind == "save" && parts.size() > 1)
             {
                 // Save state at the next clean point (runtime/suikoden5_savestate.cpp).
-                void suikoden5RequestSaveState(const std::string &path);
                 suikoden5RequestSaveState(dir + "/" + parts[1] + ".state");
                 std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu r=%llu save %s\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()), static_cast<unsigned long long>(g_scriptPadReads.load()), parts[1].c_str());
             }
@@ -770,7 +771,6 @@ namespace
             else if (kind == "toast")
             {
                 // Shows an on-screen message (its look; SUIKODEN_TOAST_SHOT=1 saves the window).
-                void suikodenShowToast(const std::string &text);
                 std::fprintf(stderr, "[SCRIPT] t=%.1f f=%llu toast\n", tick() / 60.0, static_cast<unsigned long long>(g_suikodenFlipCountForLog()));
                 suikodenShowToast(parts.size() > 1 ? parts[1] : std::string("Auto-saved"));
             }
