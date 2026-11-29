@@ -33,7 +33,7 @@ function(suikoden_patch_iop_memory iop_root)
         // palace line (private/attempts/palace-stall-381..383). Report every
         // voice as ended (DEVLOG "Palace freeze: SPU2 voice end flags");
         // SUIKODEN_SPU_ENDX_ALL=0 restores the stored value.
-        static const bool endxAll = [] { const char *v = std::getenv("SUIKODEN_SPU_ENDX_ALL"); return !(v && v[0] == '0'); }();
+        static const bool endxAll = [] { const char *v = suikodenSwitch(suikoden_switch::SPU_ENDX_ALL); return !(v && v[0] == '0'); }();
         if (endxAll && (address == 0x1F900340u || address == 0x1F900740u))
         {
             const auto stored = m_hardware.find(address);
@@ -59,7 +59,7 @@ namespace
     template <typename Map>
     void suikodenSpuLog(uint32_t address, bool dmaStart, bool secondCore, const Map &hardware, bool autoDma = false)
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_SPU_LOG"); return v && v[0] == '1'; }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::SPU_LOG); return v && v[0] == '1'; }();
         if (!enabled)
             return;
         static std::unordered_map<uint32_t, uint64_t> reads;

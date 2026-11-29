@@ -4,6 +4,7 @@
 // reason, PC/RA). It reads
 // only thread-safe snapshots and atomics; it does not change guest execution.
 
+#include "suikoden5_switch.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "runtime/ee_scheduler.h"
@@ -74,7 +75,7 @@ namespace
                          static_cast<unsigned long long>(gs.display2), static_cast<unsigned long long>(gs.bgcolor),
                          static_cast<unsigned long long>(gs.smode2));
             // SUIKODEN_EE_IO_WATCH="0x10003020,..." prints EE I/O registers (e.g. GIF_STAT).
-            if (const char *ioWatch = std::getenv("SUIKODEN_EE_IO_WATCH"))
+            if (const char *ioWatch = suikodenSwitch(suikoden_switch::EE_IO_WATCH))
             {
                 for (const char *p = ioWatch; *p;)
                 {
@@ -88,7 +89,7 @@ namespace
                 }
             }
             // SUIKODEN_EE_WATCH="0x133EE80,..." prints four words at each EE address.
-            if (const char *watch = std::getenv("SUIKODEN_EE_WATCH"))
+            if (const char *watch = suikodenSwitch(suikoden_switch::EE_WATCH))
             {
                 const uint8_t *rdram = runtime->memory().getRDRAM();
                 for (const char *p = watch; rdram && *p;)
@@ -557,14 +558,14 @@ namespace
         // runs below 7.5 game frames per emulated second), for stretches where the game does not read the
         // pad. waitr:N waits N pad reads in either mode.
         static const double readsPerSecond = [] {
-            const char *v = std::getenv("SUIKODEN_SCRIPT_READS_PER_SEC");
+            const char *v = suikodenSwitch(suikoden_switch::SCRIPT_READS_PER_SEC);
             return v ? std::strtod(v, nullptr) : 0.0;
         }();
         // SUIKODEN_SCRIPT_CLOCK=flips: the clock counts the game's displayed-frame flips
         // (DISPFB1 changes at VBlankStart, tools/cmake/runtime-integration.cmake): exactly one
         // per game frame. Deduplicated pad reads drifted by a step between identical runs
         // (private/attempts/det-dock-474 against det-town-472).
-        static const bool flipClock = [] { const char *v = std::getenv("SUIKODEN_SCRIPT_CLOCK"); return v && std::strcmp(v, "flips") == 0; }();
+        static const bool flipClock = [] { const char *v = suikodenSwitch(suikoden_switch::SCRIPT_CLOCK); return v && std::strcmp(v, "flips") == 0; }();
         auto reads = [] { return flipClock ? g_suikodenFlipCount.load(std::memory_order_acquire) : g_scriptPadReads.load(std::memory_order_acquire); };
         auto clockNow = reads;
         auto waitPadReads = [&](uint64_t count, uint64_t capTicks) {
@@ -805,15 +806,15 @@ namespace
 
     void applyDiagnostics(PS2Runtime &runtime)
     {
-        if (const char *mcLog = std::getenv("SUIKODEN_MC_LOG"); mcLog && mcLog[0] == '1')
+        if (const char *mcLog = suikodenSwitch(suikoden_switch::MC_LOG); mcLog && mcLog[0] == '1')
             applyMcLog(runtime);
-        if (const char *historyAt = std::getenv("SUIKODEN_GS_HISTORY_AT"); historyAt && historyAt[0])
+        if (const char *historyAt = suikodenSwitch(suikoden_switch::GS_HISTORY_AT); historyAt && historyAt[0])
         {
             runtime.gs().setDebugHistoryPaused(false); // recording is off unless the debug panel enables it
             std::thread(gsHistoryLoop, &runtime, parseSeconds(historyAt)).detach();
         }
-        const char *dumpDir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
-        const char *dumpAt = std::getenv("SUIKODEN_VRAM_DUMP_AT");
+        const char *dumpDir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+        const char *dumpAt = suikodenSwitch(suikoden_switch::VRAM_DUMP_AT);
         if (dumpDir && dumpDir[0] && dumpAt && dumpAt[0])
         {
             std::vector<int> seconds;
@@ -826,11 +827,11 @@ namespace
                 seconds.push_back(static_cast<int>(value));
                 p = (*end == ',') ? end + 1 : end;
             }
-            const char *rawVram = std::getenv("SUIKODEN_RAW_GS_VRAM_DUMP");
+            const char *rawVram = suikodenSwitch(suikoden_switch::RAW_GS_VRAM_DUMP);
             const bool dumpRaw = rawVram && rawVram[0] == '1';
             std::thread(vramDumpLoop, &runtime, std::string(dumpDir), seconds, dumpRaw).detach();
         }
-        if (const char *trace = std::getenv("SUIKODEN_GS_TRACE_AT"); trace && trace[0] && dumpDir && dumpDir[0])
+        if (const char *trace = suikodenSwitch(suikoden_switch::GS_TRACE_AT); trace && trace[0] && dumpDir && dumpDir[0])
         {
             runtime.gs().setDebugHistoryPaused(false);
             char *end = nullptr;
@@ -843,7 +844,7 @@ namespace
         // present-frames.bin as {u64 vsyncTick, u32 width, u32 height, RGBA}. This is
         // what the host window shows (before scaling), unlike the VRAM dumps,
         // which copy VRAM without the GS lock and can catch a draw mid-way.
-        if (const char *pd = std::getenv("SUIKODEN_PRESENT_DUMP_AT"); pd && pd[0] && dumpDir && dumpDir[0])
+        if (const char *pd = suikodenSwitch(suikoden_switch::PRESENT_DUMP_AT); pd && pd[0] && dumpDir && dumpDir[0])
         {
             char *end = nullptr;
             const double at = std::strtod(pd, &end);
@@ -891,7 +892,7 @@ namespace
         // SUIKODEN_EE_DUMP_AT=S1[,S2...]: write the 32 MiB EE RAM to ee-ram-<S>.bin at
         // each emulated second (read without stopping the EE, so a dump can mix
         // two frames' data). Used to find effect data by value.
-        if (const char *eeDump = std::getenv("SUIKODEN_EE_DUMP_AT"); eeDump && eeDump[0] && dumpDir && dumpDir[0])
+        if (const char *eeDump = suikodenSwitch(suikoden_switch::EE_DUMP_AT); eeDump && eeDump[0] && dumpDir && dumpDir[0])
         {
             std::vector<double> times;
             for (const char *p = eeDump; *p;)
@@ -925,7 +926,7 @@ namespace
             }).detach();
         }
         // SUIKODEN_GS_RECORD_AT="START,DURATION": record raw GIF packets to gs-packets.bin.
-        if (const char *rec = std::getenv("SUIKODEN_GS_RECORD_AT"); rec && rec[0] && dumpDir && dumpDir[0])
+        if (const char *rec = suikodenSwitch(suikoden_switch::GS_RECORD_AT); rec && rec[0] && dumpDir && dumpDir[0])
         {
             char *end = nullptr;
             const double at = std::strtod(rec, &end);
@@ -957,9 +958,9 @@ namespace
         }
         // SUIKODEN_EE_WRITE_WATCH_AT=SECONDS arms SUIKODEN_EE_WRITE_WATCH only from
         // that emulated time, so boot-time writes do not use up the hit budget.
-        if (const char *armAt = std::getenv("SUIKODEN_EE_WRITE_WATCH_AT"); armAt && armAt[0])
+        if (const char *armAt = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH_AT); armAt && armAt[0])
         {
-            const char *spec = std::getenv("SUIKODEN_EE_WRITE_WATCH");
+            const char *spec = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH);
             if (spec && spec[0])
             {
                 const double at = std::strtod(armAt, nullptr);
@@ -981,9 +982,9 @@ namespace
         }
         // SUIKODEN_EE_READ_WATCH="ADDR,SIZE": arm the load watchpoint, from
         // SUIKODEN_EE_WRITE_WATCH_AT seconds if that is set, else immediately.
-        if (const char *spec = std::getenv("SUIKODEN_EE_READ_WATCH"); spec && spec[0])
+        if (const char *spec = suikodenSwitch(suikoden_switch::EE_READ_WATCH); spec && spec[0])
         {
-            const char *armAt = std::getenv("SUIKODEN_EE_WRITE_WATCH_AT");
+            const char *armAt = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH_AT);
             const double at = (armAt && armAt[0]) ? std::strtod(armAt, nullptr) : 0.0;
             char *end = nullptr;
             const unsigned long lo = std::strtoul(spec, &end, 0);
@@ -1000,11 +1001,11 @@ namespace
                 std::fprintf(stderr, "[EEREAD] armed at t=%.1f\n", at);
             }).detach();
         }
-        if (const char *script = std::getenv("SUIKODEN_INPUT_SCRIPT"); script && script[0])
+        if (const char *script = suikodenSwitch(suikoden_switch::INPUT_SCRIPT); script && script[0])
             std::thread(inputScriptLoop, &runtime, std::string(script), std::string(dumpDir ? dumpDir : "")).detach();
-        if (const char *trace = std::getenv("SUIKODEN_TRACE_CALLS"); trace && trace[0] != '\0')
+        if (const char *trace = suikodenSwitch(suikoden_switch::TRACE_CALLS); trace && trace[0] != '\0')
             applyCallTrace(runtime, trace);
-        const char *enabled = std::getenv("SUIKODEN_EE_SAMPLE");
+        const char *enabled = suikodenSwitch(suikoden_switch::EE_SAMPLE);
         if (!enabled || enabled[0] != '1')
             return;
         std::thread(sampleLoop, &runtime).detach();
@@ -1057,7 +1058,7 @@ namespace
     PadPlayback *padPlayback()
     {
         static PadPlayback *playback = [] () -> PadPlayback * {
-            const char *path = std::getenv("SUIKODEN_PAD_PLAY");
+            const char *path = suikodenSwitch(suikoden_switch::PAD_PLAY);
             if (!path || !path[0])
                 return nullptr;
             FILE *file = std::fopen(path, "r");
@@ -1094,7 +1095,7 @@ namespace
     FILE *padRecordFile()
     {
         static FILE *file = [] () -> FILE * {
-            const char *path = std::getenv("SUIKODEN_PAD_RECORD");
+            const char *path = suikodenSwitch(suikoden_switch::PAD_RECORD);
             if (!path || !path[0])
                 return nullptr;
             FILE *f = std::fopen(path, "w");
@@ -1156,7 +1157,7 @@ bool suikoden5ReplayVsyncLimit(uint64_t vsyncTick, uint64_t eeCycle, uint64_t &l
 {
     // Opt-in (SUIKODEN_PAD_LOCKSTEP=1): lockstep-491 diverged to a black screen and was
     // no faster than the speed-1 recording it replayed; plain playback is the default.
-    static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_PAD_LOCKSTEP"); return v && v[0] == '1'; }();
+    static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::PAD_LOCKSTEP); return v && v[0] == '1'; }();
     PadPlayback *playback = padPlayback();
     if (!enabled || !playback || playback->vsync.empty())
         return false;

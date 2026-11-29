@@ -24,15 +24,19 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_VOLUME` | Sound > Volume | 0% (`0`), 10% (`10`), 20% (`20`), 30% (`30`), 40% (`40`), 50% (`50`), 60% (`60`), 70% (`70`), 80% (`80`), 90% (`90`), 100% (`unset`) | Master volume of the window's sound output. |
 | `SUIKODEN_VOICES` | Sound > Voices | English (`unset`), Japanese (`ja`) | Japanese voices built from the player's Japanese disc (DEVLOG "Japanese voices"). |
 
-## Experimental (15): settings.ini only; not shown in any menu
+## Experimental (19): settings.ini only; not shown in any menu
 
 | Switch | About |
 | --- | --- |
+| `SUIKODEN_ASPECT` | square: square pixels instead of 4:3 (the old window shape). |
+| `SUIKODEN_AUDIO` | 0: no sound device (the game runs silent). |
 | `SUIKODEN_AUDIO_LATENCY_MS` | Target host audio latency (DEVLOG "Sound: output latency"). |
 | `SUIKODEN_COLOUR_BLIND_STRENGTH` | Strength of the colour-blind correction. |
 | `SUIKODEN_CONTRAST` | Vibrant colours: contrast. |
+| `SUIKODEN_DIALOGUE_LOG` | 0 turns the dialogue log (L / R3) off. |
 | `SUIKODEN_HD_MOVIES` | AI-upscaled movies (DEVLOG "HD movies"). |
 | `SUIKODEN_HD_MOVIES_DIR` | Folder of the HD movies. |
+| `SUIKODEN_PGS` | Renderer: cpu for the CPU rasteriser (troubleshooting a GPU problem); gpu is the default. |
 | `SUIKODEN_RESUME` | Quick resume and auto-save (hidden for v0.1.0; DEVLOG "Quick resume and auto-save hidden for v0.1.0"). |
 | `SUIKODEN_RESUME_FILE` | Where quick resume keeps its state. |
 | `SUIKODEN_SATURATION` | Vibrant colours: saturation. |
@@ -53,177 +57,173 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (170): developer diagnostics and workarounds
+## Debug (166): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
-| `SUIKODEN_ASPECT` | (not described yet) |
-| `SUIKODEN_AUDIO` | (not described yet) |
-| `SUIKODEN_AUDIO_DECLICK` | (not described yet) |
-| `SUIKODEN_AUDIO_DUMP` | (not described yet) |
-| `SUIKODEN_AUDIO_OUT_DUMP` | (not described yet) |
-| `SUIKODEN_AUDIO_STATS` | (not described yet) |
-| `SUIKODEN_AV_HOST_LOG` | (not described yet) |
-| `SUIKODEN_AV_LOG` | (not described yet) |
-| `SUIKODEN_BATTLE_HINT` | (not described yet) |
-| `SUIKODEN_BATTLE_SOUND_SYNC` | (not described yet) |
-| `SUIKODEN_BATTLE_UI_LOG` | (not described yet) |
-| `SUIKODEN_BATTLE_UI_TRACE` | (not described yet) |
-| `SUIKODEN_CD_LOG` | (not described yet) |
-| `SUIKODEN_COLOUR_BLIND_SIMULATE` | (not described yet) |
-| `SUIKODEN_DEBUG` | (not described yet) |
-| `SUIKODEN_DEBUG_MENU` | (not described yet) |
-| `SUIKODEN_DEBUG_ROOM` | (not described yet) |
-| `SUIKODEN_DIALOGUE_LOG` | (not described yet) |
-| `SUIKODEN_DIALOGUE_LOG_FONT` | (not described yet) |
-| `SUIKODEN_DMA_LOG` | (not described yet) |
-| `SUIKODEN_EE_COUNT` | (not described yet) |
-| `SUIKODEN_EE_CYCLE_PCT` | (not described yet) |
-| `SUIKODEN_EE_DUMP_AT` | (not described yet) |
-| `SUIKODEN_EE_IO_WATCH` | (not described yet) |
-| `SUIKODEN_EE_READ_WATCH` | (not described yet) |
-| `SUIKODEN_EE_SAMPLE` | (not described yet) |
-| `SUIKODEN_EE_TIMER_BATCH` | (not described yet) |
-| `SUIKODEN_EE_WATCH` | (not described yet) |
-| `SUIKODEN_EE_WRITE_WATCH` | (not described yet) |
-| `SUIKODEN_EE_WRITE_WATCH_AT` | (not described yet) |
-| `SUIKODEN_EE_WRITE_WATCH_SHOW` | (not described yet) |
-| `SUIKODEN_EE_WRITE_WATCH_VALUES` | (not described yet) |
-| `SUIKODEN_FADE_FIX` | (not described yet) |
-| `SUIKODEN_FAST_FORWARD` | (not described yet) |
-| `SUIKODEN_FAST_FORWARD_OFF` | (not described yet) |
-| `SUIKODEN_FAST_UNTIL` | (not described yet) |
-| `SUIKODEN_FPS` | (not described yet) |
-| `SUIKODEN_FPS_DETAIL` | (not described yet) |
-| `SUIKODEN_FRAMEGEN_TEST` | (not described yet) |
-| `SUIKODEN_GAME_UI` | (not described yet) |
-| `SUIKODEN_GS_ASYNC` | (not described yet) |
-| `SUIKODEN_GS_BANDS` | (not described yet) |
-| `SUIKODEN_GS_HISTORY_AT` | (not described yet) |
-| `SUIKODEN_GS_PARTIAL_BARRIER` | (not described yet) |
-| `SUIKODEN_GS_RECORD_AT` | (not described yet) |
-| `SUIKODEN_GS_SPIN_US` | (not described yet) |
-| `SUIKODEN_GS_STATS` | (not described yet) |
-| `SUIKODEN_GS_TRACE_AT` | (not described yet) |
-| `SUIKODEN_GS_UPLOAD_BARRIER` | (not described yet) |
-| `SUIKODEN_HD_2D_DETAIL` | (not described yet) |
-| `SUIKODEN_HD_DIR` | (not described yet) |
-| `SUIKODEN_HD_FONT` | (not described yet) |
-| `SUIKODEN_HD_FONT_INSET` | (not described yet) |
-| `SUIKODEN_HD_LOG` | (not described yet) |
-| `SUIKODEN_HD_RENDERED` | (not described yet) |
-| `SUIKODEN_HD_SKIP` | (not described yet) |
-| `SUIKODEN_HD_TRACE` | (not described yet) |
-| `SUIKODEN_HD_WIDESCREEN_PORTRAITS` | (not described yet) |
-| `SUIKODEN_HINT_ICON` | (not described yet) |
-| `SUIKODEN_HOST_PACE` | (not described yet) |
-| `SUIKODEN_HOST_PROFILE` | (not described yet) |
-| `SUIKODEN_HOST_PROFILE_CALLERS` | (not described yet) |
-| `SUIKODEN_INPUT_SCRIPT` | (not described yet) |
-| `SUIKODEN_INTERP_DELAY` | (not described yet) |
-| `SUIKODEN_INTERP_LAYERS` | (not described yet) |
-| `SUIKODEN_INTERP_LOG` | (not described yet) |
-| `SUIKODEN_INTERP_MAX` | (not described yet) |
-| `SUIKODEN_INTERP_MIN_MOTION` | (not described yet) |
-| `SUIKODEN_INTERP_MIRROR_CHECK` | (not described yet) |
-| `SUIKODEN_INTERP_MOTION_LOG` | (not described yet) |
-| `SUIKODEN_INTERP_MOVIE` | (not described yet) |
-| `SUIKODEN_INTERP_PARTIAL` | (not described yet) |
-| `SUIKODEN_INTERP_REDRAW` | (not described yet) |
-| `SUIKODEN_INTERP_RISK_HOLD` | (not described yet) |
-| `SUIKODEN_INTERP_RISK_MAX` | (not described yet) |
-| `SUIKODEN_INTERP_SHIFT_Y` | (not described yet) |
-| `SUIKODEN_INTERP_SNAP` | (not described yet) |
-| `SUIKODEN_INTERP_SS` | (not described yet) |
-| `SUIKODEN_INTERP_STATIC_2D` | (not described yet) |
-| `SUIKODEN_INTERP_TEST` | (not described yet) |
-| `SUIKODEN_INTERP_TEST_REDRAW` | (not described yet) |
-| `SUIKODEN_INTERP_TEST_SAVE` | (not described yet) |
-| `SUIKODEN_INTERP_TEXLOG` | (not described yet) |
-| `SUIKODEN_INTERP_TINT` | (not described yet) |
-| `SUIKODEN_INTERP_TINT_TEX` | (not described yet) |
-| `SUIKODEN_INTERP_UV` | (not described yet) |
-| `SUIKODEN_INTERP_UV_REJECTED` | (not described yet) |
-| `SUIKODEN_INTERP_UV_STABLE` | (not described yet) |
-| `SUIKODEN_INTERP_UV_TEX` | (not described yet) |
-| `SUIKODEN_INTERP_UV_TOL` | (not described yet) |
-| `SUIKODEN_IOP_DELAY_LATENCY` | (not described yet) |
-| `SUIKODEN_IOP_RPC_PRIORITY` | (not described yet) |
-| `SUIKODEN_IOP_SAMPLE` | (not described yet) |
-| `SUIKODEN_IOP_WATCH` | (not described yet) |
-| `SUIKODEN_IRQ_REPORT` | (not described yet) |
-| `SUIKODEN_LATCH_SYNC` | (not described yet) |
-| `SUIKODEN_LOAD_STATE` | (not described yet) |
-| `SUIKODEN_LUMA_EEDUMP` | (not described yet) |
-| `SUIKODEN_LUMA_LOG` | (not described yet) |
-| `SUIKODEN_MC_LOG` | (not described yet) |
-| `SUIKODEN_MOVIE_LINEAR` | (not described yet) |
-| `SUIKODEN_MOVIE_SWAP` | (not described yet) |
-| `SUIKODEN_MOVIE_VOLUME_FIX` | (not described yet) |
-| `SUIKODEN_MPEG_LEAD_FRAMES` | (not described yet) |
-| `SUIKODEN_MPEG_TOPUP` | (not described yet) |
-| `SUIKODEN_NO_FRUSTUM_CULL` | (not described yet) |
-| `SUIKODEN_OPTIONS_LOG` | (not described yet) |
-| `SUIKODEN_PAD_LOCKSTEP` | (not described yet) |
-| `SUIKODEN_PAD_PLAY` | (not described yet) |
-| `SUIKODEN_PAD_RECORD` | (not described yet) |
-| `SUIKODEN_PATH3_DEFER` | (not described yet) |
-| `SUIKODEN_PGS` | (not described yet) |
-| `SUIKODEN_PGS_ASYNC` | (not described yet) |
-| `SUIKODEN_PGS_BATCH` | (not described yet) |
-| `SUIKODEN_PGS_DUMP_AT` | (not described yet) |
-| `SUIKODEN_PGS_FRAME_CONTEXTS` | (not described yet) |
-| `SUIKODEN_PGS_SS` | (not described yet) |
-| `SUIKODEN_PGS_SS_TEXTURES` | (not described yet) |
-| `SUIKODEN_PRESENT_DUMP_AT` | (not described yet) |
-| `SUIKODEN_PRIM_LOG_TBP` | (not described yet) |
-| `SUIKODEN_QUIT_AUTO` | (not described yet) |
-| `SUIKODEN_QUIT_CONFIRM` | (not described yet) |
-| `SUIKODEN_RAW_GS_VRAM_DUMP` | (not described yet) |
-| `SUIKODEN_RESUME_AUTO` | (not described yet) |
-| `SUIKODEN_RPC_LOG` | (not described yet) |
-| `SUIKODEN_RPC_LOG_SID` | (not described yet) |
-| `SUIKODEN_SAVE_PROBE` | (not described yet) |
-| `SUIKODEN_SCRIPT_CLOCK` | (not described yet) |
-| `SUIKODEN_SCRIPT_READS_PER_SEC` | (not described yet) |
-| `SUIKODEN_SHOW_DUMP` | (not described yet) |
-| `SUIKODEN_SHOW_DUMP_AS_SHOWN` | (not described yet) |
-| `SUIKODEN_SHOW_DUMP_CROP` | (not described yet) |
-| `SUIKODEN_SKIP_LOG` | (not described yet) |
-| `SUIKODEN_SKIP_TEST` | (not described yet) |
-| `SUIKODEN_SPEED` | (not described yet) |
-| `SUIKODEN_SPU2` | (not described yet) |
-| `SUIKODEN_SPU2_DMALOG` | (not described yet) |
-| `SUIKODEN_SPU2_ENDX_ALL` | (not described yet) |
-| `SUIKODEN_SPU2_READLOG` | (not described yet) |
-| `SUIKODEN_SPU2_SDREMOTE` | (not described yet) |
-| `SUIKODEN_SPU2_STATS` | (not described yet) |
-| `SUIKODEN_SPU_ENDX_ALL` | (not described yet) |
-| `SUIKODEN_SPU_LOG` | (not described yet) |
-| `SUIKODEN_TEXT_INK` | (not described yet) |
-| `SUIKODEN_TEXT_LOG` | (not described yet) |
-| `SUIKODEN_TITLE_FONT` | (not described yet) |
-| `SUIKODEN_TITLE_SUBTITLE` | (not described yet) |
-| `SUIKODEN_TOAST_SHOT` | (not described yet) |
-| `SUIKODEN_TRACE_CALLS` | (not described yet) |
-| `SUIKODEN_TURBO_SPEED` | (not described yet) |
-| `SUIKODEN_UPSCALE_SHOT_AT` | (not described yet) |
-| `SUIKODEN_VIF_FAST` | (not described yet) |
-| `SUIKODEN_VIF_LOG` | (not described yet) |
-| `SUIKODEN_VOICES_FILE` | (not described yet) |
-| `SUIKODEN_VRAM_DUMP_AT` | (not described yet) |
-| `SUIKODEN_VRAM_DUMP_DIR` | (not described yet) |
-| `SUIKODEN_VU1_BLOCKS` | (not described yet) |
-| `SUIKODEN_VU1_CORPUS_AT` | (not described yet) |
-| `SUIKODEN_VU1_ENGINE` | (not described yet) |
-| `SUIKODEN_VU1_SIMD` | (not described yet) |
-| `SUIKODEN_VU1_SNAPSHOT_AT` | (not described yet) |
-| `SUIKODEN_VU1_STATS` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_BACKDROP` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_FADE` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_FADE_LEN` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_HUD` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_LINEAR` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_OFFSCREEN` | (not described yet) |
-| `SUIKODEN_WIDESCREEN_SNAP` | (not described yet) |
-| `SUIKODEN_WINDOW_SHOT` | (not described yet) |
+| `SUIKODEN_AUDIO_DECLICK` | 0: no short fade at host audio stops and starts (runtime/suikoden5_audio.cpp). |
+| `SUIKODEN_AUDIO_DUMP` | SUIKODEN_AUDIO_DUMP=FILE also writes the raw samples). (runtime/suikoden5_audio.cpp) |
+| `SUIKODEN_AUDIO_OUT_DUMP` | SUIKODEN_AUDIO_OUT_DUMP=FILE writes what the device plays (raw 48 kHz stereo s16le). (runtime/suikoden5_audio.cpp) |
+| `SUIKODEN_AUDIO_STATS` | SUIKODEN_AUDIO_STATS=1: once per host second, how much sound waits in the ring (min/avg/max ms after each burst), underruns and dropped frames. (runtime/suikoden5_audio.cpp) |
+| `SUIKODEN_AV_HOST_LOG` | SUIKODEN_AV_HOST_LOG=1: host time and the produced-sample index being played, every ~100 ms (with <dump>.sync, the game frame whose sound reaches the device). (runtime/suikoden5_audio.cpp) |
+| `SUIKODEN_AV_LOG` | SUIKODEN_AV_LOG=1, DEVLOG "Movie sound behind the picture"): the first audio packet and the first picture of each whole movie second, with the game frame (flip) and VBlank at which the HLE hands them to the game. (tools/cmake/ee-mpeg-nodata.cmake) |
+| `SUIKODEN_BATTLE_HINT` | SUIKODEN_BATTLE_HINT=0 hides it. (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_BATTLE_SOUND_SYNC` | SUIKODEN_BATTLE_SOUND_SYNC=1 keeps it on the game clock (the first behaviour). (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_BATTLE_UI_LOG` | SUIKODEN_BATTLE_UI_LOG=1 also logs widget creation (diagnosis). (runtime/suikoden5_battle_hint.cpp) |
+| `SUIKODEN_BATTLE_UI_TRACE` | SUIKODEN_BATTLE_UI_TRACE=1: logs the battle window helpers with their callers (how the game builds each window: template, sprites, setup width, slide positions). (runtime/suikoden5_battle_hint.cpp) |
+| `SUIKODEN_CD_LOG` | SUIKODEN_CD_LOG=1): one line per IOP sector request. (tools/cmake/iop-cd-buffer.cmake) |
+| `SUIKODEN_COLOUR_BLIND_SIMULATE` | SUIKODEN_COLOUR_BLIND_SIMULATE=1 shows the simulation instead (for checking the modes). (runtime/suikoden5_colour.cpp) |
+| `SUIKODEN_CRASH_TEST` | 1: crash on purpose 5 s after start, to check the minidump and "Report a problem" (DEVLOG "Crash dumps"; runtime/suikoden5_profiler.cpp). |
+| `SUIKODEN_DEBUG_ROOM` | SUIKODEN_DEBUG_ROOM=1 does it as soon as the title is reached (probes). (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_DIALOGUE_LOG_FONT` | Font file for the dialogue log instead of the default (runtime/suikoden5_dialogue_log.cpp). |
+| `SUIKODEN_DMA_LOG` | SUIKODEN_DMA_LOG=1): one line per VIF1/GIF source-chain walk with the start tag address, final TADR, tag count, total payload bytes and the last tag (id, IRQ bit), so skipped chain segments can be identified. (tools/cmake/dma-chain-log.cmake) |
+| `SUIKODEN_EE_COUNT` | SUIKODEN_EE_COUNT=0 restores the flat charges. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_EE_CYCLE_PCT` | Experimental EE overclock: percent of the normal EE cycle charge (tools/cmake/runtime-integration.cmake). |
+| `SUIKODEN_EE_DUMP_AT` | SUIKODEN_EE_DUMP_AT=S1[,S2...]: write the 32 MiB EE RAM to ee-ram-<S>.bin at each emulated second (read without stopping the EE, so a dump can mix two frames' data). (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_EE_IO_WATCH` | SUIKODEN_EE_IO_WATCH="0x10003020,..." prints EE I/O registers (e.g. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_EE_READ_WATCH` | SUIKODEN_EE_READ_WATCH="ADDR,SIZE" (tools/cmake/mmi-macros.cmake) |
+| `SUIKODEN_EE_SAMPLE` | SUIKODEN_EE_SAMPLE=1 to print, every two seconds, the runtime's published debug PC/RA/SP, DMA/GIF counters, GS display registers, and the EE scheduler snapshot (thread status, wait reason, PC/RA). (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_EE_TIMER_BATCH` | 0: EE timers advance at every checkpoint instead of in batches up to the next interrupt (DEVLOG "60 fps: batched EE timers"; tools/cmake/dma-chain-log.cmake). |
+| `SUIKODEN_EE_WATCH` | SUIKODEN_EE_WATCH="0x133EE80,..." prints four words at each EE address. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_EE_WRITE_WATCH` | SUIKODEN_EE_WRITE_WATCH="ADDR,SIZE"). (tools/cmake/ee-write-watch.cmake) |
+| `SUIKODEN_EE_WRITE_WATCH_AT` | SUIKODEN_EE_WRITE_WATCH_AT=SECONDS arms SUIKODEN_EE_WRITE_WATCH only from that emulated time, so boot-time writes do not use up the hit budget. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_EE_WRITE_WATCH_SHOW` | SUIKODEN_EE_WRITE_WATCH_SHOW="ADDR,ADDR,...": guest words printed with each hit. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_EE_WRITE_WATCH_VALUES` | SUIKODEN_EE_WRITE_WATCH_VALUES="HEX,HEX,...": report only stores containing one of these 32-bit words (for buffers whose address changes between runs). (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_FADE_FIX` | 0: the game's own fade-out behaviour; by default the faded frame stays black so a second fade-out does not redraw the old scene (runtime/suikoden5_overrides.cpp). |
+| `SUIKODEN_FAST_FORWARD` | SUIKODEN_FAST_FORWARD=1 starts with it on (probes: the same path as F4, host sound muted, unlike --speed). (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_FAST_FORWARD_OFF` | SUIKODEN_FAST_FORWARD_OFF=FLIP (probes): F4 released at game frame FLIP, as a player would. (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_FAST_UNTIL` | SUIKODEN_FAST_UNTIL=SECONDS, emulated): until then, VU1 programs started or continued by VIF1 (MSCAL/MSCNT) are skipped, so VU1 geometry and its XGKICK draws disappear while EE logic, VIF unpacks, the IOP and… (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_FPS` | SUIKODEN_FPS=1): every two host seconds, the emulated VBlanks and the game's displayed-frame flips (DISPFB1 changes seen at VBlankStart) per host second. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_FPS_DETAIL` | SUIKODEN_FPS_DETAIL=0. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_FRAMEGEN_TEST` | SUIKODEN_FRAMEGEN_TEST=FLIP (with SUIKODEN_VRAM_DUMP_DIR, best with SUIKODEN_FPS60=1): pictures FLIP and FLIP+2 are interpolated at the midpoint and compared with the real picture FLIP+1 and with a plain 50% blend (PSNR… (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_GAME_UI` | SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers keep their plain panels. (runtime/suikoden5_game_ui.cpp) |
+| `SUIKODEN_GS_ASYNC` | SUIKODEN_GS_ASYNC=0 keeps the synchronous backend. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_GS_BANDS` | SUIKODEN_GS_BANDS=N sets the band count (1: draw on the worker as before). (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_GS_HISTORY_AT` | SUIKODEN_GS_HISTORY_AT="95" prints the GS frontend's recent event history (draws, transfers, presents) at those seconds. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_GS_PARTIAL_BARRIER` | SUIKODEN_GS_PARTIAL_BARRIER=0: every conflict waits for all queued entries. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_GS_RECORD_AT` | SUIKODEN_GS_RECORD_AT="START,DURATION", emulated seconds (tools/cmake/gs-packet-record.cmake) |
+| `SUIKODEN_GS_SPIN_US` | SUIKODEN_GS_SPIN_US: how long an idle band thread spins before sleeping. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_GS_STATS` | SUIKODEN_GS_STATS=1: barriers by reason and published primitives every 2 s. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_GS_TRACE_AT` | SUIKODEN_GS_TRACE_AT="START,DURATION" (emulated seconds) polls the 512-event history every 5 ms and writes every event, de-duplicated by sequence number, to SUIKODEN_VRAM_DUMP_DIR/gs-trace.txt. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_GS_UPLOAD_BARRIER` | SUIKODEN_GS_UPLOAD_BARRIER=1 restores a barrier at every upload. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_HD_2D_DETAIL` | SUIKODEN_HD_2D_DETAIL=0 turns it off. (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_HD_DIR` | Folder of the HD texture pack instead of <data>/textures/SLUS-21291/replacements (runtime/suikoden5_game_ui.cpp). |
+| `SUIKODEN_HD_FONT` | SUIKODEN_HD_FONT=0 keeps the game's font. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_HD_FONT_INSET` | Glyph texture-coordinate inset of the HD font in the 2D detail pass (DEVLOG "User session 2026-11-27"; runtime/suikoden5_widescreen_hud.cpp). |
+| `SUIKODEN_HD_LOG` | SUIKODEN_HD_LOG=1 logs every replacement used. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_HD_RENDERED` | 0: HD replacement also for textures the game renders into (palace floor bisection; tools/cmake/parallel-gs.cmake, read directly: paraLLEl-GS is a separate library). |
+| `SUIKODEN_HD_SKIP` | SUIKODEN_HD_SKIP=HASH[,HASH...] (TEX0 hashes, hex) leaves pack files out, to find which one causes a problem (bisection, DEVLOG "Black floor at the end of the audience"). (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_HD_TRACE` | SUIKODEN_HD_TRACE=1 (probe.sh --free sets it): one line whenever the replacement used at a TBP changes, with the game frame, so a wrong texture seen in play can be traced to the moment and the file it came from (DEVLOG… (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_HD_WIDESCREEN_PORTRAITS` | SUIKODEN_HD_WIDESCREEN_PORTRAITS=0 skips them (original portraits). (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_HINT_ICON` | SUIKODEN_HINT_ICON=RIGHT,H overrides both for tuning). (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_HOST_PACE` | SUIKODEN_HOST_PACE=0 (or 0@S: from emulated second S) turns this off (pure cycle timing): when the host is slower than the PS2, the jump hands the game VBlanks faster than it can draw frames, so its frame time grows… (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_HOST_PROFILE` | SUIKODEN_HOST_PROFILE="40,20" waits 40 seconds, then for 20 seconds samples every other thread's instruction pointer about once per millisecond (suspend, read context, resume). (runtime/suikoden5_profiler.cpp) |
+| `SUIKODEN_HOST_PROFILE_CALLERS` | SUIKODEN_HOST_PROFILE_CALLERS="FuncA,FuncB": also walk a few frames of every sample and report, for samples whose innermost function is listed, the calling chain (e.g. (runtime/suikoden5_profiler.cpp) |
+| `SUIKODEN_INPUT_SCRIPT` | In-game input script in the probe step syntax (wait, key, cap, quit…), timed in emulated VBlanks; tools/probe.sh --game sets it (runtime/suikoden5_diagnostics.cpp). |
+| `SUIKODEN_INTERP_DELAY` | Delay of the in-between picture schedule in frames (0-0.25) when there are several per frame (runtime/suikoden5_framegen.cpp). |
+| `SUIKODEN_INTERP_LAYERS` | SUIKODEN_INTERP_LAYERS=0 off. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_LOG` | SUIKODEN_INTERP_LOG=1: one line per frame (segment boundaries against the frame before). (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_MAX` | Most in-between pictures per game frame (default 3) (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_INTERP_MIN_MOTION` | Below this share of moving screen (default 3%) a frame gets no in-between picture (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_MIRROR_CHECK` | SUIKODEN_INTERP_MIRROR_CHECK: CPU VRAM at this frame end (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_MOTION_LOG` | SUIKODEN_INTERP_MOTION_LOG: frames counted (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_MOVIE` | SUIKODEN_INTERP_MOVIE=1 keeps in-between pictures over original movies. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_PARTIAL` | SUIKODEN_INTERP_PARTIAL=1. The clipped vertices kept at B left thin dark slivers in most near-bridge pictures (showdump-b3-partial-1383) (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_REDRAW` | SUIKODEN_INTERP_REDRAW=1: redraw the real frame after the in-between one when frames read the previous picture. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_RISK_HOLD` | Frames skipped after a risky one (hysteresis of SUIKODEN_INTERP_RISK_MAX, default 30) (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_RISK_MAX` | SUIKODEN_INTERP_RISK_MAX: copied as is, no in-between picture (runtime/suikoden5_interp.h) |
+| `SUIKODEN_INTERP_SHIFT_Y` | Vertical shift of in-between pictures in PS2 lines (default 0.5; DEVLOG "in-between pictures half a line low") (runtime/suikoden5_framegen.cpp). |
+| `SUIKODEN_INTERP_SNAP` | SUIKODEN_INTERP_SNAP=1): it removed most hairline cracks but stretched some near-plane pieces into wedges, with no measured net gain (showdump-b3-exact-1369 against -off-1370 (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_SS` | SUIKODEN_INTERP_SS: supersampling of the in-between pictures (default x4: a 2x picture, scaled up by the window (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_STATIC_2D` | SUIKODEN_INTERP_STATIC_2D=0 turns it off. (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_INTERP_TEST` | SUIKODEN_INTERP_TEST=N (with SUIKODEN_VRAM_DUMP_DIR): flips N and N+2 after the second instance starts are interpolated at the midpoint (instead of N+1 and N+2) and compared with the real flip N+1 (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_TEST_REDRAW` | 0: SUIKODEN_INTERP_TEST pictures without the real-frame redraw (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_INTERP_TEST_SAVE` | SUIKODEN_INTERP_TEST saves pictures whose risk is above this percent (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_INTERP_TEXLOG` | SUIKODEN_INTERP_TEXLOG=1: per texture, every 120 frames: packets paired/unpaired, sampled (u, v) same/moved. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_TINT` | SUIKODEN_INTERP_TINT=1, showdump-b3-tint-1385) and stayed where B has it while everything behind moved, with cracks along the border. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_TINT_TEX` | With SUIKODEN_INTERP_TINT, tint only packets of this texture base pointer (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_UV` | 0: no texture-coordinate pairing of unmatched packets (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_UV_REJECTED` | 0: rejected and resized packets are not paired by texture coordinate (DEVLOG "Frame interpolation: bridge cracks and catching up") (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_UV_STABLE` | 0: texture-coordinate pairing without the fixed-mapping rule (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_UV_TEX` | 0: texture-coordinate pairing for every texture, not only those drawn mostly by unpaired packets (runtime/suikoden5_interp.cpp). |
+| `SUIKODEN_INTERP_UV_TOL` | SUIKODEN_INTERP_UV_TOL=0 for exact keys. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_IOP_DELAY_LATENCY` | SUIKODEN_IOP_DELAY_LATENCY=0 restores that. (tools/cmake/iop-thread-sample.cmake) |
+| `SUIKODEN_IOP_RPC_PRIORITY` | SUIKODEN_IOP_RPC_PRIORITY=0 restores the immediate call. (tools/cmake/iop-cd-buffer.cmake) |
+| `SUIKODEN_IOP_SAMPLE` | SUIKODEN_IOP_SAMPLE=1 the IOP kernel prints every thread's state, entry, PC/RA and wait object, plus semaphore and event-flag values, roughly every two emulated seconds, plus the words at SUIKODEN_IOP_WATCH addresses. (tools/cmake/iop-thread-sample.cmake) |
+| `SUIKODEN_IOP_WATCH` | SUIKODEN_IOP_WATCH="0x8D66C,0x..." prints IOP words at those addresses. (tools/cmake/iop-thread-sample.cmake) |
+| `SUIKODEN_IRQ_REPORT` | SUIKODEN_IRQ_REPORT=1): every two host seconds, the queued guest invocations (interrupt callbacks deferred while COP0 Status masks them) and every thread's state, COP0 Status and invocation depth. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_LATCH_SYNC` | SUIKODEN_LATCH_SYNC=1: the previous behaviour (wait for the queue, then copy), for A/B runs. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_LOAD_STATE` | SUIKODEN_LOAD_STATE=FILE load FILE at the first clean point after boot Quick resume (DEVLOG "Quick resume"): closing the window saves the session to %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE… (runtime/suikoden5_savestate.cpp) |
+| `SUIKODEN_LUMA_EEDUMP` | SUIKODEN_LUMA_EEDUMP=1 (with SUIKODEN_LUMA_LOG=1): EE RAM snapshots along a fade-out, black, second fade-out sequence (DEVLOG "Black flashes at scene changes"), written by a background thread to <dump… (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_LUMA_LOG` | SUIKODEN_LUMA_LOG=1 (diagnosis of black flashes, DEVLOG "Black flashes at scene changes"): the mean brightness of every scanout, from 16 rows copied to the host and read one VBlank later (no GPU wait, unlike… (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_MC_LOG` | SUIKODEN_MC_LOG=1): every libmc call (the runtime's sceMc* bindings) with its arguments, path, byte counts and, for sceMcSync, the command and result it returns (DEVLOG "Memory card saves"). (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_MOVIE_LINEAR` | SUIKODEN_MOVIE_LINEAR=0: it also keeps g_hudTex0 (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_MOVIE_SWAP` | SUIKODEN_MOVIE_SWAP=NAME (testing, DEVLOG "Gameplay coverage: movie endings"): while the boat movie MOV1_01 is read from disc, read MOVIE/NAME.PSS at the same offset instead, so any movie can be played to its end from… (runtime/suikoden5_movie_hd.cpp) |
+| `SUIKODEN_MOVIE_VOLUME_FIX` | SUIKODEN_MOVIE_VOLUME_FIX=0 keeps the game's behaviour. (runtime/suikoden5_overrides.cpp) |
+| `SUIKODEN_MPEG_LEAD_FRAMES` | Pictures the MPEG HLE demultiplexes ahead (default 33; sets the movie sound offset, DEVLOG "Movie sound behind the picture") (tools/cmake/ee-mpeg-nodata.cmake). |
+| `SUIKODEN_MPEG_TOPUP` | SUIKODEN_MPEG_TOPUP=0 turns it off. (tools/cmake/ee-mpeg-nodata.cmake) |
+| `SUIKODEN_NO_FRUSTUM_CULL` | SUIKODEN_NO_FRUSTUM_CULL=1): the per-object frustum test 0x1B8660 (bounding sphere against the six camera planes at camera+0x94 (runtime/suikoden5_overrides.cpp) |
+| `SUIKODEN_OPTIONS_LOG` | 1: log of the PC Settings page (rows, positions) (runtime/suikoden5_options_page.cpp). |
+| `SUIKODEN_PAD_LOCKSTEP` | SUIKODEN_PAD_LOCKSTEP=1): lockstep-491 diverged to a black screen and was no faster than the speed-1 recording it replayed (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_PAD_PLAY` | SUIKODEN_PAD_PLAY=FILE feeds such a file back: the game sees, at each pad read, the mask of the last line whose FLIP is not after the current flip, ORed with the keyboard and script. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_PAD_RECORD` | SUIKODEN_PAD_RECORD=FILE writes "FLIP MASK" lines (MASK: pressed buttons, scriptButtonMask bits, hex) each time the buttons the game sees change, keyboard and script presses combined. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_PATH3_DEFER` | SUIKODEN_PATH3_DEFER=0 restores the old order. (tools/cmake/vif-unpack-log.cmake) |
+| `SUIKODEN_PGS_ASYNC` | SUIKODEN_PGS_ASYNC=0 runs it on the calling thread as before. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_PGS_BATCH` | SUIKODEN_PGS_BATCH=0 sends one job per packet. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_PGS_DUMP_AT` | SUIKODEN_PGS_DUMP_AT=S,D: everything sent to paraLLEl-GS from emulated second S for D seconds, as a GS dump (<dump dir>/pgs-dump.gs) that tools/pgs/pgs_replay replays. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_PGS_FRAME_CONTEXTS` | Granite frame contexts of the GPU renderer (default 8; DEVLOG "60 fps: performance") (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_PGS_SS` | SUIKODEN_PGS_SS=1|2|4|8|16, default 16 when the GPU draws (free on an RTX 5070 Ti at 30 fps, and the most even narrowed text in widescreen), 1 in shadow mode. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_PGS_SS_TEXTURES` | SUIKODEN_PGS_SS_TEXTURES=0 turns it off): narrowed 2D in widescreen keeps every texel column (12 texels on 9 pixels = 36 samples at 16x, 3 per texel) instead of losing a column in four. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_PRESENT_DUMP_AT` | SUIKODEN_PRESENT_DUMP_AT="START,DURATION" (emulated seconds): poll the frame latched for the window and append every new latch to present-frames.bin as {u64 vsyncTick, u32 width, u32 height, RGBA}. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_PRIM_LOG_TBP` | SUIKODEN_PRIM_LOG_TBP=HEX[,HEX...] (diagnosis): once per (texture, primitive type, FST, vertex count, flatness), how draws sampling those texture addresses are made. (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_QUIT_AUTO` | SUIKODEN_QUIT_AUTO=keep|quit answers after 1.5 s and writes quit-dialog.png into SUIKODEN_VRAM_DUMP_DIR (probes). (runtime/suikoden5_resume.cpp) |
+| `SUIKODEN_QUIT_CONFIRM` | SUIKODEN_QUIT_CONFIRM=0 skips it in development builds only (a debug switch (runtime/suikoden5_resume.cpp) |
+| `SUIKODEN_RAW_GS_VRAM_DUMP` | 1: --vram captures also write the full 4 MiB GS VRAM (runtime/suikoden5_diagnostics.cpp). |
+| `SUIKODEN_RESUME_AUTO` | SUIKODEN_RESUME_AUTO=resume|title answers at once (probes). (runtime/suikoden5_savestate.cpp) |
+| `SUIKODEN_RPC_LOG` | SUIKODEN_RPC_LOG=1 with SUIKODEN_RPC_LOG_SID=<hex sid>: arguments and reply words of that server's calls. (tools/cmake/spu2.cmake) |
+| `SUIKODEN_RPC_LOG_SID` | SUIKODEN_RPC_LOG_SID=<hex sid>: arguments and reply words of that server's calls. (tools/cmake/spu2.cmake) |
+| `SUIKODEN_SAVE_PROBE` | SUIKODEN_SAVE_PROBE=1): once a second, threads holding // host closures (wait completion, resume completion, nested invocations) and // pending invocations (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_SCRIPT_CLOCK` | SUIKODEN_SCRIPT_CLOCK=flips: the clock counts the game's displayed-frame flips (DISPFB1 changes at VBlankStart, tools/cmake/runtime-integration.cmake): exactly one per game frame. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_SCRIPT_READS_PER_SEC` | SUIKODEN_SCRIPT_READS_PER_SEC=R): waits and holds count game pad reads (about one per game frame), R per scripted second, so a route sees the same number of game frames at any --speed or host speed. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_SHOW_DUMP` | SUIKODEN_SHOW_DUMP=START,SECONDS (host seconds after the first window picture (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_SHOW_DUMP_AS_SHOWN` | SUIKODEN_SHOW_DUMP_AS_SHOWN=1: in-between pictures as the window draws them (half-line shift, real frame over the static 2D cells), at their own resolution. (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_SHOW_DUMP_CROP` | SUIKODEN_SHOW_DUMP_CROP=X,Y,W,H (fractions of the picture): keep that region at full resolution instead of the 640-wide picture (thin lines vanish when shrunk). (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_SKIP_LOG` | 1: log of the hold-Start cutscene skip presses (runtime/suikoden5_turbo.cpp). |
+| `SUIKODEN_SKIP_TEST` | SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls (the filter runs ~6 times per game pad read). (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_SPEED` | SUIKODEN_SPEED=N, 1-16): host-time deadlines (VBlank, alarms, timers) are compressed N times, so emulated time runs up to N times faster when the host keeps up. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_SPU2` | SUIKODEN_SPU2=0 off; SUIKODEN_AUDIO=0 keeps the device closed (runtime/suikoden5_audio.cpp) |
+| `SUIKODEN_SPU2_DMALOG` | SUIKODEN_SPU2_DMALOG=1: every start and stop of SPU2 DMA (DEVLOG \"Sound: SPU2 model\"). (tools/cmake/spu2.cmake) |
+| `SUIKODEN_SPU2_ENDX_ALL` | SUIKODEN_SPU2_ENDX_ALL=1: the default path's stopgap on top of the model (every voice ended). (tools/cmake/spu2.cmake) |
+| `SUIKODEN_SPU2_READLOG` | SUIKODEN_SPU2_READLOG=1: SPU2 register reads by offset, the most read printed // every 2 s of IOP time (what the sound drivers poll). (tools/cmake/spu2.cmake) |
+| `SUIKODEN_SPU2_SDREMOTE` | SUIKODEN_SPU2_SDREMOTE=0 keeps the stubs with the model too (diagnosis). (runtime/suikoden5_overrides.cpp) |
+| `SUIKODEN_SPU2_STATS` | SUIKODEN_SPU2_STATS=1: every 2 s of IOP time, active voices per core // (and those with a non-zero envelope), master volumes and output RMS. (tools/cmake/spu2.cmake) |
+| `SUIKODEN_SPU_ENDX_ALL` | SUIKODEN_SPU_ENDX_ALL=0 restores the stored value. (tools/cmake/iop-memory.cmake) |
+| `SUIKODEN_SPU_LOG` | SUIKODEN_SPU_LOG=1): every 2 host seconds, the number of SPU2 DMA starts per core (AutoDMA or not) and the most-read SPU2 register addresses with their current value, to see whether audio streaming keeps running when… (tools/cmake/iop-memory.cmake) |
+| `SUIKODEN_STATE_ANY_BUILD` | 1: load a save state made by a build with other translated code (DEVLOG "Save states tied to their build"; runtime/suikoden5_savestate.cpp). |
+| `SUIKODEN_TEXT_INK` | SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture (1280x896 output, widescreen box), to time new lines against the movie. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_TEXT_LOG` | SUIKODEN_TEXT_LOG=1 prints every message table the game selects (runtime/suikoden5_text.cpp) |
+| `SUIKODEN_TITLE_FONT` | SUIKODEN_TITLE_FONT=PATH picks the font. (runtime/suikoden5_title_logo.cpp) |
+| `SUIKODEN_TITLE_SUBTITLE` | SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN" (runtime/suikoden5_title_logo.cpp) |
+| `SUIKODEN_TOAST_SHOT` | SUIKODEN_TOAST_SHOT=1 (probes): the window 0.4 s after each new message, toast-N.png. (runtime/suikoden5_game_ui.cpp) |
+| `SUIKODEN_TRACE_CALLS` | SUIKODEN_TRACE_CALLS="0x1EC2A0,0x2028E8" wraps each listed guest function and logs arguments and the return value whenever the caller, first or third argument, or return value differs from the previous call (and every… (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_TURBO_SPEED` | Scheduler speed while fast-forwarding (F4/Space, default 3; DEVLOG "Fast-forward and cutscene skip") (runtime/suikoden5_turbo.cpp). |
+| `SUIKODEN_UPSCALE_SHOT_AT` | SUIKODEN_UPSCALE_SHOT_AT=FLIP[,FLIP...] with SUIKODEN_VRAM_DUMP_DIR: at those game frames, the picture is also rendered at 3840x2160 (16:9) or 2880x2160 (4:3) with bilinear filtering and with FSR, into… (runtime/suikoden5_upscale.cpp) |
+| `SUIKODEN_VIF_FAST` | SUIKODEN_VIF_FAST=0 turns it off. (tools/cmake/vif-unpack-log.cmake) |
+| `SUIKODEN_VIF_LOG` | SUIKODEN_VIF_LOG=1): every two host seconds, print each distinct UNPACK form (vn/vl, USN, mask, STMOD mode, CL/WL, FLG) with its count, NUM and VU address range, plus the current ROW registers and the first source words… (tools/cmake/vif-unpack-log.cmake) |
+| `SUIKODEN_VOICES_FILE` | Japanese voice archive to use instead of <data>/voices/ja/GEN5_ADX.AFS (tools/cmake/disc-voices.h). |
+| `SUIKODEN_VRAM_DUMP_AT` | SUIKODEN_VRAM_DUMP_AT="80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_VRAM_DUMP_DIR` | SUIKODEN_VRAM_DUMP_DIR=<dir> SUIKODEN_VRAM_DUMP_AT="80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp) |
+| `SUIKODEN_VU1_BLOCKS` | SUIKODEN_VU1_BLOCKS=0 runs pair by pair. (tools/cmake/vu1-lean.cmake) |
+| `SUIKODEN_VU1_CORPUS_AT` | SUIKODEN_VU1_CORPUS_AT="SECONDS,COUNT", emulated seconds (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_VU1_ENGINE` | SUIKODEN_VU1_ENGINE=lean-generic keeps execUpper. (tools/cmake/vu1-lean.cmake) |
+| `SUIKODEN_VU1_SIMD` | SUIKODEN_VU1_SIMD=0 keeps the scalar lane loop (tools/cmake/vu1-lean.cmake). (runtime/suikoden5_vu1_upper.h) |
+| `SUIKODEN_VU1_SNAPSHOT_AT` | SUIKODEN_VU1_SNAPSHOT_AT="SECONDS[,COUNT]", emulated seconds (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_VU1_STATS` | SUIKODEN_VU1_STATS=1): every two host seconds, print per MSCAL start address the call count, VU1 cycles used, the largest single call, and how many calls used the whole 65536-cycle budget. (tools/cmake/runtime-integration.cmake) |
+| `SUIKODEN_WIDESCREEN_BACKDROP` | SUIKODEN_WIDESCREEN_BACKDROP=0 turns it off (runtime/suikoden5_widescreen_backdrop.cpp) |
+| `SUIKODEN_WIDESCREEN_FADE` | SUIKODEN_WIDESCREEN_FADE=0 turns all side fades off (the textured continuation uses the piece's own alpha). (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_WIDESCREEN_FADE_LEN` | Length in pixels of the faded continuation of edge-touching 2D box pieces in widescreen (default 24) (runtime/suikoden5_widescreen_hud.cpp). |
+| `SUIKODEN_WIDESCREEN_HUD` | SUIKODEN_WIDESCREEN_HUD=0 turns the pass off. (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_WIDESCREEN_LINEAR` | SUIKODEN_WIDESCREEN_LINEAR=0 turns it off. (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_WIDESCREEN_OFFSCREEN` | SUIKODEN_WIDESCREEN_OFFSCREEN=1 narrows them too (the old behaviour). (runtime/suikoden5_widescreen_hud.cpp) |
+| `SUIKODEN_WIDESCREEN_SNAP` | 0: narrowed widescreen 2D is not snapped to whole pixels (runtime/suikoden5_widescreen_hud.cpp). |
+| `SUIKODEN_WINDOW_SHOT` | SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp) |

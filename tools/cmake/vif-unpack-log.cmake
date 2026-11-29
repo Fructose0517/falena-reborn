@@ -31,7 +31,7 @@ namespace
     void suikodenLogUnpack(uint8_t opcode, uint16_t imm, uint32_t num, uint32_t mode, uint32_t cycle,
                            uint32_t mask, const uint32_t row[4], uint32_t vuAddr, const uint8_t *src, uint32_t srcBytes)
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_VIF_LOG"); return v && v[0] == '1'; }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::VIF_LOG); return v && v[0] == '1'; }();
         if (!enabled)
             return;
         static std::mutex lock;
@@ -202,7 +202,7 @@ std::vector<uint8_t> g_suikodenDeferredPath3;
 std::function<void(const uint8_t *, uint32_t)> g_suikodenPath3Submit;
 bool suikodenPath3DeferEnabled()
 {
-    static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_PATH3_DEFER"); return !(v && v[0] == '0'); }();
+    static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::PATH3_DEFER); return !(v && v[0] == '0'); }();
     return enabled;
 }
 void suikodenFlushDeferredPath3()
@@ -311,7 +311,7 @@ namespace
     bool suikodenUnpackFastPath(uint32_t vn, uint32_t vl, bool zx, uint8_t *vu, const uint8_t *src, const uint8_t *end,
                                 uint32_t count, uint32_t vuAddr, uint32_t cl, uint32_t wl)
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_VIF_FAST"); return !(v && v[0] == '0'); }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::VIF_FAST); return !(v && v[0] == '0'); }();
         if (!enabled)
             return false;
         switch (vn)

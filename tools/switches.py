@@ -49,6 +49,10 @@ def validate(reg: dict) -> list[str]:
         seen.add(name)
         if e.get("tier") not in TIERS:
             errors.append(f"{name}: unknown tier {e.get('tier')!r}")
+        for old in e.get("aliases", []):
+            if not old.startswith("SUIKODEN_") or old in seen:
+                errors.append(f"{name}: bad or repeated alias {old!r}")
+            seen.add(old)
         s = e.get("setting")
         if (e.get("tier") == "player") != (s is not None):
             errors.append(f"{name}: a 'setting' block goes with the player tier, and only there")
@@ -96,6 +100,11 @@ def render_names(reg: dict) -> str:
     for e in sorted(reg["switches"], key=lambda x: x["name"]):
         short = e["name"][len("SUIKODEN_"):]
         lines.append(f'inline constexpr Switch {short}{{"{e["name"]}", Tier::{e["tier"].capitalize()}}};')
+    # Old names of renamed switches ("aliases" in the registry): settings.ini lines and variables
+    # under an old name still count (runtime/suikoden5_settings.cpp).
+    pairs = [(old, e["name"]) for e in reg["switches"] for old in e.get("aliases", [])]
+    lines.append("inline constexpr Alias kAliases[] = {" + "".join(f'{{"{o}", "{n}"}}, ' for o, n in pairs)
+                 + '{nullptr, nullptr}};')
     return "\n".join(lines) + "\n"
 
 

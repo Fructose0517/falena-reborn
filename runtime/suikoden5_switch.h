@@ -28,12 +28,27 @@ namespace suikoden_switch
         const char *name;
         Tier tier;
     };
+    struct Alias
+    {
+        const char *oldName; // a renamed switch's former name
+        const char *name;
+    };
 #include "suikoden5_switch_list.inc"
 }
+
+// Debug switches count only in development builds (FALENA_DEV, tools/build-windows.ps1 -Dev);
+// player builds read them as unset, so a stray settings.ini line or variable cannot change them.
+#ifdef FALENA_DEV
+inline constexpr bool kSuikodenDevBuild = true;
+#else
+inline constexpr bool kSuikodenDevBuild = false;
+#endif
 
 // The switch's value, or "" when it is not set.
 inline const char *suikodenSwitch(const suikoden_switch::Switch &s)
 {
+    if (!kSuikodenDevBuild && s.tier == suikoden_switch::Tier::Debug)
+        return "";
     const char *v = std::getenv(s.name);
     return v ? v : "";
 }

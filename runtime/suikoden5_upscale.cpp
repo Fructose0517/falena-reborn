@@ -239,8 +239,8 @@ namespace
     // bilinear filtering and with FSR, into <dir>/upscale-<flip>-bilinear.png / -fsr.png.
     void shots(Texture2D src, Rectangle srcRect, Rectangle dstRect)
     {
-        static const std::string at = [] { const char *v = std::getenv("SUIKODEN_UPSCALE_SHOT_AT"); return std::string(v ? v : ""); }();
-        static const std::string dir = [] { const char *v = std::getenv("SUIKODEN_VRAM_DUMP_DIR"); return std::string(v ? v : ""); }();
+        static const std::string at = [] { const char *v = suikodenSwitch(suikoden_switch::UPSCALE_SHOT_AT); return std::string(v ? v : ""); }();
+        static const std::string dir = [] { const char *v = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR); return std::string(v ? v : ""); }();
         if (at.empty() || dir.empty())
             return;
         static size_t next = 0;
@@ -284,7 +284,7 @@ bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect)
 {
     if (!g_up.tried)
         init();
-#ifdef FALENA_DEBUG_KEYS // development builds only; players use PC Settings > Upscaling
+#ifdef FALENA_DEV // development builds only; players use PC Settings > Upscaling
     if (IsKeyPressed(KEY_F6) && g_up.ok)
     {
         g_up.fsr = !g_up.fsr;

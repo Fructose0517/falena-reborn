@@ -6,14 +6,17 @@ the setup window's presets use a value the setting does not have.
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 QUOTED = re.compile(r'\\?"(SUIKODEN_[A-Z0-9_]+)\\?"')
-TOKEN = re.compile(r"suikoden_switch::([A-Z0-9_]+)")
+TOKEN = re.compile(r"suikoden_switch::([A-Z0-9_]+)\b")
 GENERATED = {"suikoden5_switches.inc", "suikoden5_switch_list.inc", "suikoden5_switch.h"}
 
 
@@ -93,6 +96,39 @@ class SwitchRegistryTest(unittest.TestCase):
         self.assertTrue(pairs)
         bad = [(n, v) for n, v in pairs if n not in values or v not in values[n]]
         self.assertEqual(bad, [], "setup presets must use player settings and their choice values")
+
+    def test_setup_and_play_scripts_use_no_debug_switch(self):
+        # Player builds read debug switches as unset (FALENA_DEV), so nothing players run may rely on one.
+        tiers = {e["name"]: e["tier"] for e in registry()}
+        files = list((ROOT / "launcher" / "FalenaSetup").glob("*.cs")) + [ROOT / "tools" / "play.ps1", ROOT / "setup.ps1",
+                                                                         ROOT / "recomplauncher.json"]
+        debug = {(p.name, n) for p in files for n in re.findall(r"SUIKODEN_[A-Z0-9_]+", p.read_text(encoding="utf-8"))
+                 if tiers.get(n) == "debug"}
+        self.assertEqual(debug, set())
+
+    @unittest.skipUnless(shutil.which("g++"), "needs g++")
+    def test_player_builds_ignore_debug_switches(self):
+        # The reader returns "" for a debug switch unless FALENA_DEV is defined (tools/build-windows.ps1 -Dev).
+        program = textwrap.dedent("""
+            #include "suikoden5_switch.h"
+            #include <cstdio>
+            #include <cstdlib>
+            int main() {
+                setenv("SUIKODEN_FPS_DETAIL", "0", 1);  // debug
+                setenv("SUIKODEN_FPS60", "1", 1);       // player
+                std::printf("%s|%s\\n", suikodenSwitch(suikoden_switch::FPS_DETAIL), suikodenSwitch(suikoden_switch::FPS60));
+            }
+        """)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "reader.cpp"
+            source.write_text(program)
+            outputs = {}
+            for label, flags in (("player", []), ("dev", ["-DFALENA_DEV=1"])):
+                exe = Path(tmp) / label
+                subprocess.run(["g++", "-std=c++17", *flags, "-I", str(ROOT / "runtime"), str(source), "-o", str(exe)],
+                               check=True, capture_output=True)
+                outputs[label] = subprocess.run([str(exe)], capture_output=True, text=True, check=True).stdout.strip()
+        self.assertEqual(outputs, {"player": "|1", "dev": "0|1"})
 
     def test_setup_and_play_scripts_use_declared_switches(self):
         declared = {e["name"] for e in registry()}

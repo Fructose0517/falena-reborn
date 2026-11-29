@@ -338,7 +338,7 @@ namespace
 uint32_t suikodenMovieSwapLbn(uint32_t lbn)
 {
     static const std::pair<uint32_t, uint32_t> swap = []() -> std::pair<uint32_t, uint32_t> {
-        const char *name = std::getenv("SUIKODEN_MOVIE_SWAP");
+        const char *name = suikodenSwitch(suikoden_switch::MOVIE_SWAP);
         if (!name || !name[0])
             return {0u, 0u};
         std::ifstream index(defaultDir() / "index.txt");

@@ -137,7 +137,7 @@ namespace
         g_pgsTried = true;
         // Default (SUIKODEN_PGS unset or empty): GPU only. SUIKODEN_PGS=cpu (or 0/off) keeps
         // the CPU rasteriser; any failure below also leaves it in charge.
-        const char *mode = std::getenv("SUIKODEN_PGS");
+        const char *mode = suikodenSwitch(suikoden_switch::PGS);
         if (!mode || !mode[0])
             mode = "gpu";
         if (std::strcmp(mode, "shadow") != 0 && std::strcmp(mode, "present") != 0 && std::strcmp(mode, "gpu") != 0)
@@ -161,21 +161,21 @@ namespace
         // flips/s at 4 in 60 fps mode, fps60-ctx8-926 / -ctx4-925; max 8); the scanout
         // image ring in the gs_renderer.cpp build copy holds 10 per role, enough for 8.
         {
-            const char *v = std::getenv("SUIKODEN_PGS_FRAME_CONTEXTS");
+            const char *v = suikodenSwitch(suikoden_switch::PGS_FRAME_CONTEXTS);
             const int n = v && v[0] ? std::atoi(v) : 8;
             state->device.init_frame_contexts(unsigned(std::max(2, std::min(8, n))));
         }
         ParallelGS::GSOptions options = {};
         // Supersampling: SUIKODEN_PGS_SS=1|2|4|8|16, default 16 when the GPU draws (free on an
         // RTX 5070 Ti at 30 fps, and the most even narrowed text in widescreen), 1 in shadow mode.
-        const char *ss = std::getenv("SUIKODEN_PGS_SS");
+        const char *ss = suikodenSwitch(suikoden_switch::PGS_SS);
         const int factor = ss && ss[0] ? std::atoi(ss) : (std::strcmp(mode, "shadow") == 0 ? 1 : 16);
         options.super_sampling = ParallelGS::SuperSampling(factor == 2 || factor == 4 || factor == 8 || factor == 16 ? factor : 1);
         // Textures sampled per sample, not once per pixel (SUIKODEN_PGS_SS_TEXTURES=0 turns it
         // off): narrowed 2D in widescreen keeps every texel column (12 texels on 9 pixels =
         // 36 samples at 16x, 3 per texel) instead of losing a column in four.
         {
-            const char *sst = std::getenv("SUIKODEN_PGS_SS_TEXTURES");
+            const char *sst = suikodenSwitch(suikoden_switch::PGS_SS_TEXTURES);
             options.super_sampled_textures = !(sst && sst[0] == '0');
         }
         state->highResolution = static_cast<int>(options.super_sampling) >= 4;
@@ -197,8 +197,8 @@ namespace
             std::fprintf(stderr, "[PGS] paraLLEl-GS init failed\n");
             return nullptr;
         }
-        const char *window = std::getenv("SUIKODEN_PRESENT_DUMP_AT");
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *window = suikodenSwitch(suikoden_switch::PRESENT_DUMP_AT);
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (window && window[0] && dir && dir[0])
         {
             char *end = nullptr;
@@ -206,7 +206,7 @@ namespace
             state->dumpEnd = state->dumpStart + ((end && *end == ',') ? std::strtod(end + 1, nullptr) : 1.0);
             state->dump = std::fopen((std::string(dir) + "/pgs-frames.bin").c_str(), "wb");
         }
-        if (const char *at = std::getenv("SUIKODEN_PGS_DUMP_AT"); at && at[0] && dir && dir[0])
+        if (const char *at = suikodenSwitch(suikoden_switch::PGS_DUMP_AT); at && at[0] && dir && dir[0])
         {
             char *end = nullptr;
             state->recStart = std::strtod(at, &end);
@@ -226,8 +226,8 @@ namespace
     // thread to <dump dir>/luma-<n>-<phase>.bin. The copy is taken one VBlank after the measured one.
     void lumaEeSnapshots(double mean, uint64_t tick)
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_LUMA_EEDUMP"); return v && v[0] == '1'; }();
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::LUMA_EEDUMP); return v && v[0] == '1'; }();
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (!on || !g_suikodenWatchRdram || !dir || !dir[0])
             return;
         static int phase = 0, count = 0, index = 0;
@@ -377,7 +377,7 @@ namespace
     // SUIKODEN_PGS_ASYNC=0 runs it on the calling thread as before.
     bool pgsAsync()
     {
-        static const bool allowed = [] { const char *v = std::getenv("SUIKODEN_PGS_ASYNC"); return !(v && v[0] == '0'); }();
+        static const bool allowed = [] { const char *v = suikodenSwitch(suikoden_switch::PGS_ASYNC); return !(v && v[0] == '0'); }();
         return allowed && g_gpuOnly.load(std::memory_order_acquire);
     }
 
@@ -396,7 +396,7 @@ namespace
     // Batched GIF packets (suikodenPgsGif). SUIKODEN_PGS_BATCH=0 sends one job per packet.
     bool pgsBatchEnabled()
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_PGS_BATCH"); return !(v && v[0] == '0'); }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::PGS_BATCH); return !(v && v[0] == '0'); }();
         return enabled;
     }
     std::mutex g_batchMutex;
@@ -651,7 +651,7 @@ namespace
     uint64_t interpTestAt()
     {
         static const uint64_t at = [] {
-            const char *v = std::getenv("SUIKODEN_INTERP_TEST");
+            const char *v = suikodenSwitch(suikoden_switch::INTERP_TEST);
             return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
         }();
         return at;
@@ -659,7 +659,7 @@ namespace
     uint64_t interpTestCount()
     {
         static const uint64_t n = [] {
-            const char *v = std::getenv("SUIKODEN_INTERP_TEST");
+            const char *v = suikodenSwitch(suikoden_switch::INTERP_TEST);
             const char *c = v ? std::strchr(v, ',') : nullptr;
             return c ? std::max<uint64_t>(1u, std::strtoull(c + 1, nullptr, 10)) : 1ull;
         }();
@@ -816,7 +816,7 @@ namespace
             // picture, scaled up by the window; x16 like the main instance costs a full frame).
             ParallelGS::GSOptions options2 = p.options;
             int factor = 4;
-            if (const char *v = std::getenv("SUIKODEN_INTERP_SS"); v && v[0])
+            if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
                 factor = std::atoi(v);
             if (factor == 1 || factor == 2 || factor == 4 || factor == 8) // x16 would need the 4x scanout shader
                 options2.super_sampling = ParallelGS::SuperSampling(factor);
@@ -908,7 +908,7 @@ namespace
             // SUIKODEN_INTERP_MAX (default 3): at most this many per frame. At 240 Hz, three in the
             // save-point menu gave 213-215 distinct pictures/s (multi-menu-1316).
             static const int maxCount = [] {
-                const char *v = std::getenv("SUIKODEN_INTERP_MAX");
+                const char *v = suikodenSwitch(suikoden_switch::INTERP_MAX);
                 return v && v[0] ? std::clamp(std::atoi(v), 1, 3) : 3;
             }();
             const int refreshes = std::clamp(std::min(g_interpWantedMids.load(std::memory_order_relaxed), maxCount) + 1, 2, 4);
@@ -1028,10 +1028,10 @@ namespace
                              st.riskArea, st.riskScenery, st.movingArea, st.matched, st.packets, st.blended, st.rejected, st.uvMatched, st.uvVertices);
                 // Pictures of tests with artifacts above SUIKODEN_INTERP_TEST_SAVE percent (default
                 // 0.05; a single test always writes them).
-                static const double saveAbove = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEST_SAVE"); return v && v[0] ? std::atof(v) : 0.05; }();
+                static const double saveAbove = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_TEST_SAVE); return v && v[0] ? std::atof(v) : 0.05; }();
                 if (interpTestCount() == 1u || oddPct >= saveAbove)
                 {
-                    const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+                    const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
                     const std::string base = std::string(dir ? dir : ".") + "/interp-test-" +
                                              (interpTestCount() == 1u ? std::string() : std::to_string(testAt) + "-");
                     writePpm(base + "mid.ppm", m);
@@ -1207,8 +1207,8 @@ namespace
         // street the thread then ran at 100%, in-between pictures came late and the game fell to
         // ~51 fps with uneven frame times (aud-street-r1-1239 against aud-street-r0-1238).
         // Without it, in-between pictures blend the previous in-between picture instead.
-        static const bool redrawAllowed = [] { const char *v = std::getenv("SUIKODEN_INTERP_REDRAW"); return v && v[0] == '1'; }();
-        static const bool testRedraw = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEST_REDRAW"); return !(v && v[0] == '0'); }();
+        static const bool redrawAllowed = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_REDRAW); return v && v[0] == '1'; }();
+        static const bool testRedraw = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_TEST_REDRAW); return !(v && v[0] == '0'); }();
         job.redraw = (redrawAllowed && p.feedbackFrames > 0) || (testAt != 0u && testRedraw);
         // Only when the thread is not behind: one frame behind, an in-between picture is ready
         // only after its frame has been replaced, and at 100% load the thread then stayed one
@@ -1221,7 +1221,7 @@ namespace
         // "jittering", freeze-replay-1325 video). HD movie frames (opt-in) are also swapped in by
         // the main instance only, so every other picture would be the original.
         // SUIKODEN_INTERP_MOVIE=1 keeps in-between pictures over original movies.
-        static const bool movieMids = [] { const char *v = std::getenv("SUIKODEN_INTERP_MOVIE"); return v && v[0] == '1'; }();
+        static const bool movieMids = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MOVIE); return v && v[0] == '1'; }();
         if (movieFrame && (!movieMids || suikodenMovieHdActive()))
             job.drawMid = false;
         job.priv = p.iface.get_priv_register_state();
@@ -1239,7 +1239,7 @@ namespace
             fb1 = (fb1 & ~kBuffer) | (dispfb & kBuffer);
         }
         static const uint64_t checkEvery = [] {
-            const char *v = std::getenv("SUIKODEN_INTERP_MIRROR_CHECK");
+            const char *v = suikodenSwitch(suikoden_switch::INTERP_MIRROR_CHECK);
             return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
         }();
         if (checkEvery && p.frameId % checkEvery == 0u)
@@ -1338,7 +1338,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         priv.qwords_lo[2 * 2] = 1u;
     if (!p->rec && !p->recDone && p->recStart >= 0.0 && seconds >= p->recStart)
     {
-        const std::string path = std::string(std::getenv("SUIKODEN_VRAM_DUMP_DIR")) + "/pgs-dump.gs";
+        const std::string path = std::string(suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR)) + "/pgs-dump.gs";
         {
             ParallelGS::GSDumpGenerator generator; // header, register state, VRAM, priv registers
             generator.init(path.c_str(), 4u * 1024u * 1024u, p->iface);
@@ -1395,7 +1395,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     if (p->dump && result.image && seconds >= p->dumpStart && seconds < p->dumpEnd)
         writeFrame(*p, result.image, tick);
     {
-        static const bool luma = [] { const char *v = std::getenv("SUIKODEN_LUMA_LOG"); return v && v[0] == '1'; }();
+        static const bool luma = [] { const char *v = suikodenSwitch(suikoden_switch::LUMA_LOG); return v && v[0] == '1'; }();
         if (luma && result.image && p == g_pgs.get())
             lumaLog(*p, result.image, tick, privRegs);
     }
@@ -1445,7 +1445,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
-                static const bool ink = [] { const char *v = std::getenv("SUIKODEN_TEXT_INK"); return v && v[0] == '1'; }();
+                static const bool ink = [] { const char *v = suikodenSwitch(suikoden_switch::TEXT_INK); return v && v[0] == '1'; }();
                 if (ink && ready.width == 1280 && ready.height == 896)
                 {
                     uint32_t count = 0;
@@ -1511,7 +1511,7 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     rgba.assign(g_framePtr, g_framePtr + size_t(g_frameWidth) * g_frameHeight * 4u);
     // SUIKODEN_AV_HOST_LOG=1: host time at which the window takes each picture, with the
     // game frame it shows (DEVLOG "Movie sound behind the picture", host side).
-    static const bool hostLog = [] { const char *v = std::getenv("SUIKODEN_AV_HOST_LOG"); return v && v[0] == '1'; }();
+    static const bool hostLog = [] { const char *v = suikodenSwitch(suikoden_switch::AV_HOST_LOG); return v && v[0] == '1'; }();
     if (hostLog)
         std::fprintf(stderr, "[AVHOST] video %.1f flip %llu\n",
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),
@@ -1532,7 +1532,7 @@ void suikodenGsRecordMarker(uint8_t code, uint32_t value); // tools/cmake/gs-pac
 void suikodenGsDispfbWrite(uint64_t value)
 {
     suikodenGsRecordMarker(9u, static_cast<uint32_t>(value)); // GS recorder: the game's display swap
-    static const bool log = [] { const char *v = std::getenv("SUIKODEN_INTERP_LOG"); return v && v[0] == '1'; }();
+    static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
     static int logged = 0;
     if (log && logged < 40)
     {
@@ -1683,7 +1683,7 @@ namespace
     void hdIndex()
     {
         g_hd.tried = true;
-        const char *log = std::getenv("SUIKODEN_HD_LOG");
+        const char *log = suikodenSwitch(suikoden_switch::HD_LOG);
         g_hd.log = log && log[0] == '1';
         std::filesystem::path dir;
         const char *env = suikodenSwitch(suikoden_switch::HD_TEXTURES);
@@ -1702,13 +1702,13 @@ namespace
         // so used as they are they would be squeezed twice. Since 2026-11-25 they are used,
         // unsqueezed when loaded (hdUnsqueeze);
         // SUIKODEN_HD_WIDESCREEN_PORTRAITS=0 skips them (original portraits).
-        const char *wsp = std::getenv("SUIKODEN_HD_WIDESCREEN_PORTRAITS");
+        const char *wsp = suikodenSwitch(suikoden_switch::HD_WIDESCREEN_PORTRAITS);
         const bool keepPortraits = !(wsp && wsp[0] == '0');
         // The pack's font (TEX0 hashes below, every palette): at the old 1280x896 output its
         // 1-texel strokes came out thinner and fainter than the game's own font (DEVLOG "HD
         // textures"); at the 4x output (2560x1792) they are close (hdfont0-1455/1-1456), and it is
         // the default since 2026-11-25 (user decision). SUIKODEN_HD_FONT=0 keeps the game's font.
-        const char *font = std::getenv("SUIKODEN_HD_FONT");
+        const char *font = suikodenSwitch(suikoden_switch::HD_FONT);
         const bool keepFont = !(font && font[0] == '0');
         size_t fonts = 0;
         for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
@@ -1756,7 +1756,7 @@ namespace
             // no longer asks for a replacement there (tools/cmake/parallel-gs.cmake).
             static const std::vector<uint64_t> skipList = [] {
                 std::vector<uint64_t> v;
-                if (const char *e = std::getenv("SUIKODEN_HD_SKIP"))
+                if (const char *e = suikodenSwitch(suikoden_switch::HD_SKIP))
                     for (const char *q = e; *q;)
                     {
                         char *end = nullptr;
@@ -2093,7 +2093,7 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
     // SUIKODEN_HD_TRACE=1 (probe.sh --free sets it): one line whenever the replacement used at a
     // TBP changes, with the game frame, so a wrong texture seen in play can be traced to the
     // moment and the file it came from (DEVLOG "Queen's face: the Prince's outfit").
-    static const bool trace = [] { const char *v = std::getenv("SUIKODEN_HD_TRACE"); return v && v[0] == '1'; }();
+    static const bool trace = [] { const char *v = suikodenSwitch(suikoden_switch::HD_TRACE); return v && v[0] == '1'; }();
     if (trace && cached->second && !second)
     {
         static std::unordered_map<uint32_t, HdKey> lastAt;

@@ -84,7 +84,7 @@ namespace
 
     void startFade()
     {
-        static const bool off = [] { const char *v = std::getenv("SUIKODEN_AUDIO_DECLICK"); return v && v[0] == '0'; }();
+        static const bool off = [] { const char *v = suikodenSwitch(suikoden_switch::AUDIO_DECLICK); return v && v[0] == '0'; }();
         if (off)
             return;
         g_fadeFrom[0] = g_lastOut[0];
@@ -165,7 +165,7 @@ namespace
         }
         // SUIKODEN_AV_HOST_LOG=1: host time and the produced-sample index being played, every
         // ~100 ms (with <dump>.sync, the game frame whose sound reaches the device).
-        static const bool hostLog = [] { const char *v = std::getenv("SUIKODEN_AV_HOST_LOG"); return v && v[0] == '1'; }();
+        static const bool hostLog = [] { const char *v = suikodenSwitch(suikoden_switch::AV_HOST_LOG); return v && v[0] == '1'; }();
         if (hostLog)
         {
             static uint64_t lastLogged = 0;
@@ -219,7 +219,7 @@ namespace
     {
         if (!g_started.exchange(true))
         {
-            static const char *audio = std::getenv("SUIKODEN_AUDIO");
+            static const char *audio = suikodenSwitch(suikoden_switch::AUDIO);
             if (!(audio && audio[0] == '0'))
                 start();
         }
@@ -272,7 +272,7 @@ namespace
         }
         // SUIKODEN_AUDIO_STATS=1: once per host second, how much sound waits in the ring
         // (min/avg/max ms after each burst), underruns and dropped frames.
-        static const bool stats = [] { const char *v = std::getenv("SUIKODEN_AUDIO_STATS"); return v && v[0] == '1'; }();
+        static const bool stats = [] { const char *v = suikodenSwitch(suikoden_switch::AUDIO_STATS); return v && v[0] == '1'; }();
         if (stats)
         {
             static auto last = std::chrono::steady_clock::now();
@@ -302,12 +302,12 @@ namespace
     {
         if (!ps2x::iop::detail::suikodenSpu2Enabled())
             return;
-        if (const char *dump = std::getenv("SUIKODEN_AUDIO_DUMP"); dump && dump[0])
+        if (const char *dump = suikodenSwitch(suikoden_switch::AUDIO_DUMP); dump && dump[0])
         {
             g_dump = std::fopen(dump, "wb");
             g_sync = std::fopen((std::string(dump) + ".sync").c_str(), "w");
         }
-        if (const char *dump = std::getenv("SUIKODEN_AUDIO_OUT_DUMP"); dump && dump[0])
+        if (const char *dump = suikodenSwitch(suikoden_switch::AUDIO_OUT_DUMP); dump && dump[0])
             g_outDump = std::fopen(dump, "wb");
         g_suikodenAudioSink = sink; // SUIKODEN_AUDIO=0: dump only, no device
     }

@@ -24,6 +24,7 @@
 // portrait art, which also touches the left edge), and rows already faded in the same
 // frame are skipped, so stacked box pieces do not darken their band twice
 // (ws-fade-807: the first version did both). SUIKODEN_WIDESCREEN_HUD=0 turns the pass off.
+#include "suikoden5_switch.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -51,7 +52,7 @@ namespace
     // different fraction of a pixel and lost different columns: uneven text, user report).
     bool snapEnabled()
     {
-        static const bool snap = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN_SNAP"); return !(v && v[0] == '0'); }();
+        static const bool snap = [] { const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_SNAP); return !(v && v[0] == '0'); }();
         return snap;
     }
 
@@ -78,7 +79,7 @@ namespace
     int32_t fadeLength()
     {
         static const int32_t length = [] {
-            const char *v = std::getenv("SUIKODEN_WIDESCREEN_FADE_LEN");
+            const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_FADE_LEN);
             return v && v[0] ? static_cast<int32_t>(std::strtol(v, nullptr, 0)) : 24;
         }();
         return length * 16;
@@ -87,7 +88,7 @@ namespace
     uint32_t fadeAlpha()
     {
         static const uint32_t alpha = [] {
-            const char *v = std::getenv("SUIKODEN_WIDESCREEN_FADE");
+            const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_FADE);
             return v && v[0] ? static_cast<uint32_t>(std::strtoul(v, nullptr, 0)) & 0xFFu : 0x40u;
         }();
         return alpha;
@@ -238,14 +239,14 @@ namespace
 
     bool linearEnabled()
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN_LINEAR"); return !(v && v[0] == '0'); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_LINEAR); return !(v && v[0] == '0'); }();
         return on;
     }
 
     bool hudPassEnabled()
     {
         static const bool allowed = [] {
-            const char *v = std::getenv("SUIKODEN_WIDESCREEN_HUD");
+            const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_HUD);
             return !(v && v[0] == '0');
         }();
         return allowed && g_suikodenWidescreen != 0;
@@ -353,7 +354,7 @@ const std::vector<uint8_t> &hudPass(uint8_t *data, uint32_t sizeBytes)
         // slide in (the skill list right of the party panels, DEVLOG "Gameplay coverage: menus").
         // Narrowed, they showed in the widescreen margin; left in place they stay off-screen.
         // SUIKODEN_WIDESCREEN_OFFSCREEN=1 narrows them too (the old behaviour).
-        static const bool narrowOffscreen = [] { const char *v = std::getenv("SUIKODEN_WIDESCREEN_OFFSCREEN"); return v && v[0] == '1'; }();
+        static const bool narrowOffscreen = [] { const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_OFFSCREEN); return v && v[0] == '1'; }();
         const bool offscreen = !narrowOffscreen && (minX >= kCentre + kHalfWidth || maxX <= kCentre - kHalfWidth);
         // Movie pictures (480x448 with the widescreen movie size, e.g. the boat scene's
         // background) are already 4:3.
@@ -506,7 +507,7 @@ namespace
 
     bool movieLinearEnabled()
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_MOVIE_LINEAR"); return !(v && v[0] == '0'); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::MOVIE_LINEAR); return !(v && v[0] == '0'); }();
         return on;
     }
 
@@ -734,7 +735,7 @@ namespace
     {
         static const std::vector<uint32_t> tbps = [] {
             std::vector<uint32_t> v;
-            if (const char *e = std::getenv("SUIKODEN_PRIM_LOG_TBP"))
+            if (const char *e = suikodenSwitch(suikoden_switch::PRIM_LOG_TBP))
                 for (const char *p = e; *p;)
                 {
                     char *end = nullptr;
@@ -833,7 +834,7 @@ namespace
 {
     void hdDetailPass(uint8_t *data, uint32_t sizeBytes)
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_HD_2D_DETAIL"); return !(v && v[0] == '0'); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::HD_2D_DETAIL); return !(v && v[0] == '0'); }();
         if (!on || !data)
             return;
         static thread_local uint64_t tex0[2] = {0, 0};
@@ -927,7 +928,7 @@ namespace
                 // texels, default 0.5; 0 off). Each glyph comes as triangles of 3 vertices (three corners of
                 // its rectangle, primlog-1684), so a tag's UV bounds are the glyph's.
                 static const float inset = [] {
-                    const char *v = std::getenv("SUIKODEN_HD_FONT_INSET");
+                    const char *v = suikodenSwitch(suikoden_switch::HD_FONT_INSET);
                     return v && v[0] ? float(std::atof(v)) : 0.5f;
                 }();
                 const uint64_t t0 = tex0[(prim >> 9) & 1u];

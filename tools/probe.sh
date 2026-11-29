@@ -56,8 +56,10 @@
 #                    <attempt>/NAME.state; F5 in the window writes quick.state, F9
 #                    loads it); a bare NAME means private/states/NAME.state
 #   --no-sound       without the SPU2 model (the HLE stubs: silent, and the IOP timing
-#                    of runs before 2026-11-21). Sound is on by default (SUIKODEN_SPU2=1,
-#                    DEVLOG "Sound: SPU2 model"); --sound is accepted and changes nothing
+#                    of runs before 2026-11-21). Sound is on by default (DEVLOG "Sound:
+#                    SPU2 model"); --sound is accepted and changes nothing
+#   --settings user|none|FILE  settings.ini to read: none (player defaults) for
+#                    scripted probes, user (the player's file) for --free runs
 #   --fullscreen     start in borderless full screen (F11 toggles it in the window)
 #   --widescreen     16:9 (the default since 2026-11-23): wider camera, 2D kept at 4:3,
 #                    4:3 movies pillarboxed, 16:9 window
@@ -97,12 +99,11 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; debug_room=0; warp=""; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
-# Development runs: fast-forward (F4/Space) and the F1 options overlay are debugging tools,
-# enabled by SUIKODEN_DEBUG=1 (runtime/suikoden5_turbo.cpp, runtime/suikoden5_menu.cpp).
-export SUIKODEN_DEBUG="${SUIKODEN_DEBUG:-1}"; export WSLENV="SUIKODEN_DEBUG:${WSLENV:-}"
-# Quick resume (DEVLOG "Quick resume") is off in probes unless SUIKODEN_RESUME is given: probes must
-# neither stop at the resume prompt nor replace the player's resume.state.
-export SUIKODEN_RESUME="${SUIKODEN_RESUME:-0}"; export WSLENV="SUIKODEN_RESUME:${WSLENV:-}"
+settings=""
+# Probes run what players get (DEVLOG "Switch registry, stage C"): they set only debug-tier switches
+# (runtime/switches.json) by default, never player or experimental ones; options below that change a
+# player setting (--4x3, --fps60, --no-hd...) say so. The development hotkeys come from the build
+# (tools/build-windows.ps1 -Dev), quick resume is off unless SUIKODEN_RESUME=1 is given.
 while (($#)); do
     case "$1" in
         -h|--help) sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;s/^#$//;p}' "$0"; exit 0 ;;
@@ -111,6 +112,7 @@ while (($#)); do
         --free) free=1; shift ;;
         --sound) sound=1; shift ;;
         --no-sound) sound=0; shift ;;
+        --settings) settings="$2"; shift 2 ;;
         --fullscreen) export SUIKODEN_FULLSCREEN=1; export WSLENV="SUIKODEN_FULLSCREEN:${WSLENV:-}"; shift ;;
         --widescreen) export SUIKODEN_WIDESCREEN=1; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
         --4x3) export SUIKODEN_WIDESCREEN=0; export WSLENV="SUIKODEN_WIDESCREEN:${WSLENV:-}"; shift ;;
@@ -165,6 +167,16 @@ while (($#)); do
 done
 
 if ((free)) && ((!steps_given)); then steps=""; fi
+# settings.ini: none for scripted probes (the player defaults, reproducible), the player's own file for
+# --free runs; --settings user|none|FILE overrides, as does an exported SUIKODEN_SETTINGS.
+if [[ -z "${SUIKODEN_SETTINGS:-}" ]]; then
+    if [[ -z "$settings" ]]; then ((free)) && settings=user || settings=none; fi
+    case "$settings" in
+        user) ;;
+        none) export SUIKODEN_SETTINGS=0; export WSLENV="SUIKODEN_SETTINGS:${WSLENV:-}" ;;
+        *) export SUIKODEN_SETTINGS="$(wslpath -w "$settings")"; export WSLENV="SUIKODEN_SETTINGS:${WSLENV:-}" ;;
+    esac
+fi
 # The quit dialog (DEVLOG "Quit dialog") is off in scripted probes (Esc quits at once) and on in
 # --free runs played by hand, as for players. SUIKODEN_QUIT_CONFIRM overrides both.
 if ((free)); then quit_default=1; else quit_default=0; fi
@@ -236,9 +248,8 @@ if ((free)); then
     export SUIKODEN_AUDIO_OUT_DUMP="${SUIKODEN_AUDIO_OUT_DUMP:-$out/played-audio.raw}"
     export WSLENV="SUIKODEN_AUDIO_STATS:SUIKODEN_HD_TRACE:SUIKODEN_AUDIO_OUT_DUMP/p:$WSLENV"
 fi
-# The game has sound by default (SUIKODEN_SPU2=0 turns the model off): --no-sound says so.
-if ((sound)); then export SUIKODEN_SPU2=1; else export SUIKODEN_SPU2=0; fi
-export WSLENV="SUIKODEN_SPU2:$WSLENV"
+# The game has sound by default (SUIKODEN_SPU2=0 turns the model off, a debug switch).
+if ((!sound)); then export SUIKODEN_SPU2=0; export WSLENV="SUIKODEN_SPU2:$WSLENV"; fi
 if [[ -n "$load_state" ]]; then
     export SUIKODEN_LOAD_STATE="$load_state"
     export WSLENV="SUIKODEN_LOAD_STATE/p:$WSLENV"

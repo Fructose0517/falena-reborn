@@ -240,7 +240,7 @@
         <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,0">
           <StackPanel>
             <TextBlock Text="Something wrong?" FontWeight="SemiBold"/>
-            <TextBlock x:Name="LogsNote" Text="Saves the logs as one zip on your Desktop and opens the bug report form on GitHub. No game data; file paths in the logs may show your Windows user name." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <TextBlock x:Name="LogsNote" Text="Saves the logs (and crash reports, if any) as one zip on your Desktop and opens the bug report form on GitHub. No game data; file paths in the logs may show your Windows user name." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
             <StackPanel Orientation="Horizontal">
               <Button Style="{StaticResource LinkButton}" Content="Report a problem" Click="ReportProblem_Click"/>
               <Button Style="{StaticResource LinkButton}" Content="Only collect logs" Click="CollectLogs_Click" Margin="16,0,0,0"/>

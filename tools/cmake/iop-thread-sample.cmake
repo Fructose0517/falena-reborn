@@ -16,7 +16,7 @@ function(suikoden_patch_iop_thread_sample iop_root)
     {
         {
             static const bool sampling = [] {
-                const char *value = std::getenv("SUIKODEN_IOP_SAMPLE");
+                const char *value = suikodenSwitch(suikoden_switch::IOP_SAMPLE);
                 return value && value[0] == '1';
             }();
             static uint64_t nextSample = 0;
@@ -35,7 +35,7 @@ function(suikoden_patch_iop_thread_sample iop_root)
                 for (const auto &[eid, e] : m_eventFlags)
                     std::fprintf(stderr, "[IOPSAMPLE]   event=%d bits=%08X\n", eid, e.bits);
                 // SUIKODEN_IOP_WATCH="0x8D66C,0x..." prints IOP words at those addresses.
-                if (const char *watch = std::getenv("SUIKODEN_IOP_WATCH"))
+                if (const char *watch = suikodenSwitch(suikoden_switch::IOP_WATCH))
                 {
                     for (const char *p = watch; *p;)
                     {
@@ -61,7 +61,7 @@ function(suikoden_patch_iop_thread_sample iop_root)
     suikoden_replace_once(kernel
         "                delayCurrentUntil(currentCycle + std::max<uint64_t>(delayCycles, 1u), cpu);"
         [=[                static const uint64_t latency = [] {
-                    const char *value = std::getenv("SUIKODEN_IOP_DELAY_LATENCY");
+                    const char *value = suikodenSwitch(suikoden_switch::IOP_DELAY_LATENCY);
                     return value && value[0] ? std::strtoull(value, nullptr, 0) : 1466ull;
                 }();
                 delayCurrentUntil(currentCycle + std::max<uint64_t>(delayCycles, 1u) + latency, cpu);]=])

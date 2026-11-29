@@ -96,11 +96,7 @@ void main()
     };
     Colour g_colour;
 
-    float envFloat(const char *name, float fallback)
-    {
-        const char *v = std::getenv(name);
-        return v && v[0] ? static_cast<float>(std::atof(v)) : fallback;
-    }
+
 
     void init()
     {
@@ -113,7 +109,7 @@ void main()
         if (const char *cb = suikodenSwitch(suikoden_switch::COLOUR_BLIND); cb && cb[0])
             g_colour.cvd = std::strcmp(cb, "protan") == 0 ? 1 : std::strcmp(cb, "deutan") == 0 ? 2 : std::strcmp(cb, "tritan") == 0 ? 3 : 0;
         g_colour.cvdStrength = suikodenSwitchFloat(suikoden_switch::COLOUR_BLIND_STRENGTH, g_colour.cvdStrength);
-        if (const char *v = std::getenv("SUIKODEN_COLOUR_BLIND_SIMULATE"); v && v[0] == '1')
+        if (const char *v = suikodenSwitch(suikoden_switch::COLOUR_BLIND_SIMULATE); v && v[0] == '1')
             g_colour.cvdStrength = -1.0f;
         std::string source = kDrawShader;
         source.replace(source.find("//GRADE"), 7, kGradeGlsl);

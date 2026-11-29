@@ -8,6 +8,7 @@
 // runs a helper over the rows (window arrays, highlight arrays, count, ...). The wrapper
 // (suikodenBattleMenuWrap, returned by the overlay lookup) runs the original, then the same helper
 // over our own row (count 1). SUIKODEN_BATTLE_UI_LOG=1 also logs widget creation (diagnosis).
+#include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
 
@@ -57,7 +58,7 @@ namespace
     }
     bool logOn()
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_BATTLE_UI_LOG"); return v && v[0] == '1'; }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::BATTLE_UI_LOG); return v && v[0] == '1'; }();
         return on;
     }
     bool battleRecent()
@@ -391,7 +392,7 @@ namespace
             g_hint.menu = cmd == 3u ? Menu::Open : Menu::Closed;
         if (ctx->pc != ra)
             return; // stopped at a checkpoint: the rest runs when it is resumed (not through us)
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_BATTLE_HINT"); return !(v && (v[0] == '0' || v[0] == 'w')); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::BATTLE_HINT); return !(v && (v[0] == '0' || v[0] == 'w')); }();
         if (!on)
             return;
         const uint32_t v0 = getRegU32(ctx, 2);
@@ -447,7 +448,7 @@ namespace
     // game builds each window: template, sprites, setup width, slide positions).
     bool traceOn()
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_BATTLE_UI_TRACE"); return v && v[0] == '1'; }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::BATTLE_UI_TRACE); return v && v[0] == '1'; }();
         return on;
     }
 

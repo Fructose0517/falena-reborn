@@ -10,6 +10,7 @@
 // the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
 // which writes settings.ini and applies live changes on the window thread.
+#include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
 
@@ -130,7 +131,7 @@ namespace
 
     bool logOn()
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_OPTIONS_LOG"); return v && v[0] == '1'; }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::OPTIONS_LOG); return v && v[0] == '1'; }();
         return on;
     }
 

@@ -27,6 +27,11 @@ public static class LogCollector
                 Add(zip, file, "logs/" + Path.GetFileName(file));
         if (File.Exists(Paths.SettingsFile))
             Add(zip, Paths.SettingsFile, "settings.ini");
+        // The game's crash dumps (DEVLOG "Crash dumps"): the 3 newest, stacks and modules only.
+        var crashes = Path.Combine(Paths.LocalData, "crashes");
+        if (Directory.Exists(crashes))
+            foreach (var file in Directory.GetFiles(crashes, "*.dmp").OrderByDescending(File.GetLastWriteTimeUtc).Take(3))
+                Add(zip, file, "crashes/" + Path.GetFileName(file));
         var entry = zip.CreateEntry("system.txt");
         using (var writer = new StreamWriter(entry.Open(), new UTF8Encoding(false)))
             writer.Write(SystemSummary());

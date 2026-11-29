@@ -267,7 +267,7 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
     // Delay of the in-between schedule, in frames, when there are several per frame (they are
     // made one after another, about 0.3/0.57/0.84 of the frame for three: multi-menu-1302).
     const double kMultiDelay = [] {
-        const char *v = std::getenv("SUIKODEN_INTERP_DELAY");
+        const char *v = suikodenSwitch(suikoden_switch::INTERP_DELAY);
         return v && v[0] ? std::clamp(std::atof(v), 0.0, 0.25) : 0.0;
     }();
 
@@ -458,8 +458,8 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
     if (!g_fg.ok || flip == g_fg.lastFlip)
         return;
     static const bool testOn = [] {
-        const char *a = std::getenv("SUIKODEN_FRAMEGEN_TEST");
-        const char *d = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *a = suikodenSwitch(suikoden_switch::FRAMEGEN_TEST);
+        const char *d = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (a && a[0] && d && d[0])
         {
             g_test.at = std::strtoull(a, nullptr, 10);
@@ -596,7 +596,7 @@ namespace
     {
         static const std::array<double, 4> crop = [] {
             std::array<double, 4> c{0.0, 0.0, 0.0, 0.0};
-            if (const char *v = std::getenv("SUIKODEN_SHOW_DUMP_CROP"))
+            if (const char *v = suikodenSwitch(suikoden_switch::SHOW_DUMP_CROP))
                 std::sscanf(v, "%lf,%lf,%lf,%lf", &c[0], &c[1], &c[2], &c[3]);
             return c;
         }();
@@ -644,8 +644,8 @@ namespace
         if (!g_dump.tried)
         {
             g_dump.tried = true;
-            const char *v = std::getenv("SUIKODEN_SHOW_DUMP");
-            const char *d = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+            const char *v = suikodenSwitch(suikoden_switch::SHOW_DUMP);
+            const char *d = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
             if (v && v[0] && d && d[0])
             {
                 g_dump.on = std::sscanf(v, "%lf,%lf", &g_dump.start, &g_dump.span) == 2;
@@ -687,7 +687,7 @@ namespace
         ShownDump::Pic pic{now, id, 0, 0, {}};
         // SUIKODEN_SHOW_DUMP_AS_SHOWN=1: in-between pictures as the window draws them (half-line
         // shift, real frame over the static 2D cells), at their own resolution.
-        static const bool asShown = [] { const char *v = std::getenv("SUIKODEN_SHOW_DUMP_AS_SHOWN"); return v && v[0] == '1'; }();
+        static const bool asShown = [] { const char *v = suikodenSwitch(suikoden_switch::SHOW_DUMP_AS_SHOWN); return v && v[0] == '1'; }();
         if ((id >> 63) == 0 && (id & 3u) != 0u && !g_fg.midPixels.empty() && g_fg.midTex.id != 0 && asShown && g_dumpCur.id != 0)
         {
             const uint32_t w = uint32_t(g_fg.midTex.width), h = uint32_t(g_fg.midTex.height);
@@ -780,7 +780,7 @@ namespace
     // row's runs are drawn as one rectangle. SUIKODEN_INTERP_STATIC_2D=0 turns it off.
     void drawStaticOverlay(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_INTERP_STATIC_2D"); return !(v && v[0] == '0'); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_STATIC_2D); return !(v && v[0] == '0'); }();
         if (!on || cur.id == 0 || srcRect.width == 0.0f || srcRect.height == 0.0f)
             return;
         const float sx = float(cur.width) / 640.0f, sy = float(cur.height) / 448.0f;
@@ -821,7 +821,7 @@ namespace
     // SUIKODEN_INTERP_SHIFT_Y PS2 lines (default 0.5), in their own pixels.
     float midShiftY()
     {
-        static const float lines = [] { const char *v = std::getenv("SUIKODEN_INTERP_SHIFT_Y"); return v && v[0] ? float(std::atof(v)) : 0.5f; }();
+        static const float lines = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_SHIFT_Y); return v && v[0] ? float(std::atof(v)) : 0.5f; }();
         return g_fg.midTex.height > 0 ? lines * float(g_fg.midTex.height) / 448.0f : 0.0f;
     }
 }
@@ -833,7 +833,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
     if (!g_fg.tried)
         init();
     g_dumpCur = cur;
-#ifdef FALENA_DEBUG_KEYS // development builds only; players use PC Settings > Frame interpolation
+#ifdef FALENA_DEV // development builds only; players use PC Settings > Frame interpolation
     if (IsKeyPressed(KEY_F7) && g_fg.ok)
     {
         g_fg.enabled = !g_fg.enabled;
@@ -903,7 +903,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         const double since = now - g_fg.arrive;
         // SUIKODEN_INTERP_LOG=1: when in the frame each in-between picture is first read back.
         {
-            static const bool log = [] { const char *v = std::getenv("SUIKODEN_INTERP_LOG"); return v && v[0] == '1'; }();
+            static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
             static double sum[3] = {}, seen[3] = {};
             static int frames = 0, readyMask = 0;
             static uint64_t lastFlip = ~0ull;

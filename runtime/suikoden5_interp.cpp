@@ -11,6 +11,7 @@
 // differ or a vertex jumps further than kMaxJump (another object in the same slot, a cut).
 //
 // This file is the CPU part: capture, matching and blending. It has no Vulkan code.
+#include "suikoden5_switch.h"
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -1201,7 +1202,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     for (uint32_t slot = 0; slot < texCounts.size(); ++slot)
         if (texCounts[slot].unpaired != 0u)
             sampleTex(slot);
-    static const bool texRule = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_TEX"); return !(v && v[0] == '0'); }();
+    static const bool texRule = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_UV_TEX); return !(v && v[0] == '0'); }();
     // Texture-coordinate pairing for an unmatched packet: its texture is drawn mostly by unmatched
     // packets (skinned characters), or its mapping is fixed (matched vertices keep their (u, v):
     // at most 40% of sampled vertices moved by more than one key: the bridge deck 0x3840 had 4-8
@@ -1210,14 +1211,14 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // (0x2F60/0x2FA0: 45-65% moved, texlog-b3-1391)
     // fails both (its patches paired with other points of the surface).
     // SUIKODEN_INTERP_TEXLOG=1: per texture, every 120 frames: packets paired/unpaired, sampled (u, v) same/moved.
-    static const bool texLog = [] { const char *v = std::getenv("SUIKODEN_INTERP_TEXLOG"); return v && v[0] == '1'; }();
+    static const bool texLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_TEXLOG); return v && v[0] == '1'; }();
     static uint32_t texLogFrame = 0;
     if (texLog && ++texLogFrame % 120u == 0u)
         for (const TexCount &c : texCounts)
             if (c.unpaired > 0u)
                 std::fprintf(stderr, "[TEXLOG] tex 0x%x paired %u unpaired %u uv same %u moved %u; shifts %d,%d x%u %d,%d x%u %d,%d x%u\n", c.tex, c.paired, c.unpaired, c.uvSame, c.uvMoved,
                              c.shiftU[0], c.shiftV[0], c.shiftN[0], c.shiftU[1], c.shiftV[1], c.shiftN[1], c.shiftU[2], c.shiftV[2], c.shiftN[2]);
-    static const bool stableRule = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_STABLE"); return !(v && v[0] == '0'); }();
+    static const bool stableRule = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_UV_STABLE); return !(v && v[0] == '0'); }();
     auto mostlyUnpaired = [&](uint32_t tex) {
         if (!texRule)
             return true;
@@ -1229,7 +1230,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // Key tolerance for a texture admitted by its fixed mapping, not as a character's: the bridge's
     // water scrolls by up to one key (1/256 texture) per frame (texlog-b3-1407: shifts 0 or +-1),
     // so exact keys missed half its vertices. SUIKODEN_INTERP_UV_TOL=0 for exact keys.
-    static const int uvTol = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_TOL"); return v && v[0] ? std::atoi(v) : 1; }();
+    static const int uvTol = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_UV_TOL); return v && v[0] ? std::atoi(v) : 1; }();
     // Only for a texture that really scrolls (fewer than 80% of its sampled keys exactly equal: the
     // water, 59%). An exactly fixed mapping (the bridge deck, ~95%) keeps exact keys and the strict
     // rules: with the tolerance, the deck's repeating cobblestone paired wrong vertices and drew
@@ -1248,11 +1249,11 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 return c.unpaired > c.paired || c.uvExact * 5u >= (c.uvSame + c.uvMoved) * 4u ? 0 : uvTol;
         return 0;
     };
-    static const bool uvPairing = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV"); return !(v && v[0] == '0'); }();
+    static const bool uvPairing = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_UV); return !(v && v[0] == '0'); }();
     // Rejected packets blended vertex by vertex (partialPlan): opt-in, SUIKODEN_INTERP_PARTIAL=1.
     // The clipped vertices kept at B left thin dark slivers in most near-bridge pictures
     // (showdump-b3-partial-1383); texture-coordinate pairing below replaced it.
-    static const bool partialOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_PARTIAL"); return v && v[0] == '1'; }();
+    static const bool partialOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_PARTIAL); return v && v[0] == '1'; }();
     static std::vector<std::pair<uint32_t, uint32_t>> keepList; // (ST offset, XYZ offset) kept at B
     static std::vector<std::pair<size_t, size_t>> keepRange;   // per packet, into keepList
     keepList.clear();
@@ -1307,7 +1308,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // packets (and ones whose size changed) are paired vertex by vertex by texture coordinate
     // like unmatched ones, against their own partners' vertices in A (SUIKODEN_INTERP_UV_REJECTED,
     // 0 off).
-    static const bool uvRejected = [] { const char *v = std::getenv("SUIKODEN_INTERP_UV_REJECTED"); return !(v && v[0] == '0'); }();
+    static const bool uvRejected = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_UV_REJECTED); return !(v && v[0] == '0'); }();
     if (uvRejected && uvPairing && g_havePrev)
     {
         for (size_t j = 0; j < B.packets.size(); ++j)
@@ -1354,7 +1355,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // Opt-in (SUIKODEN_INTERP_SNAP=1): it removed most hairline cracks but stretched some
     // near-plane pieces into wedges, with no measured net gain (showdump-b3-exact-1369 against
     // -off-1370; the PSNR test runs were not repeatable enough to decide).
-    static const bool snapOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_SNAP"); return v && v[0] == '1'; }();
+    static const bool snapOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_SNAP); return v && v[0] == '1'; }();
     for (size_t j = 0; snapOn && j < B.packets.size(); ++j)
         if (action[j] == 0 && match[j] < 0 && B.packets[j].vertices)
             action[j] = 3;
@@ -1438,7 +1439,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                         moved = true;
                 });
             }
-            static const bool motionLog = [] { const char *v = std::getenv("SUIKODEN_INTERP_MOTION_LOG"); return v && v[0] == '1'; }();
+            static const bool motionLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MOTION_LOG); return v && v[0] == '1'; }();
             if (motionLog && moved && motionFrame % 120u == 60u && action[j] == 1)
             {
                 const uint8_t *da = A.bytes.data() + A.packets[size_t(match[j])].offset;
@@ -1504,11 +1505,11 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         // cracks between deck pieces in ~7% of its in-between pictures however the guessing was
         // tuned; the forest walk stays below 30% and the Lordlake street at 0% except at a few
         // spikes (iseries-forest-1445, iseries-street-1446).
-        static const double riskMax = [] { const char *v = std::getenv("SUIKODEN_INTERP_RISK_MAX"); return v && v[0] ? std::atof(v) : 50.0; }();
+        static const double riskMax = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_RISK_MAX); return v && v[0] ? std::atof(v) : 50.0; }();
         // Hysteresis: the frames after a risky one are skipped too (SUIKODEN_INTERP_RISK_HOLD,
         // default 30): in the bridge panorama a few frames dipped under the limit and got isolated
         // in-between pictures, with their cracks (play-1452: 0-7 per 2 s among ~110 skipped).
-        static const int riskHold = [] { const char *v = std::getenv("SUIKODEN_INTERP_RISK_HOLD"); return v && v[0] ? std::atoi(v) : 30; }();
+        static const int riskHold = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_RISK_HOLD); return v && v[0] ? std::atoi(v) : 30; }();
         static int riskLeft = 0;
         s.movingArea = 100.0 * movingArea / kScreen;
         // Static 2D (DEVLOG "in-between pictures half a line low"): cells covered by flat packets at
@@ -1559,7 +1560,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         // frames' resolution it made static, detailed 2D (the dialogue box and its button with HD
         // detail) alternate between sharp and soft: "jittering" (boxjit-1475: real frames identical
         // from one to the next). The frame is shown as is.
-        static const double minMotion = [] { const char *v = std::getenv("SUIKODEN_INTERP_MIN_MOTION"); return v && v[0] ? std::atof(v) : 3.0; }();
+        static const double minMotion = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MIN_MOTION); return v && v[0] ? std::atof(v) : 3.0; }();
         const bool still = s.movingArea < minMotion;
         if (s.riskScenery > riskMax || riskLeft > 0 || still)
         {
@@ -1570,7 +1571,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     }
     // Pairs (earlier, later) of texture-coordinate-paired packets with the same vertex positions in
     // B (see the layer step in the loop). SUIKODEN_INTERP_LAYERS=0 off.
-    static const bool layerOn = [] { const char *v = std::getenv("SUIKODEN_INTERP_LAYERS"); return !(v && v[0] == '0'); }();
+    static const bool layerOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LAYERS); return !(v && v[0] == '0'); }();
     static std::vector<std::pair<size_t, size_t>> layerPairs;
     layerPairs.clear();
     if (layerOn)
@@ -1666,8 +1667,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         }
         // SUIKODEN_INTERP_TINT=1 (diagnosis), in in-between pictures: rejected or partly blended packets
         // red, unmatched ones left as they are blue, packets paired by texture coordinate green.
-        static const bool tint = [] { const char *v = std::getenv("SUIKODEN_INTERP_TINT"); return v && v[0] == '1'; }();
-        static const uint32_t tintTex = [] { const char *v = std::getenv("SUIKODEN_INTERP_TINT_TEX"); return v && v[0] ? uint32_t(std::strtoul(v, nullptr, 0)) : ~0u; }();
+        static const bool tint = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_TINT); return v && v[0] == '1'; }();
+        static const uint32_t tintTex = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_TINT_TEX); return v && v[0] ? uint32_t(std::strtoul(v, nullptr, 0)) : ~0u; }();
         for (size_t j = 0; (tint || tintTex != ~0u) && j < B.packets.size(); ++j)
         {
             const bool unmatched = match[j] < 0;
@@ -1745,7 +1746,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         }
     }
     // SUIKODEN_INTERP_LOG=1: one line per frame (segment boundaries against the frame before).
-    static const bool log = [] { const char *v = std::getenv("SUIKODEN_INTERP_LOG"); return v && v[0] == '1'; }();
+    static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
     if (log && g_havePrev && (A.packets.empty() || B.packets.empty()))
         std::fprintf(stderr, "[INTERPLOG] A %zu B %zu (empty)\n", A.packets.size(), B.packets.size());
     if (log && g_havePrev && !A.packets.empty() && !B.packets.empty())

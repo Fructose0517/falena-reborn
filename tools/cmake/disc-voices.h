@@ -89,7 +89,7 @@ namespace suikoden
             const char *language = suikodenSwitch(suikoden_switch::VOICES);
             const bool japanese = language && std::strcmp(language, "ja") == 0;
             std::filesystem::path archive;
-            if (const char *file = std::getenv("SUIKODEN_VOICES_FILE"); file && *file)
+            if (const char *file = suikodenSwitch(suikoden_switch::VOICES_FILE); file && *file)
                 archive = file;
             else if (const char *data = suikodenSwitch(suikoden_switch::DATA_DIR); data && *data) // (runtime/suikoden5_paths.h)
                 archive = std::filesystem::path(data) / "voices" / "ja" / "GEN5_ADX.AFS";

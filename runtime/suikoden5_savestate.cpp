@@ -47,6 +47,7 @@
 #include <variant>
 #include <vector>
 #include <thread>
+#include <future>
 #include <ctime>
 #include <filesystem>
 #include <memory>
@@ -82,6 +83,55 @@ namespace
     {
         return static_cast<uint32_t>(static_cast<uint8_t>(a)) | (static_cast<uint32_t>(static_cast<uint8_t>(b)) << 8u) |
                (static_cast<uint32_t>(static_cast<uint8_t>(c)) << 16u) | (static_cast<uint32_t>(static_cast<uint8_t>(d)) << 24u);
+    }
+
+    // Which guest addresses have a translated function (DEVLOG "Save states tied to their build"):
+    // a state stores resume PCs and return addresses into the translated code, and a recompile with
+    // other address lists can leave them without an entry point. States record this hash in a CODE
+    // section; one from another code build is refused (SUIKODEN_STATE_ANY_BUILD=1, a debug switch,
+    // loads it anyway). States written before 2026-11-29 have no CODE section and still load.
+    // Walking the 1.8 million slots takes ~0.7 s, so it starts on a background thread with the
+    // first dispatcher hook (startCodeFingerprint) and a save or load only waits if it comes sooner.
+    std::shared_future<uint64_t> &codeFingerprintFuture()
+    {
+        static std::shared_future<uint64_t> future;
+        return future;
+    }
+    void startCodeFingerprint(PS2Runtime &runtime)
+    {
+        static std::once_flag once;
+        std::call_once(once, [&runtime] {
+            // (a thread and a promise: MSVC's std::async needs the Concurrency Runtime, not linked)
+            auto promise = std::make_shared<std::promise<uint64_t>>();
+            codeFingerprintFuture() = promise->get_future().share();
+            std::thread([&runtime, promise] {
+                uint64_t h = 1469598103934665603ull;
+                for (uint32_t address = 0x00100000u; address < 0x00800000u; address += 4u)
+                    if (runtime.hasFunction(address))
+                    {
+                        h ^= address;
+                        h *= 1099511628211ull;
+                    }
+                promise->set_value(h);
+            }).detach();
+        });
+    }
+    uint64_t codeFingerprint(PS2Runtime &runtime)
+    {
+        startCodeFingerprint(runtime);
+        return codeFingerprintFuture().get();
+    }
+
+    // "": the state's code matches this build (or it predates CODE sections); else why not.
+    std::string codeMismatch(PS2Runtime &runtime, const uint8_t *codeSection, size_t size)
+    {
+        if (!codeSection)
+            return {};
+        ps2x::StateReader code(codeSection, size);
+        if (code.u64() == codeFingerprint(runtime) || suikodenSwitchIs(suikoden_switch::STATE_ANY_BUILD, "1"))
+            return {};
+        return "state made by a build with other translated code (a recompile since): load it in that build, "
+               "or make a new state";
     }
 
     // Sizes of the structures stored as raw bytes: a build that lays one out
@@ -190,12 +240,12 @@ namespace
     std::atomic<bool> g_hotLoadRequested{false};
     std::string stateDir()
     {
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (dir && dir[0])
             return std::string(dir);
         // tools/probe.sh always gives the attempt folder through the pad recording path
         // (--free runs set no dump directory; F5 wrote into the build folder).
-        if (const char *pad = std::getenv("SUIKODEN_PAD_RECORD"); pad && pad[0])
+        if (const char *pad = suikodenSwitch(suikoden_switch::PAD_RECORD); pad && pad[0])
         {
             const std::string path(pad);
             const size_t slash = path.find_last_of("/\\");
@@ -239,7 +289,7 @@ void suikoden5HotkeyLoadState()
 // Script step waitload: true once SUIKODEN_LOAD_STATE has been applied (or when none is set).
 bool suikoden5StateLoadFinished()
 {
-    static const bool wanted = [] { const char *v = std::getenv("SUIKODEN_LOAD_STATE"); return v && v[0]; }();
+    static const bool wanted = [] { const char *v = suikodenSwitch(suikoden_switch::LOAD_STATE); return v && v[0]; }();
     return !wanted || g_loadFinished.load(std::memory_order_acquire);
 }
 
@@ -983,6 +1033,7 @@ struct PS2StateAccess
             info.u64(layoutFingerprint());
             info.u64(scheduler.m_vsyncTick);
         }
+        section(tag('C', 'O', 'D', 'E')).u64(codeFingerprint(runtime));
         saveMemory(runtime, section(tag('E', 'E', 'M', 'M')));
         saveKernel(runtime, section(tag('E', 'E', 'K', 'N')));
         saveScheduler(scheduler, section(tag('S', 'C', 'H', 'D')));
@@ -1071,6 +1122,10 @@ struct PS2StateAccess
                 reason = "state made by a build with another structure layout";
                 return false;
             }
+            const auto code = sections.find(tag('C', 'O', 'D', 'E'));
+            reason = code == sections.end() ? std::string() : codeMismatch(runtime, code->second.first, code->second.second);
+            if (!reason.empty())
+                return false;
         }
         bool ok = true;
         auto apply = [&](uint32_t t, const char *name, auto read) {
@@ -1101,8 +1156,8 @@ struct PS2StateAccess
         return ok;
     }
 
-    // Checks a state file without applying it: header, version, sections and structure layout.
-    static bool compatible(const std::string &path)
+    // Checks a state file without applying it: header, version, sections, structure layout and code.
+    static bool compatible(PS2Runtime &runtime, const std::string &path)
     {
         std::ifstream file(path, std::ios::binary);
         if (!file)
@@ -1133,6 +1188,8 @@ struct PS2StateAccess
                 ps2x::StateReader info(bytes.data() + position, static_cast<size_t>(size));
                 layoutOk = info.u64() == layoutFingerprint();
             }
+            if (t == tag('C', 'O', 'D', 'E') && !codeMismatch(runtime, bytes.data() + position, static_cast<size_t>(size)).empty())
+                return false;
             position += static_cast<size_t>(size);
         }
         return layoutOk;
@@ -1153,7 +1210,7 @@ struct PS2StateAccess
                 return false;
             if (!std::ifstream(r.path, std::ios::binary))
                 return false;
-            if (!compatible(r.path))
+            if (!compatible(runtime, r.path))
             {
                 std::fprintf(stderr, "[RESUME] %s is from another build: ignored\n", r.path.c_str());
                 return false;
@@ -1182,7 +1239,7 @@ struct PS2StateAccess
         // The boot waits here, with the IOP (driven by EE cycles), until the player answers.
         // SUIKODEN_RESUME_AUTO=resume|title answers at once (probes).
         r.prompt.store(1, std::memory_order_release);
-        if (const char *a = std::getenv("SUIKODEN_RESUME_AUTO"); a && a[0])
+        if (const char *a = suikodenSwitch(suikoden_switch::RESUME_AUTO); a && a[0])
             r.prompt.store(std::strcmp(a, "resume") == 0 ? 2 : 3, std::memory_order_release);
         std::fprintf(stderr, "[RESUME] asking (state of %s)\n", r.savedAt.c_str());
         std::fflush(stderr);
@@ -1306,7 +1363,8 @@ struct PS2StateAccess
     static void hook(EeScheduler &scheduler)
     {
         PS2Runtime &runtime = scheduler.m_runtime;
-        static const std::string loadPath = [] { const char *v = std::getenv("SUIKODEN_LOAD_STATE"); return std::string(v ? v : ""); }();
+        startCodeFingerprint(runtime); // (once; a background thread)
+        static const std::string loadPath = [] { const char *v = suikodenSwitch(suikoden_switch::LOAD_STATE); return std::string(v ? v : ""); }();
         // The quit dialog pauses the game (EE and, through EE cycles, the IOP) while it is open.
         // The VBlank deadlines are chained in host time: they move by the pause, or the scheduler
         // would run the missed VBlanks back to back afterwards (qol-quit-keep-1999: 104 VBlanks/s

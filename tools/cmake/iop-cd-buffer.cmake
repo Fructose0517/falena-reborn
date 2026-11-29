@@ -1,14 +1,31 @@
+# Replaces OLD by NEW in VARIABLE, which must contain OLD exactly once: a build-copy patch of
+# PS2Recomp (CONTRIBUTING.md: the checkout itself is never edited). When upstream changes, the configure stops
+# here naming the text. With SUIKODEN_PATCH_CHECK=ON (tools/check-upstream.ps1) every mismatch is
+# reported and the configure goes on, so one run lists them all.
 function(suikoden_replace_once variable old new)
     string(FIND "${${variable}}" "${old}" first)
+    string(SUBSTRING "${old}" 0 100 old_start)
+    string(REPLACE "\n" " | " old_start "${old_start}")
     if(first EQUAL -1)
-        message(FATAL_ERROR "Unexpected upstream source: expected text not found")
+        set(problem "expected text not found")
+    else()
+        string(LENGTH "${old}" old_length)
+        math(EXPR remainder_start "${first} + ${old_length}")
+        string(SUBSTRING "${${variable}}" ${remainder_start} -1 remainder)
+        string(FIND "${remainder}" "${old}" second)
+        set(problem "")
+        if(NOT second EQUAL -1)
+            set(problem "expected text found more than once")
+        endif()
     endif()
-    string(LENGTH "${old}" old_length)
-    math(EXPR remainder_start "${first} + ${old_length}")
-    string(SUBSTRING "${${variable}}" ${remainder_start} -1 remainder)
-    string(FIND "${remainder}" "${old}" second)
-    if(NOT second EQUAL -1)
-        message(FATAL_ERROR "Unexpected upstream source: duplicate expected text")
+    if(problem)
+        if(SUIKODEN_PATCH_CHECK)
+            # (STATUS: one unwrapped line per mismatch, which tools/check-upstream.ps1 reads)
+            message(STATUS "[PATCHCHECK] patching ${variable}: ${problem}: \"${old_start}\"")
+            set_property(GLOBAL APPEND PROPERTY SUIKODEN_PATCH_FAILURES "${variable}: ${old_start}")
+            return()
+        endif()
+        message(FATAL_ERROR "Unexpected upstream source: ${problem}: \"${old_start}\" (patching ${variable})")
     endif()
     string(REPLACE "${old}" "${new}" result "${${variable}}")
     set(${variable} "${result}" PARENT_SCOPE)
@@ -32,7 +49,7 @@ function(suikoden_patch_iop_cd_buffer iop_root)
     # Opt-in disc read log (SUIKODEN_CD_LOG=1): one line per IOP sector request.
     suikoden_replace_once(cdvd
         "        bool readSectors(uint32_t lsn, uint32_t sectors, uint32_t destination)\n        {\n"
-        "        bool readSectors(uint32_t lsn, uint32_t sectors, uint32_t destination)\n        {\n            static const bool logReads = [] { const char *v = std::getenv(\"SUIKODEN_CD_LOG\"); return v && v[0] == '1'; }();\n            if (logReads)\n                std::fprintf(stderr, \"[CDLOG] iop lsn=0x%X sectors=%u dst=0x%X\\n\", lsn, sectors, destination);\n")
+        "        bool readSectors(uint32_t lsn, uint32_t sectors, uint32_t destination)\n        {\n            static const bool logReads = [] { const char *v = suikodenSwitch(suikoden_switch::CD_LOG); return v && v[0] == '1'; }();\n            if (logReads)\n                std::fprintf(stderr, \"[CDLOG] iop lsn=0x%X sectors=%u dst=0x%X\\n\", lsn, sectors, destination);\n")
     suikoden_replace_once(cdvd
         "#include <algorithm>\n"
         "#include <algorithm>\n#include <cstdio>\n#include <cstdlib>\n")
@@ -306,7 +323,7 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         void runAboveRpcServer(uint32_t sid)
         {
             static const bool enabled = [] {
-                const char *v = std::getenv("SUIKODEN_IOP_RPC_PRIORITY");
+                const char *v = suikodenSwitch(suikoden_switch::IOP_RPC_PRIORITY);
                 return !(v && v[0] == '0');
             }();
             if (!enabled || rpcPriorityCeiling != 0u)
@@ -363,4 +380,13 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         "${iop_root}/src/emulator/imports"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime") # disc-voices.h reads switches (runtime/suikoden5_switch.h)
+    # The switch reader (runtime/suikoden5_switch.h, DEVLOG "Switch registry") in every C++ file of
+    # ps2_iop: the build-copy patches insert code that reads switches into many upstream files.
+    get_filename_component(switch_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_switch.h" ABSOLUTE)
+    if(MSVC)
+        file(TO_NATIVE_PATH "${switch_header}" switch_header_native) # (cl misreads /FI//server/...)
+        target_compile_options(ps2_iop PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${switch_header_native}>")
+    else()
+        target_compile_options(ps2_iop PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${switch_header}>")
+    endif()
 endfunction()

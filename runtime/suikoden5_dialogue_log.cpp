@@ -11,6 +11,7 @@
 // L, R3, Esc, Backspace or Circle close it. #Name# and [Place] keep the game's highlights.
 // SUIKODEN_DIALOGUE_LOG=0 turns the capture (and so the log) off. Script step dlog opens it, writes
 // dialogue-log.png into SUIKODEN_VRAM_DUMP_DIR after 1 s and closes it after 2 s (probes).
+#include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -78,7 +79,7 @@ void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text)
         return;
     if (placeholder(e.speaker))
         e.speaker.clear();
-    static const bool print = [] { const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG"); return v && std::strcmp(v, "2") == 0; }();
+    static const bool print = [] { const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG); return v && std::strcmp(v, "2") == 0; }();
     if (print)
         std::fprintf(stderr, "[DLOG] %s: %s\n", e.speaker.empty() ? "-" : e.speaker.c_str(), e.text.c_str());
     std::lock_guard<std::mutex> lock(g_mutex);
@@ -122,7 +123,7 @@ namespace
 
     std::string fontPath()
     {
-        if (const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG_FONT"); v && *v)
+        if (const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG_FONT); v && *v)
             return v;
         const char *windir = std::getenv("WINDIR");
         const std::string fonts = std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\";
@@ -378,7 +379,7 @@ namespace
     void probeShot()
     {
         static bool shot = false;
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (g_scripted && !shot && dir && dir[0] && std::chrono::steady_clock::now() - g_openedAt > std::chrono::milliseconds(1000))
         {
             shot = true;
@@ -495,7 +496,7 @@ namespace
 
     bool gameStyleFrame(int width, int height)
     {
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+        static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::GAME_UI); return !(v && v[0] == '0'); }();
         if (!on || !suikodenUiBegin(width, height))
             return false;
         constexpr float wx = 32, wy = 18, ww = 576, wh = 412, lineH = 22;
@@ -559,7 +560,7 @@ namespace
 // Window thread, every drawn frame (from suikodenResumeFrame, under the quit dialog).
 void suikodenDialogueLogFrame(int width, int height)
 {
-    static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG"); return !(v && std::strcmp(v, "0") == 0); }();
+    static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG); return !(v && std::strcmp(v, "0") == 0); }();
     if (!enabled)
         return;
     const bool toggle = IsKeyPressed(KEY_L) || (padPressed(GAMEPAD_BUTTON_RIGHT_THUMB) && !padDown(GAMEPAD_BUTTON_LEFT_THUMB));

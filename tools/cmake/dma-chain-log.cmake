@@ -32,7 +32,7 @@ function(suikoden_patch_dma_chain_log runtime_root)
     suikoden_replace_once(memory
         "                    m_ioRegisters[channelBase + 0x30] = tagAddr;\n"
         [=[                    {
-                        static const bool logChains = [] { const char *v = std::getenv("SUIKODEN_DMA_LOG"); return v && v[0] == '1'; }();
+                        static const bool logChains = [] { const char *v = suikodenSwitch(suikoden_switch::DMA_LOG); return v && v[0] == '1'; }();
                         if (logChains && channelBase != 0x10008000u)
                             std::fprintf(stderr, "[DMALOG] ch=%s start=%08X end=%08X tags=%d bytes=%zu last=%016llX id=%u irq=%u tie=%u asp=%u\n",
                                          channelBase == 0x10009000u ? "VIF1" : "GIF", suikodenChainStart, tagAddr, tagsProcessed,
@@ -46,7 +46,7 @@ function(suikoden_patch_dma_chain_log runtime_root)
         "    const uint32_t mode = (chcr >> 2u) & 0x3u;\n    if (mode != 0u)\n        return false;\n"
         [=[    const uint32_t mode = (chcr >> 2u) & 0x3u;
     {
-        static const bool logSpr = [] { const char *v = std::getenv("SUIKODEN_DMA_LOG"); return v && v[0] == '1'; }();
+        static const bool logSpr = [] { const char *v = suikodenSwitch(suikoden_switch::DMA_LOG); return v && v[0] == '1'; }();
         if (logSpr)
             std::fprintf(stderr, "[DMALOG] ch=%s mode=%u madr=%08X sadr=%04X qwc=%u tadr=%08X%s\n",
                          channelBase == kSprFromChannel ? "fromSPR" : "toSPR", mode,
@@ -113,7 +113,7 @@ function(suikoden_patch_dma_chain_log runtime_root)
                 }]=]
         [=[                if (autoProcessTransfers)
                 {
-                    static const bool kickStats = [] { const char *v = std::getenv("SUIKODEN_VU1_STATS"); return v && v[0] == '1'; }();
+                    static const bool kickStats = [] { const char *v = suikodenSwitch(suikoden_switch::VU1_STATS); return v && v[0] == '1'; }();
                     if (kickStats && channelBase == 0x10009000u)
                     {
                         static auto windowStart = std::chrono::steady_clock::now();
@@ -316,7 +316,7 @@ void PS2Memory::resetEeTimers() noexcept
         if (gifStatIt != m_ioRegisters.end())
             gifStatIt->second &= ~kGifFqcMask;
     }
-    static const bool suikodenBatch = [] { const char *v = std::getenv("SUIKODEN_EE_TIMER_BATCH"); return !v || v[0] != '0'; }();
+    static const bool suikodenBatch = [] { const char *v = suikodenSwitch(suikoden_switch::EE_TIMER_BATCH); return !v || v[0] != '0'; }();
     if (eeCycles == 0u)
     {
         if (g_suikodenTimerPending == 0u)

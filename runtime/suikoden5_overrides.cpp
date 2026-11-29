@@ -49,7 +49,7 @@ int g_suikodenFps60 = 0;
 // keep it black, so a second fade-out does not redraw the old scene. SUIKODEN_FADE_FIX=0: the game's 0.
 uint32_t suikodenFadeOutStart(uint8_t *rdram)
 {
-    static const bool on = [] { const char *v = std::getenv("SUIKODEN_FADE_FIX"); return !(v && v[0] == '0'); }();
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::FADE_FIX); return !(v && v[0] == '0'); }();
     if (!on)
         return 0u;
     uint32_t level = 0, step = 0;
@@ -372,9 +372,9 @@ namespace
             g_textLanguage = v[0] - '0';
             runtime.replaceFunction(kLanguage, &languageOverride);
         }
-        if (const char *v = std::getenv("SUIKODEN_MOVIE_VOLUME_FIX"); !v || v[0] != '0')
+        if (const char *v = suikodenSwitch(suikoden_switch::MOVIE_VOLUME_FIX); !v || v[0] != '0')
             runtime.replaceFunction(kOptionGetter, &optionGetterOverride);
-        if (const char *v = std::getenv("SUIKODEN_NO_FRUSTUM_CULL"); v && v[0] == '1')
+        if (const char *v = suikodenSwitch(suikoden_switch::NO_FRUSTUM_CULL); v && v[0] == '1')
             runtime.replaceFunction(kFrustumTest, &frustumTestOverride);
         g_suikodenFps60 = fps60Enabled() ? 1 : 0;
         if (fps60Enabled())
@@ -398,7 +398,7 @@ namespace
         // GUEST_SEMANTICS) so that, with the SPU2 model, the IOP's SDRDRV gets the
         // game's sound commands (movie audio). Without the model, keep the HLE stubs.
         // SUIKODEN_SPU2_SDREMOTE=0 keeps the stubs with the model too (diagnosis).
-        const char *sdRemote = std::getenv("SUIKODEN_SPU2_SDREMOTE");
+        const char *sdRemote = suikodenSwitch(suikoden_switch::SPU2_SDREMOTE);
         if (!ps2x::iop::detail::suikodenSpu2Enabled() || (sdRemote && sdRemote[0] == '0'))
         {
             runtime.replaceFunction(0x00433CA0u, &ps2_stubs::sceSdRemoteInit);

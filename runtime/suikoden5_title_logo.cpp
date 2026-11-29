@@ -12,6 +12,7 @@
 //      and middle, shortened to leave the original gap around the wider text.
 // SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN"; 0 keeps the
 // pack's image. SUIKODEN_TITLE_FONT=PATH picks the font.
+#include "suikoden5_switch.h"
 #include "raylib.h"
 
 #include <algorithm>
@@ -113,7 +114,7 @@ namespace
 
     std::string fontPath()
     {
-        if (const char *v = std::getenv("SUIKODEN_TITLE_FONT"); v && *v)
+        if (const char *v = suikodenSwitch(suikoden_switch::TITLE_FONT); v && *v)
             return v;
         const char *windir = std::getenv("WINDIR");
         const std::string fonts = std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\";
@@ -491,7 +492,7 @@ bool suikodenTitleLogoImage(const std::filesystem::path &path, std::vector<uint8
 {
     if (path.filename().string().rfind(kTitleLogo, 0) != 0)
         return false;
-    const char *setting = std::getenv("SUIKODEN_TITLE_SUBTITLE");
+    const char *setting = suikodenSwitch(suikoden_switch::TITLE_SUBTITLE);
     if (setting && std::strcmp(setting, "0") == 0)
         return false;
     const std::string text = setting && *setting ? setting : "FALENA REBORN";

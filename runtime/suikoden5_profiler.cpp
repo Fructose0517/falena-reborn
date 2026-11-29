@@ -5,6 +5,8 @@
 // busiest threads to stderr. Sampling briefly suspends threads; use it for
 // diagnosis only.
 
+#include "suikoden5_switch.h"
+#include "suikoden5_paths.h"
 #include "game_overrides.h"
 
 #ifdef _WIN32
@@ -19,6 +21,8 @@
 #include <tlhelp32.h>
 
 #include <algorithm>
+#include <atomic>
+#include <filesystem>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
@@ -73,7 +77,7 @@ namespace
         // sample and report, for samples whose innermost function is listed, the
         // calling chain (e.g. who calls RtlQueryPerformanceCounter on the EE thread).
         std::vector<std::string> callerTargets;
-        if (const char *list = std::getenv("SUIKODEN_HOST_PROFILE_CALLERS"))
+        if (const char *list = suikodenSwitch(suikoden_switch::HOST_PROFILE_CALLERS))
         {
             std::string all = list;
             size_t start = 0;
@@ -228,23 +232,77 @@ namespace
         std::fflush(stderr);
     }
 
+    // Crash dumps (DEVLOG "Crash dumps", ROADMAP section 5 item 6): a minidump (thread stacks,
+    // registers, loaded modules; no game RAM) in <data folder>\crashes, where the setup's "Report a
+    // problem" collects the newest. The folder is prepared at start: the handler only formats a name.
+    std::wstring g_crashFolder;
+    void writeMinidump(EXCEPTION_POINTERS *info)
+    {
+        static std::atomic<bool> written{false};
+        if (g_crashFolder.empty() || written.exchange(true))
+            return;
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        wchar_t name[96];
+        swprintf(name, 96, L"\\FalenaReborn-%04u%02u%02u-%02u%02u%02u.dmp", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
+        const std::wstring path = g_crashFolder + name;
+        HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            return;
+        MINIDUMP_EXCEPTION_INFORMATION exception{GetCurrentThreadId(), info, FALSE};
+        const BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), file,
+                                          static_cast<MINIDUMP_TYPE>(MiniDumpNormal | MiniDumpWithThreadInfo),
+                                          info ? &exception : nullptr, nullptr, nullptr);
+        CloseHandle(file);
+        std::fprintf(stderr, "[crash] minidump %s: %ls\n", ok ? "written" : "failed", path.c_str());
+        std::fflush(stderr);
+    }
+    // At start: the folder, keeping the 5 newest dumps of earlier crashes.
+    void prepareCrashFolder()
+    {
+        const auto dir = suikodenDataDir();
+        if (dir.empty())
+            return;
+        std::error_code ec;
+        std::filesystem::create_directories(dir / "crashes", ec);
+        std::vector<std::filesystem::path> dumps;
+        for (const auto &entry : std::filesystem::directory_iterator(dir / "crashes", ec))
+            if (entry.path().extension() == ".dmp")
+                dumps.push_back(entry.path());
+        std::sort(dumps.rbegin(), dumps.rend()); // names sort by date
+        for (size_t i = 5; i < dumps.size(); ++i)
+            std::filesystem::remove(dumps[i], ec);
+        g_crashFolder = (dir / "crashes").wstring();
+    }
+
     void onAbort(int)
     {
         printCrashStack("abort()", 0);
+        writeMinidump(nullptr);
     }
 
     LONG WINAPI onUnhandled(EXCEPTION_POINTERS *info)
     {
         printCrashStack("unhandled exception", info && info->ExceptionRecord ? info->ExceptionRecord->ExceptionCode : 0);
+        writeMinidump(info);
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
 #ifndef SUIKODEN_PROFILER_STANDALONE // tests/gs-replay.cpp includes this file and starts profileLoop itself
     void applyProfiler(PS2Runtime &)
     {
+        prepareCrashFolder();
         std::signal(SIGABRT, onAbort);
         SetUnhandledExceptionFilter(onUnhandled);
-        const char *setting = std::getenv("SUIKODEN_HOST_PROFILE");
+        // SUIKODEN_CRASH_TEST=1 (debug): a deliberate crash on a worker thread 5 s after start, to
+        // check the dump and "Report a problem".
+        if (suikodenSwitchIs(suikoden_switch::CRASH_TEST, "1"))
+            std::thread([] {
+                std::this_thread::sleep_for(std::chrono::seconds(5));
+                volatile int *nothing = nullptr;
+                *nothing = 1;
+            }).detach();
+        const char *setting = suikodenSwitch(suikoden_switch::HOST_PROFILE);
         if (!setting || !setting[0])
             return;
         char *end = nullptr;

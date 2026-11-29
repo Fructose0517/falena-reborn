@@ -87,7 +87,11 @@ namespace
             if (comment != std::string::npos)
                 code.resize(comment);
             const size_t eq = code.find('=');
-            if (eq != std::string::npos && trim(code.substr(0, eq)) == name)
+            std::string key = eq == std::string::npos ? std::string() : trim(code.substr(0, eq));
+            for (const suikoden_switch::Alias *a = suikoden_switch::kAliases; a->oldName; ++a)
+                if (key == a->oldName)
+                    key = a->name; // a line under a renamed switch's old name is replaced too
+            if (eq != std::string::npos && key == name)
             {
                 if (!value.empty() && !done)
                     out.push_back(name + "=" + value);
@@ -427,14 +431,12 @@ void suikodenMenuFrame(int width, int height)
         g_pendingLive.clear();
     }
     // A debugging tool since 2026-11-25 (user decision): players change these settings on the
-    // game's own Options screen (DEVLOG "In-game options menu"); SUIKODEN_DEBUG_MENU=1 enables it.
+    // game's own Options screen (DEVLOG "In-game options menu"); development builds only.
     static const bool debugMenu = [] {
-#ifdef FALENA_DEBUG_KEYS
-        const char *v = std::getenv("SUIKODEN_DEBUG_MENU");
-        const char *d = std::getenv("SUIKODEN_DEBUG");
-        return (v && v[0] == '1') || (d && d[0] == '1');
+#ifdef FALENA_DEV
+        return true;
 #else
-        return false; // player build: no F1 menu (FALENA_DEBUG_KEYS)
+        return false; // player build: no F1 menu (FALENA_DEV)
 #endif
     }();
     if (!debugMenu)

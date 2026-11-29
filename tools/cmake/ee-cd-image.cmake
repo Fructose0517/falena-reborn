@@ -29,7 +29,7 @@ function(suikoden_patch_ee_cd_image runtime_root)
     suikoden_replace_once(cd "    void sceCdRead(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)"
         [=[    static bool suikodenReadCdSectors(uint32_t lbn, uint32_t sectors, uint8_t *dst, size_t byteCount)
     {
-        static const bool logReads = [] { const char *v = std::getenv("SUIKODEN_CD_LOG"); return v && v[0] == '1'; }();
+        static const bool logReads = [] { const char *v = suikodenSwitch(suikoden_switch::CD_LOG); return v && v[0] == '1'; }();
         lbn = suikodenMovieSwapLbn(lbn); // SUIKODEN_MOVIE_SWAP (testing): another movie in place of the boat movie
         suikodenMovieHdCdRead(lbn, sectors); // HD movies: which MOVIE/*.PSS is streaming
         if (logReads)

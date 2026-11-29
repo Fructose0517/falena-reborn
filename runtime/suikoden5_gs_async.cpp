@@ -15,6 +15,7 @@ void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets g
 // the per-command lock and allocation measured slower in the game
 // (private/attempts/vu1-ab-gsbatch-373/-374). SUIKODEN_GS_ASYNC=0 keeps the
 // synchronous backend.
+#include "suikoden5_switch.h"
 #include "savestate/open_access.h" // save states read GSCpuBackend private state
 #include "savestate/state_stream.h"
 #include "runtime/gs/gs_backend.h"
@@ -416,14 +417,14 @@ namespace
         // the band count (1: draw on the worker as before).
         static int bandCountSetting()
         {
-            if (const char *v = std::getenv("SUIKODEN_GS_BANDS"))
+            if (const char *v = suikodenSwitch(suikoden_switch::GS_BANDS))
                 return std::max(1, std::min(16, std::atoi(v)));
             // GPU-only mode (SUIKODEN_PGS unset or "gpu", runtime/suikoden5_pgs.cpp): nothing is
             // drawn here, only uploads and palettes are applied, so no band threads. With 12
             // bands each spun ~35% of a core waiting for draws that never came, beside the game
             // thread (DEVLOG "60 fps: performance", fps60-prof-918).
             {
-                const char *pgs = std::getenv("SUIKODEN_PGS");
+                const char *pgs = suikodenSwitch(suikoden_switch::PGS);
                 if (!pgs || !pgs[0] || std::strcmp(pgs, "gpu") == 0)
                     return 1;
             }
@@ -449,7 +450,7 @@ namespace
         // SUIKODEN_GS_PARTIAL_BARRIER=0: every conflict waits for all queued entries.
         static bool partialBarriers()
         {
-            static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_GS_PARTIAL_BARRIER"); return !(v && v[0] == '0'); }();
+            static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::GS_PARTIAL_BARRIER); return !(v && v[0] == '0'); }();
             return enabled;
         }
 
@@ -642,7 +643,7 @@ namespace
         // barriers, worker running commands, worker idle; each band drawing.
         static bool statsEnabled()
         {
-            static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_GS_STATS"); return v && v[0] == '1'; }();
+            static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::GS_STATS); return v && v[0] == '1'; }();
             return enabled;
         }
         uint64_t m_barrierNs = 0, m_commandNs = 0, m_idleNs = 0;
@@ -655,7 +656,7 @@ namespace
         std::chrono::steady_clock::time_point m_statsSince = std::chrono::steady_clock::now();
         void stats()
         {
-            static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_GS_STATS"); return v && v[0] == '1'; }();
+            static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::GS_STATS); return v && v[0] == '1'; }();
             if (!enabled)
                 return;
             const auto now = std::chrono::steady_clock::now();
@@ -891,7 +892,7 @@ namespace
             // texture) wait only when they overwrite pages queued work still reads or
             // draws (DEVLOG "Lordlake speed: rasteriser"). SUIKODEN_GS_UPLOAD_BARRIER=1
             // restores a barrier at every upload.
-            static const bool alwaysUploadBarrier = [] { const char *v = std::getenv("SUIKODEN_GS_UPLOAD_BARRIER"); return v && v[0] == '1'; }();
+            static const bool alwaysUploadBarrier = [] { const char *v = suikodenSwitch(suikoden_switch::GS_UPLOAD_BARRIER); return v && v[0] == '1'; }();
             uint64_t target = 0;
             if (command.kind == kUpload)
             {
@@ -1005,7 +1006,7 @@ namespace
         };
         const int m_bandCount = bandCountSetting();
         // SUIKODEN_GS_SPIN_US: how long an idle band thread spins before sleeping.
-        const int m_spinMicros = [] { const char *v = std::getenv("SUIKODEN_GS_SPIN_US"); return v ? std::max(0, std::atoi(v)) : 100; }();
+        const int m_spinMicros = [] { const char *v = suikodenSwitch(suikoden_switch::GS_SPIN_US); return v ? std::max(0, std::atoi(v)) : 100; }();
         std::vector<RingEntry> m_ring = std::vector<RingEntry>(kRing);
         std::atomic<uint64_t> m_published{0};
         Progress m_progress[16];
@@ -1030,7 +1031,7 @@ namespace
 void suikodenSnapshotVramOrdered(GSRasterBackend *backend, std::function<void(std::vector<uint8_t> &&)> publish)
 {
     // SUIKODEN_LATCH_SYNC=1: the previous behaviour (wait for the queue, then copy), for A/B runs.
-    static const bool syncLatch = [] { const char *v = std::getenv("SUIKODEN_LATCH_SYNC"); return v && v[0] == '1'; }();
+    static const bool syncLatch = [] { const char *v = suikodenSwitch(suikoden_switch::LATCH_SYNC); return v && v[0] == '1'; }();
     auto *async = syncLatch ? nullptr : dynamic_cast<SuikodenAsyncRasterBackend *>(backend);
     if (async)
     {
@@ -1081,7 +1082,7 @@ bool suikodenGsBackendLoad(GSRasterBackend *backend, ps2x::StateReader &in)
 
 std::unique_ptr<GSRasterBackend> suikodenMakeRasterBackend()
 {
-    const char *setting = std::getenv("SUIKODEN_GS_ASYNC");
+    const char *setting = suikodenSwitch(suikoden_switch::GS_ASYNC);
     if (setting && std::strcmp(setting, "0") == 0)
         return std::make_unique<GSCpuBackend>();
     return std::make_unique<SuikodenAsyncRasterBackend>();

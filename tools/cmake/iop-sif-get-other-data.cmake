@@ -14,10 +14,10 @@ function(suikoden_patch_iop_sif_get_other_data iop_root)
     # Opt-in RPC server log (SUIKODEN_RPC_LOG=1): registrations and removals by module stop.
     suikoden_replace_once(rpc
         "            m_servers[server.sid] = server;\n"
-        "            m_servers[server.sid] = server;\n            if (const char *v = std::getenv(\"SUIKODEN_RPC_LOG\"); v && v[0] == '1')\n                std::fprintf(stderr, \"[RPCLOG] register sid 0x%x function 0x%x\\n\", server.sid, server.function);\n")
+        "            m_servers[server.sid] = server;\n            if (const char *v = suikodenSwitch(suikoden_switch::RPC_LOG); v && v[0] == '1')\n                std::fprintf(stderr, \"[RPCLOG] register sid 0x%x function 0x%x\\n\", server.sid, server.function);\n")
     suikoden_replace_once(rpc
         "            if (function >= base && function < base + size)\n                server = m_servers.erase(server);\n"
-        "            if (function >= base && function < base + size)\n            {\n                if (const char *v = std::getenv(\"SUIKODEN_RPC_LOG\"); v && v[0] == '1')\n                    std::fprintf(stderr, \"[RPCLOG] remove sid 0x%x function 0x%x (module 0x%x+0x%x)\\n\", server->second.sid, server->second.function, base, size);\n                server = m_servers.erase(server);\n            }\n")
+        "            if (function >= base && function < base + size)\n            {\n                if (const char *v = suikodenSwitch(suikoden_switch::RPC_LOG); v && v[0] == '1')\n                    std::fprintf(stderr, \"[RPCLOG] remove sid 0x%x function 0x%x (module 0x%x+0x%x)\\n\", server->second.sid, server->second.function, base, size);\n                server = m_servers.erase(server);\n            }\n")
     suikoden_replace_once(rpc
         "        case 23:\n            setV0(0);\n            return true;\n"
         [=[        case 23: // sceSifGetOtherData(rd, eeSource, iopDest, size, mode)

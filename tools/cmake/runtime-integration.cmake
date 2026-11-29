@@ -1,12 +1,14 @@
 # Deferred until upstream has defined its targets; no upstream source is modified.
 
-# Development hotkeys (DEVLOG "Debug keys are development-only"): F1 debug menu, F4/Space
-# fast-forward, F5/F9 save states, F6 upscaler and F7 frame generation toggles exist only when
-# FALENA_DEBUG_KEYS is on (tools/build-windows.ps1 -DebugKeys). Player builds (setup.ps1) leave
-# them out entirely; F3 (frame rate) and F11 (full screen) are for everyone.
-option(FALENA_DEBUG_KEYS "Compile the development hotkeys (F1, F4/Space, F5/F9, F6, F7)" OFF)
-if(FALENA_DEBUG_KEYS)
-    add_compile_definitions(FALENA_DEBUG_KEYS=1)
+# Development build (DEVLOG "Switch registry, stage C"; tools/build-windows.ps1 -Dev): the hotkeys
+# (F1 debug menu, F4/Space fast-forward, F5/F9 save states, F6 upscaler, F7 frame generation), the
+# detailed frame-rate line, and every debug-tier switch of runtime/switches.json. Player builds
+# (setup.ps1) leave all of it out: debug switches read as unset there. F3 (frame rate) and F11 (full
+# screen) are for everyone. FALENA_DEBUG_KEYS is the option's old name (build directories configured
+# before 2026-11-29).
+option(FALENA_DEV "Development build: hotkeys and debug switches" OFF)
+if(FALENA_DEV OR FALENA_DEBUG_KEYS)
+    add_compile_definitions(FALENA_DEV=1)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/callback-stack.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/iop-cd-buffer.cmake")
@@ -118,7 +120,7 @@ function(suikoden_attach_generated_code)
         [=[        {
             // Window opened at the display aspect (4:3, or 16:9 with SUIKODEN_WIDESCREEN=1).
             extern int g_suikodenWidescreen;
-            const char *aspect = std::getenv("SUIKODEN_ASPECT");
+            const char *aspect = suikodenSwitch(suikoden_switch::ASPECT);
             const int width = (aspect && std::string(aspect) == "square") ? HOST_WINDOW_WIDTH
                               : (g_suikodenWidescreen ? HOST_WINDOW_HEIGHT * 16 / 9 : HOST_WINDOW_HEIGHT * 4 / 3);
             // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (DEVLOG "Rename: Falena Reborn").
@@ -131,7 +133,7 @@ function(suikoden_attach_generated_code)
         "        const float scale = std::min(screenWidth / srcWidth, screenHeight / srcHeight);\n        const float dstWidth = srcWidth * scale;\n        const float dstHeight = srcHeight * scale;\n"
         [=[        static const float displayAspect = [] {
             extern int g_suikodenWidescreen;
-            const char *v = std::getenv("SUIKODEN_ASPECT");
+            const char *v = suikodenSwitch(suikoden_switch::ASPECT);
             if (v && std::string(v) == "square")
                 return 0.0f;
             return g_suikodenWidescreen ? 16.0f / 9.0f : 4.0f / 3.0f;
@@ -182,7 +184,7 @@ function(suikoden_attach_generated_code)
                 if (IsKeyPressed(KEY_F11)) // not Alt+Enter: Enter is the pad's Start
                     ToggleBorderlessWindowed();
             }
-#ifdef FALENA_DEBUG_KEYS // development builds only (tools/build-windows.ps1 -DebugKeys)
+#ifdef FALENA_DEV // development builds only (tools/build-windows.ps1 -Dev)
             if (IsKeyPressed(KEY_F5))
                 suikoden5HotkeySaveState();
             if (IsKeyPressed(KEY_F9))
@@ -255,13 +257,13 @@ function(suikoden_attach_generated_code)
                 const float generated = suikodenFramegenShownRate();
                 const float shown = generated > 0.0f ? generated : flips;
                 // Players (DEVLOG "Frame-rate counter"): only that number, top right, in the game's
-                // font. Development runs (SUIKODEN_DEBUG=1) keep the detailed line unless
+                // font. Development builds keep the detailed line unless
                 // SUIKODEN_FPS_DETAIL=0.
-                static const bool detail = [] {
-                    const char *d = std::getenv("SUIKODEN_DEBUG");
-                    const char *v = std::getenv("SUIKODEN_FPS_DETAIL");
-                    return d && d[0] == '1' && !(v && v[0] == '0');
-                }();
+#ifdef FALENA_DEV
+                static const bool detail = !suikodenSwitchIs(suikoden_switch::FPS_DETAIL, "0");
+#else
+                static const bool detail = false;
+#endif
                 if (detail)
                 {
                     char text[128];
@@ -378,7 +380,7 @@ function(suikoden_attach_generated_code)
 
     void suikodenRecordVu1(uint32_t startPC, uint64_t cycles, bool budgetHit)
     {
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_VU1_STATS"); return v && v[0] == '1'; }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::VU1_STATS); return v && v[0] == '1'; }();
         if (!enabled)
             return;
         static std::map<uint32_t, SuikodenVu1Stat> stats;
@@ -410,8 +412,8 @@ namespace
 {
     std::atomic<uint32_t> g_suikodenWatchHits{0};
     const bool g_suikodenWatchInit = [] {
-        const char *armAt = std::getenv("SUIKODEN_EE_WRITE_WATCH_AT");
-        if (const char *spec = std::getenv("SUIKODEN_EE_WRITE_WATCH"); spec && spec[0] && !(armAt && armAt[0]))
+        const char *armAt = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH_AT);
+        if (const char *spec = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH); spec && spec[0] && !(armAt && armAt[0]))
         {
             char *end = nullptr;
             const unsigned long lo = std::strtoul(spec, &end, 0);
@@ -449,7 +451,7 @@ void suikodenWatchHit(uint32_t guestAddr, uint32_t size, uint64_t valueLo, uint6
     // one of these 32-bit words (for buffers whose address changes between runs).
     static const std::vector<uint32_t> wanted = [] {
         std::vector<uint32_t> words;
-        const char *spec = std::getenv("SUIKODEN_EE_WRITE_WATCH_VALUES");
+        const char *spec = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH_VALUES);
         for (const char *p = spec; p && *p;)
         {
             char *end = nullptr;
@@ -475,7 +477,7 @@ void suikodenWatchHit(uint32_t guestAddr, uint32_t size, uint64_t valueLo, uint6
         return;
     char extra[160] = "";
     // SUIKODEN_EE_WRITE_WATCH_SHOW="ADDR,ADDR,...": guest words printed with each hit.
-    static const char *show = std::getenv("SUIKODEN_EE_WRITE_WATCH_SHOW");
+    static const char *show = suikodenSwitch(suikoden_switch::EE_WRITE_WATCH_SHOW);
     if (show && show[0] && g_suikodenWatchRdram)
     {
         size_t used = 0;
@@ -506,7 +508,7 @@ namespace
     // or MSCNTs at or after that time.
     int suikodenVu1SnapshotIndex(uint64_t vsyncTick)
     {
-        static const char *spec = std::getenv("SUIKODEN_VU1_SNAPSHOT_AT");
+        static const char *spec = suikodenSwitch(suikoden_switch::VU1_SNAPSHOT_AT);
         static const double at = spec ? std::strtod(spec, nullptr) : -1.0;
         static const int limit = [] {
             const char *comma = spec ? std::strchr(spec, ',') : nullptr;
@@ -521,7 +523,7 @@ namespace
     void suikodenWriteVu1Snapshot(int index, const char *phase, const uint8_t *code, const uint8_t *data,
                                   const void *state, size_t stateSize)
     {
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (!dir || !dir[0])
             return;
         const std::string base = std::string(dir) + "/vu1snap" + std::to_string(index) + "-" + phase;
@@ -546,7 +548,7 @@ namespace
     bool suikodenFastForward(uint64_t vsyncTick)
     {
         static const double until = [] {
-            const char *v = std::getenv("SUIKODEN_FAST_UNTIL");
+            const char *v = suikodenSwitch(suikoden_switch::FAST_UNTIL);
             return v ? std::strtod(v, nullptr) : 0.0;
         }();
         static bool announced = false;
@@ -590,7 +592,7 @@ namespace
     // Returns true when this call is recorded; call suikodenVu1CorpusEnd after it.
     bool suikodenVu1CorpusBegin(uint64_t vsyncTick, const uint8_t *data, const void *state, size_t stateSize)
     {
-        static const char *spec = std::getenv("SUIKODEN_VU1_CORPUS_AT");
+        static const char *spec = suikodenSwitch(suikoden_switch::VU1_CORPUS_AT);
         // "+SECONDS" counts from the first VU1 call seen (useful after a state load).
         static const bool relative = spec && spec[0] == '+';
         static const double at = spec ? std::strtod(spec + (relative ? 1 : 0), nullptr) : -1.0;
@@ -604,7 +606,7 @@ namespace
             opened = true;
             const char *comma = std::strchr(spec, ',');
             corpus.remaining = comma ? std::atoi(comma + 1) : 1000;
-            const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+            const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
             if (dir && dir[0])
             {
                 corpus.file = std::fopen((std::string(dir) + "/vu1-corpus.bin").c_str(), "wb");
@@ -790,7 +792,7 @@ bool PS2Runtime::syncCoreSubsystems()
     # (private/attempts/present-dump-342; DEVLOG "Movie flicker").
     suikoden_replace_once(scheduler
         "    case EeEventType::VBlankStart:\n        ++m_vsyncTick;\n"
-        "    case EeEventType::VBlankStart:\n    {\n        extern std::atomic<bool> g_suikodenPresentationRequested;\n        const bool suikodenPresented = g_suikodenPresentationRequested.exchange(false, std::memory_order_acq_rel);\n        if (suikodenPresented)\n            m_runtime.gs().latchHostPresentationFrame();\n        {\n            // paraLLEl-GS shadow mode (runtime/suikoden5_pgs.cpp; SUIKODEN_PGS=shadow).\n            extern void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented);\n            { const uint64_t pgsTick = m_runtime.memory().gs().vsyncTick.load(std::memory_order_acquire); suikodenPgsVblank(&m_runtime.gs(), reinterpret_cast<const uint64_t *>(&m_runtime.memory().gs()), m_runtime.memory().getGSVRAM(), pgsTick, static_cast<double>(pgsTick) / 60.0, suikodenPresented); }\n        }\n        suikodenCountFrames(m_runtime.memory().gs().dispfb1);\n        suikodenGsFrameBoundary(m_runtime.memory().gs().dispfb1);\n    }\n    {\n        // Save-state feasibility (SUIKODEN_SAVE_PROBE=1): once a second, threads holding\n        // host closures (wait completion, resume completion, nested invocations) and\n        // pending invocations; a state can only be written when all are zero.\n        static const bool saveProbe = [] { const char *v = std::getenv(\"SUIKODEN_SAVE_PROBE\"); return v && v[0] == '1'; }();\n        if (saveProbe && (m_vsyncTick % 60u) == 0u)\n        {\n            unsigned waitClosures = 0, resumeClosures = 0, nested = 0, waiting[8] = {};\n            for (const auto &[id, thread] : m_threads)\n            {\n                waitClosures += thread.wait.completion ? 1u : 0u;\n                resumeClosures += thread.resumeCompletion ? 1u : 0u;\n                nested += static_cast<unsigned>(thread.invocations.size());\n                ++waiting[static_cast<unsigned>(thread.wait.reason) & 7u];\n            }\n            std::fprintf(stderr, \"[SAVEPROBE] tick=%llu threads=%zu waitClosures=%u resumeClosures=%u nested=%u pending=%zu reasons=%u,%u,%u,%u,%u,%u,%u\\n\",\n                         static_cast<unsigned long long>(m_vsyncTick), m_threads.size(), waitClosures, resumeClosures, nested,\n                         m_pendingInvocations.size(), waiting[0], waiting[1], waiting[2], waiting[3], waiting[4], waiting[5], waiting[6]);\n        }\n    }\n        ++m_vsyncTick;\n")
+        "    case EeEventType::VBlankStart:\n    {\n        extern std::atomic<bool> g_suikodenPresentationRequested;\n        const bool suikodenPresented = g_suikodenPresentationRequested.exchange(false, std::memory_order_acq_rel);\n        if (suikodenPresented)\n            m_runtime.gs().latchHostPresentationFrame();\n        {\n            // paraLLEl-GS shadow mode (runtime/suikoden5_pgs.cpp; SUIKODEN_PGS=shadow).\n            extern void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented);\n            { const uint64_t pgsTick = m_runtime.memory().gs().vsyncTick.load(std::memory_order_acquire); suikodenPgsVblank(&m_runtime.gs(), reinterpret_cast<const uint64_t *>(&m_runtime.memory().gs()), m_runtime.memory().getGSVRAM(), pgsTick, static_cast<double>(pgsTick) / 60.0, suikodenPresented); }\n        }\n        suikodenCountFrames(m_runtime.memory().gs().dispfb1);\n        suikodenGsFrameBoundary(m_runtime.memory().gs().dispfb1);\n    }\n    {\n        // Save-state feasibility (SUIKODEN_SAVE_PROBE=1): once a second, threads holding\n        // host closures (wait completion, resume completion, nested invocations) and\n        // pending invocations; a state can only be written when all are zero.\n        static const bool saveProbe = [] { const char *v = suikodenSwitch(suikoden_switch::SAVE_PROBE); return v && v[0] == '1'; }();\n        if (saveProbe && (m_vsyncTick % 60u) == 0u)\n        {\n            unsigned waitClosures = 0, resumeClosures = 0, nested = 0, waiting[8] = {};\n            for (const auto &[id, thread] : m_threads)\n            {\n                waitClosures += thread.wait.completion ? 1u : 0u;\n                resumeClosures += thread.resumeCompletion ? 1u : 0u;\n                nested += static_cast<unsigned>(thread.invocations.size());\n                ++waiting[static_cast<unsigned>(thread.wait.reason) & 7u];\n            }\n            std::fprintf(stderr, \"[SAVEPROBE] tick=%llu threads=%zu waitClosures=%u resumeClosures=%u nested=%u pending=%zu reasons=%u,%u,%u,%u,%u,%u,%u\\n\",\n                         static_cast<unsigned long long>(m_vsyncTick), m_threads.size(), waitClosures, resumeClosures, nested,\n                         m_pendingInvocations.size(), waiting[0], waiting[1], waiting[2], waiting[3], waiting[4], waiting[5], waiting[6]);\n        }\n    }\n        ++m_vsyncTick;\n")
     # Opt-in frame-rate report (SUIKODEN_FPS=1): every two host seconds, the
     # emulated VBlanks and the game's displayed-frame flips (DISPFB1 changes seen
     # at VBlankStart) per host second. The direct speed measure for A/B runs.
@@ -807,7 +809,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
 {
     // Always counted (cheap): the window's F3 overlay reads the published rates.
     // SUIKODEN_FPS=1 also prints them to stderr every two host seconds.
-    static const bool logEnabled = [] { const char *v = std::getenv("SUIKODEN_FPS"); return v && v[0] == '1'; }();
+    static const bool logEnabled = [] { const char *v = suikodenSwitch(suikoden_switch::FPS); return v && v[0] == '1'; }();
     static uint64_t vblanks = 0, flips = 0, logVblanks = 0, logFlips = 0;
     static auto since = std::chrono::steady_clock::now();
     static auto logSince = since;
@@ -874,7 +876,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # masks them) and every thread's state, COP0 Status and invocation depth.
     suikoden_replace_once(scheduler
         "    while (!m_stopRequested.load(std::memory_order_acquire))\n    {\n        processPendingEvents();\n"
-        "    while (!m_stopRequested.load(std::memory_order_acquire))\n    {\n        processPendingEvents();\n        {\n            static const bool irqReport = [] { const char *v = std::getenv(\"SUIKODEN_IRQ_REPORT\"); return v && v[0] == '1'; }();\n            static auto irqReportLast = std::chrono::steady_clock::now();\n            if (irqReport && std::chrono::steady_clock::now() - irqReportLast >= std::chrono::seconds(2))\n            {\n                irqReportLast = std::chrono::steady_clock::now();\n                size_t interrupts = 0;\n                for (const GuestInvocation &pending : m_pendingInvocations)\n                    interrupts += pending.kind == GuestInvocationKind::Interrupt ? 1u : 0u;\n                std::fprintf(stderr, \"[IRQREPORT] pending=%zu interrupts=%zu current=%d vsync=%llu\\n\", m_pendingInvocations.size(), interrupts, m_currentThreadId, static_cast<unsigned long long>(m_vsyncTick));\n                for (const auto &[id, thread] : m_threads)\n                    std::fprintf(stderr, \"[IRQREPORT]   th=%d st=%d status=%08X depth=%zu pc=%08X\\n\", id, static_cast<int>(thread.status), thread.activeContext().cop0_status, thread.invocations.size(), thread.activeContext().pc);\n            }\n        }\n")
+        "    while (!m_stopRequested.load(std::memory_order_acquire))\n    {\n        processPendingEvents();\n        {\n            static const bool irqReport = [] { const char *v = suikodenSwitch(suikoden_switch::IRQ_REPORT); return v && v[0] == '1'; }();\n            static auto irqReportLast = std::chrono::steady_clock::now();\n            if (irqReport && std::chrono::steady_clock::now() - irqReportLast >= std::chrono::seconds(2))\n            {\n                irqReportLast = std::chrono::steady_clock::now();\n                size_t interrupts = 0;\n                for (const GuestInvocation &pending : m_pendingInvocations)\n                    interrupts += pending.kind == GuestInvocationKind::Interrupt ? 1u : 0u;\n                std::fprintf(stderr, \"[IRQREPORT] pending=%zu interrupts=%zu current=%d vsync=%llu\\n\", m_pendingInvocations.size(), interrupts, m_currentThreadId, static_cast<unsigned long long>(m_vsyncTick));\n                for (const auto &[id, thread] : m_threads)\n                    std::fprintf(stderr, \"[IRQREPORT]   th=%d st=%d status=%08X depth=%zu pc=%08X\\n\", id, static_cast<int>(thread.status), thread.activeContext().cop0_status, thread.invocations.size(), thread.activeContext().pc);\n            }\n        }\n")
     # While DI/IE masks delivery, coalesce repeated occurrences of a registered IRQ.
     suikoden_replace_once(scheduler
         "    std::sort(matching.begin(), matching.end(), [](const EeIrqHandler &left, const EeIrqHandler &right)\n              { return left.order < right.order; });\n    for (const EeIrqHandler &handler : matching)\n    {\n        GuestInvocation invocation{};"
@@ -910,7 +912,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "                recordNextVBlank(scheduled.deadlineCycle + kVBlankPeriodCycles, scheduled.hostDeadline + kVBlankPeriod);\n                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,\n                              scheduled.hostDeadline + kVBlankPeriod,\n                              EeEvent{EeEventType::VBlankStart, 0, 0});")
     suikoden_replace_once(scheduler
         "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n"
-        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter & 1023u) == 0u)\n    {\n        const uint64_t vblankCycle = g_nextVBlankCycle.load(std::memory_order_relaxed);\n        const int64_t hostNow = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();\n        static const double hostPaceOffAt = [] { const char *v = std::getenv(\"SUIKODEN_HOST_PACE\"); if (!v || v[0] != '0') return -1.0; const char *at = std::strchr(v, '@'); return at ? std::strtod(at + 1, nullptr) : 0.0; }();\n        const bool hostPace = hostPaceOffAt < 0.0 || static_cast<double>(m_vsyncTick) < hostPaceOffAt * 60.0;\n        if (hostPace && vblankCycle > m_eeCycle && hostNow >= g_nextVBlankHostNs.load(std::memory_order_relaxed))\n        {\n            uint64_t remaining = vblankCycle - m_eeCycle;\n            while (remaining > 0u)\n            {\n                const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));\n                accountCycles(step);\n                remaining -= step;\n            }\n            m_checkpointPending.store(true, std::memory_order_release);\n        }\n    }\n")
+        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter & 1023u) == 0u)\n    {\n        const uint64_t vblankCycle = g_nextVBlankCycle.load(std::memory_order_relaxed);\n        const int64_t hostNow = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();\n        static const double hostPaceOffAt = [] { const char *v = suikodenSwitch(suikoden_switch::HOST_PACE); if (!v || v[0] != '0') return -1.0; const char *at = std::strchr(v, '@'); return at ? std::strtod(at + 1, nullptr) : 0.0; }();\n        const bool hostPace = hostPaceOffAt < 0.0 || static_cast<double>(m_vsyncTick) < hostPaceOffAt * 60.0;\n        if (hostPace && vblankCycle > m_eeCycle && hostNow >= g_nextVBlankHostNs.load(std::memory_order_relaxed))\n        {\n            uint64_t remaining = vblankCycle - m_eeCycle;\n            while (remaining > 0u)\n            {\n                const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));\n                accountCycles(step);\n                remaining -= step;\n            }\n            m_checkpointPending.store(true, std::memory_order_release);\n        }\n    }\n")
     # EE time from executed instructions (DEVLOG "Forest speed: EE cycle charge"):
     # generated code adds each basic block's instruction count to
     # g_suikodenEeInstructions (tools/project.py fix_count_instructions), and a
@@ -919,7 +921,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # the flat charge. SUIKODEN_EE_COUNT=0 restores the flat charges.
     suikoden_replace_once(scheduler
         "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter"
-        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = std::getenv(\"SUIKODEN_EE_COUNT\"); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n        static const uint32_t pct = [] { const char *v = std::getenv(\"SUIKODEN_EE_CYCLE_PCT\"); const long p = v ? std::strtol(v, nullptr, 10) : 100; return p > 0 && p < 100 ? static_cast<uint32_t>(p) : 100u; }();\n        if (pct != 100u)\n        {\n            static uint32_t carry = 0u;\n            const uint64_t scaled = static_cast<uint64_t>(cycles) * pct + carry;\n            cycles = static_cast<uint32_t>(scaled / 100u);\n            carry = static_cast<uint32_t>(scaled % 100u);\n            if (cycles == 0u)\n                cycles = 1u;\n        }\n    }\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter")
+        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = suikodenSwitch(suikoden_switch::EE_COUNT); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n        static const uint32_t pct = [] { const char *v = suikodenSwitch(suikoden_switch::EE_CYCLE_PCT); const long p = v ? std::strtol(v, nullptr, 10) : 100; return p > 0 && p < 100 ? static_cast<uint32_t>(p) : 100u; }();\n        if (pct != 100u)\n        {\n            static uint32_t carry = 0u;\n            const uint64_t scaled = static_cast<uint64_t>(cycles) * pct + carry;\n            cycles = static_cast<uint32_t>(scaled / 100u);\n            carry = static_cast<uint32_t>(scaled % 100u);\n            if (cycles == 0u)\n                cycles = 1u;\n        }\n    }\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter")
     # Opt-in speed multiplier (SUIKODEN_SPEED=N, 1-16): host-time deadlines
     # (VBlank, alarms, timers) are compressed N times, so emulated time runs up
     # to N times faster when the host keeps up. Cycle deadlines are unchanged.
@@ -1011,6 +1013,15 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # runtime/suikoden5_switch.h (the switch reader) for the patched runtime sources; ps2_iop gets it
     # in tools/cmake/iop-cd-buffer.cmake.
     target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
+    # The switch reader (runtime/suikoden5_switch.h, DEVLOG "Switch registry") in every C++ file of
+    # ps2_runtime: the build-copy patches insert code that reads switches into many upstream files.
+    get_filename_component(switch_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_switch.h" ABSOLUTE)
+    if(MSVC)
+        file(TO_NATIVE_PATH "${switch_header}" switch_header_native) # (cl misreads /FI//server/...)
+        target_compile_options(ps2_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${switch_header_native}>")
+    else()
+        target_compile_options(ps2_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${switch_header}>")
+    endif()
 
     # Test and tool executables: the game-side hooks of ps2_runtime as no-ops
     # (tests/runtime-hook-stubs.cpp; the game links runtime/suikoden5_*.cpp).
@@ -1138,4 +1149,17 @@ static void suikodenCountFrames(uint64_t dispfb1)
     suikoden_setup_savestate("${CMAKE_SOURCE_DIR}/ps2xRuntime" "${CMAKE_SOURCE_DIR}/ps2xIOP")
 endfunction()
 
+# tools/check-upstream.ps1 (SUIKODEN_PATCH_CHECK=ON): after every patch ran, fail once with the
+# count of texts that no longer match (each one was reported as a [PATCHCHECK] warning).
+function(suikoden_patch_check_summary)
+    get_property(failures GLOBAL PROPERTY SUIKODEN_PATCH_FAILURES)
+    list(LENGTH failures count)
+    if(count GREATER 0)
+        message(FATAL_ERROR "[PATCHCHECK] ${count} build-copy patch(es) no longer apply to this PS2Recomp")
+    elseif(SUIKODEN_PATCH_CHECK)
+        message(STATUS "[PATCHCHECK] every build-copy patch applies")
+    endif()
+endfunction()
+
 cmake_language(DEFER CALL suikoden_attach_generated_code)
+cmake_language(DEFER CALL suikoden_patch_check_summary)

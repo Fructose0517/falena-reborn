@@ -15,6 +15,7 @@
 // keyed by the destination block address and dropped when another upload overlaps it.
 // SUIKODEN_WIDESCREEN_BACKDROP=0 turns it off; =log prints the hash of every texture a
 // wide textured strip samples (to add other backdrops).
+#include "suikoden5_switch.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -49,7 +50,7 @@ namespace
     int mode()
     {
         static const int m = [] {
-            const char *v = std::getenv("SUIKODEN_WIDESCREEN_BACKDROP");
+            const char *v = suikodenSwitch(suikoden_switch::WIDESCREEN_BACKDROP);
             if (v && v[0] == '0')
                 return 0;
             if (v && v[0] == 'l')

@@ -154,7 +154,7 @@ namespace
 
     void setScriptWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
-        static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] >= '1'; }();
+        static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::TEXT_LOG); return v && v[0] >= '1'; }();
         const uint32_t table = read32(rdram, kMessageTable);
         const std::string name = baseName(readString(rdram, kEventName, 64));
         if (log)
@@ -324,7 +324,7 @@ void suikoden5TextApply(PS2Runtime &runtime)
     suikoden5TextApplyReplacements(runtime);
     // Dialogue log capture, on unless SUIKODEN_DIALOGUE_LOG=0. Installed after the
     // SUIKODEN_TEXT_LOG=2 probes, so it chains to them.
-    if (const char *v = std::getenv("SUIKODEN_DIALOGUE_LOG"); v && std::strcmp(v, "0") == 0)
+    if (const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG); v && std::strcmp(v, "0") == 0)
         return;
     g_nameOriginal = runtime.lookupFunction(0x00252190u);
     if (g_nameOriginal)
@@ -339,8 +339,8 @@ void suikoden5TextApply(PS2Runtime &runtime)
 void suikoden5TextApplyReplacements(PS2Runtime &runtime)
 {
     loadPatch();
-    static const bool log = [] { const char *v = std::getenv("SUIKODEN_TEXT_LOG"); return v && v[0] >= '1'; }();
-    if (const char *v = std::getenv("SUIKODEN_TEXT_LOG"); v && v[0] == '2')
+    static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::TEXT_LOG); return v && v[0] >= '1'; }();
+    if (const char *v = suikodenSwitch(suikoden_switch::TEXT_LOG); v && v[0] == '2')
         installProbes(runtime, std::make_integer_sequence<int, 7>{});
     if (g_patch.empty() && !log)
         return;

@@ -73,7 +73,7 @@ namespace
 
     std::filesystem::path packDir()
     {
-        if (const char *v = std::getenv("SUIKODEN_HD_DIR"); v && *v)
+        if (const char *v = suikodenSwitch(suikoden_switch::HD_DIR); v && *v)
             return v;
         const auto data = suikodenDataDir(); // (SUIKODEN_DATA_DIR under RecompLauncher)
         if (data.empty())
@@ -185,7 +185,7 @@ namespace
     bool load()
     {
         g_ui.tried = true;
-        const char *off = std::getenv("SUIKODEN_GAME_UI");
+        const char *off = suikodenSwitch(suikoden_switch::GAME_UI);
         const char *hd = suikodenSwitch(suikoden_switch::HD_TEXTURES);
         if ((off && off[0] == '0') || (hd && hd[0] == '0'))
             return false;
@@ -301,7 +301,7 @@ Rectangle suikodenUiScreenRect(float x, float y, float w, float h)
 // (tools/cmake/runtime-integration.cmake); false when the art is missing (the plain label is drawn).
 bool suikodenUiToast(int width, int height, const std::string &text)
 {
-    static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::GAME_UI); return !(v && v[0] == '0'); }();
     if (!on)
         return false;
     if (!g_ui.tried)
@@ -319,7 +319,7 @@ bool suikodenUiToast(int width, int height, const std::string &text)
     suikodenUiWindow(x, y, w, h);
     suikodenUiText(x + (w - suikodenUiTextWidth(latin1)) / 2.0f, y + 10.0f, latin1, WHITE);
     // SUIKODEN_TOAST_SHOT=1 (probes): the window 0.4 s after each new message, toast-N.png.
-    static const bool shots = [] { const char *v = std::getenv("SUIKODEN_TOAST_SHOT"); return v && v[0] == '1'; }();
+    static const bool shots = [] { const char *v = suikodenSwitch(suikoden_switch::TOAST_SHOT); return v && v[0] == '1'; }();
     if (shots)
     {
         static std::string last;
@@ -330,7 +330,7 @@ bool suikodenUiToast(int width, int height, const std::string &text)
             frames = 0;
         }
         if (++frames == 24)
-            if (const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR"); dir && dir[0])
+            if (const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR); dir && dir[0])
             {
                 rlDrawRenderBatchActive();
                 Image image = LoadImageFromScreen();
@@ -346,7 +346,7 @@ bool suikodenUiToast(int width, int height, const std::string &text)
 // frame, box or shadow (user decision 2026-11-28). False without the art.
 bool suikodenUiCounter(int width, int height, const char *text)
 {
-    static const bool on = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::GAME_UI); return !(v && v[0] == '0'); }();
     if (!on)
         return false;
     if (!g_ui.tried)

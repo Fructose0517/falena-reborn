@@ -2,6 +2,7 @@
 // is the transformers-armada-recomp port's IopSpu2 (third_party/.../spu2, GPL-3.0).
 // Its instance lives in the IOP emulator's Impl (tools/cmake/spu2.cmake); the IOP memory
 // build copy reaches it through these globals, so no IOP header changes layout.
+#include "suikoden5_switch.h"
 #include "iop_spu2.h"
 
 #include <cstdlib>
@@ -15,7 +16,7 @@ namespace ps2x::iop::detail
     {
         // On by default (2026-11-28: players had no sound, only tools/probe.sh set it);
         // SUIKODEN_SPU2=0 keeps the silent HLE stubs.
-        static const bool enabled = [] { const char *v = std::getenv("SUIKODEN_SPU2"); return !(v && v[0] == '0'); }();
+        static const bool enabled = [] { const char *v = suikodenSwitch(suikoden_switch::SPU2); return !(v && v[0] == '0'); }();
         return enabled;
     }
 }

@@ -42,10 +42,24 @@ namespace
 #endif
     }
 
+    // A renamed switch's current name (DEVLOG "Switch registry, stage C": "aliases" in
+    // runtime/switches.json), or the name itself.
+    std::string currentName(const std::string &name)
+    {
+        for (const suikoden_switch::Alias *a = suikoden_switch::kAliases; a->oldName; ++a)
+            if (name == a->oldName)
+                return a->name;
+        return name;
+    }
+
     struct Settings
     {
         Settings()
         {
+            // Variables set under an old name count as the new one unless that is set too.
+            for (const suikoden_switch::Alias *a = suikoden_switch::kAliases; a->oldName; ++a)
+                if (const char *old = std::getenv(a->oldName); old && old[0] && !std::getenv(a->name))
+                    setVariable(a->name, old);
             std::string path;
             if (const char *v = suikodenSwitch(suikoden_switch::SETTINGS); v && v[0])
             {
@@ -70,9 +84,11 @@ namespace
                 const size_t eq = line.find('=');
                 if (eq == std::string::npos)
                     continue;
-                const std::string name = trim(line.substr(0, eq)), value = trim(line.substr(eq + 1));
+                std::string name = trim(line.substr(0, eq));
+                const std::string value = trim(line.substr(eq + 1));
                 if (name.empty())
                     continue;
+                name = currentName(name); // a renamed switch's old name (runtime/switches.json "aliases")
                 if (const char *existing = std::getenv(name.c_str()); existing && existing[0])
                 {
                     ++kept; // given on the command line or by the launcher

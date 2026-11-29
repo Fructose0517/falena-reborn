@@ -50,30 +50,22 @@ namespace
     // F4 (window thread). SUIKODEN_FAST_FORWARD=1 starts with it on (probes: the same path as F4,
     // host sound muted, unlike --speed).
     std::atomic<bool> g_toggle{[] {
-#ifdef FALENA_DEBUG_KEYS
-        const char *v = std::getenv("SUIKODEN_FAST_FORWARD");
+#ifdef FALENA_DEV
+        const char *v = suikodenSwitch(suikoden_switch::FAST_FORWARD);
         return v && v[0] == '1';
 #else
         return false;
 #endif
     }()};
 
-    int envInt(const char *name, int fallback, int lo, int hi)
-    {
-        const char *v = std::getenv(name);
-        const long value = v && v[0] ? std::strtol(v, nullptr, 10) : fallback;
-        return static_cast<int>(value < lo ? lo : (value > hi ? hi : value));
-    }
-
-    // Fast-forward (F4, Space) is a debugging tool (user decision 2026-11-25): SUIKODEN_DEBUG=1,
-    // which tools/probe.sh sets; SUIKODEN_FAST_FORWARD=1 (probes) still starts with it on.
+    // Fast-forward (F4, Space) is a debugging tool (user decision 2026-11-25): development builds
+    // only; SUIKODEN_FAST_FORWARD=1 (probes) starts with it on.
     bool debugKeys()
     {
-#ifdef FALENA_DEBUG_KEYS
-        static const bool on = [] { const char *v = std::getenv("SUIKODEN_DEBUG"); return v && v[0] == '1'; }();
-        return on;
+#ifdef FALENA_DEV
+        return true;
 #else
-        return false; // player build: no fast-forward keys (FALENA_DEBUG_KEYS)
+        return false; // player build: no fast-forward keys (FALENA_DEV)
 #endif
     }
 
@@ -103,7 +95,7 @@ namespace
 
     int baseSpeed()
     {
-        static const int v = envInt("SUIKODEN_SPEED", 1, 1, 16);
+        static const int v = suikodenSwitchInt(suikoden_switch::SPEED, 1, 1, 16);
         return v;
     }
 
@@ -132,7 +124,7 @@ namespace
 
     void updateSpeed()
     {
-        static const int turbo = envInt("SUIKODEN_TURBO_SPEED", 3, 1, 16);
+        static const int turbo = suikodenSwitchInt(suikoden_switch::TURBO_SPEED, 3, 1, 16);
         static const int skip = suikodenSwitchInt(suikoden_switch::SKIP_SPEED, 4, 1, 16);
         bool fast = false;
         int speed = baseSpeed();
@@ -232,10 +224,10 @@ namespace
     // movie test), without the menu.
     void debugRoomPoll()
     {
-#ifdef FALENA_DEBUG_KEYS
+#ifdef FALENA_DEV
         static int directMode = -1, directSub = 0;
         static bool requested = [] {
-            const char *v = std::getenv("SUIKODEN_DEBUG_ROOM");
+            const char *v = suikodenSwitch(suikoden_switch::DEBUG_ROOM);
             if (!v || !v[0] || v[0] == '0')
                 return false;
             if (const char *colon = std::strchr(v, ':'))
@@ -283,7 +275,7 @@ void suikodenTurboPoll()
     }
     // SUIKODEN_FAST_FORWARD_OFF=FLIP (probes): F4 released at game frame FLIP, as a player would.
     static const uint64_t offAt = [] {
-        const char *v = std::getenv("SUIKODEN_FAST_FORWARD_OFF");
+        const char *v = suikodenSwitch(suikoden_switch::FAST_FORWARD_OFF);
         return v && v[0] ? std::strtoull(v, nullptr, 10) : 0ull;
     }();
     static bool offDone = false;
@@ -314,7 +306,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
                 // The battle menu's own row shows the speed (runtime/suikoden5_battle_hint.cpp); the
                 // window message (the user took it for a debug message) only without that row.
                 static const bool rowOn = [] {
-                    const char *v = std::getenv("SUIKODEN_BATTLE_HINT");
+                    const char *v = suikodenSwitch(suikoden_switch::BATTLE_HINT);
                     return !(v && (v[0] == '0' || v[0] == 'w'));
                 }();
                 if (!rowOn)
@@ -332,7 +324,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
     // SUIKODEN_SKIP_TEST) turns the hold-Start skip on.
     static const bool enabled = [] {
         const char *v = suikodenSwitch(suikoden_switch::SKIP);
-        const char *t = std::getenv("SUIKODEN_SKIP_TEST");
+        const char *t = suikodenSwitch(suikoden_switch::SKIP_TEST);
         return (v && v[0] == '1') || (t && t[0]);
     }();
     if (!enabled)
@@ -342,7 +334,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
     // SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls
     // (the filter runs ~6 times per game pad read).
     static const std::pair<uint64_t, uint64_t> test = [] {
-        const char *v = std::getenv("SUIKODEN_SKIP_TEST");
+        const char *v = suikodenSwitch(suikoden_switch::SKIP_TEST);
         if (!v || !v[0])
             return std::pair<uint64_t, uint64_t>{0, 0};
         char *end = nullptr;
@@ -374,7 +366,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
             // runs more often than the game samples the pad; 3 reads were missed (start-tap-1031).
             g_skip.releasePresses = 8;
             g_skip.releaseUntil = now + std::chrono::milliseconds(150);
-            static const bool log = [] { const char *v = std::getenv("SUIKODEN_SKIP_LOG"); return v && v[0] == '1'; }();
+            static const bool log = [] { const char *v = suikodenSwitch(suikoden_switch::SKIP_LOG); return v && v[0] == '1'; }();
             if (log)
                 std::fprintf(stderr, "[SKIP] short Start press delivered at filter read %llu\n", (unsigned long long)g_skip.reads);
         }
@@ -512,7 +504,7 @@ namespace
         // glyph ends 5 before the text, centred on the box; the wide Shift key a little lower
         // than the pad triggers (SUIKODEN_HINT_ICON=RIGHT,H overrides both for tuning).
         float iconRight = 49.0f, h = device == 0 ? 15.0f : 19.0f;
-        if (const char *v = std::getenv("SUIKODEN_HINT_ICON"))
+        if (const char *v = suikodenSwitch(suikoden_switch::HINT_ICON))
             std::sscanf(v, "%f,%f", &iconRight, &h);
         const Rectangle &src = crops[device];
         const float w = h * src.width / src.height;
@@ -529,7 +521,7 @@ namespace
     {
         static std::vector<uint64_t> flips = [] {
             std::vector<uint64_t> out;
-            if (const char *v = std::getenv("SUIKODEN_WINDOW_SHOT"))
+            if (const char *v = suikodenSwitch(suikoden_switch::WINDOW_SHOT))
                 for (const char *p = v; *p;)
                 {
                     out.push_back(std::strtoull(p, nullptr, 10));
@@ -547,7 +539,7 @@ namespace
             return;
         const uint64_t at = flips.front();
         flips.erase(flips.begin());
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         const std::string path = std::string(dir && *dir ? dir : ".") + "/window-" + std::to_string(at) + ".png";
         rlDrawRenderBatchActive(); // queued draws reach the back buffer first (black otherwise)
         Image image = LoadImageFromScreen();
@@ -571,7 +563,7 @@ void suikodenBattleHintDraw(float x, float y, float width, float height)
 uint64_t suikodenIopCycleDivisorQ16(uint64_t eeCycles)
 {
     constexpr uint64_t kOne = 65536u;
-    static const bool keep = [] { const char *v = std::getenv("SUIKODEN_BATTLE_SOUND_SYNC"); return v && v[0] == '1'; }();
+    static const bool keep = [] { const char *v = suikodenSwitch(suikoden_switch::BATTLE_SOUND_SYNC); return v && v[0] == '1'; }();
     static uint64_t divisor = kOne, windowCycles = 0u, checkEvery = 0u;
     static std::chrono::steady_clock::time_point windowStart{};
     const int battle = g_battleSpeed.load(std::memory_order_relaxed);

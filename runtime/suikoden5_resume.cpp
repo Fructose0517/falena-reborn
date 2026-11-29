@@ -8,8 +8,9 @@
 // (SUIKODEN_RESUME=1), the age of the last auto-save and whether quitting writes a new one;
 // the game is paused meanwhile (g_suikodenPauseGame). Quit / Keep playing; Esc or Circle keeps
 // playing, a second close request quits. Not a player option; SUIKODEN_QUIT_CONFIRM=0 skips it in
-// debug runs only (SUIKODEN_DEBUG=1; tools/probe.sh sets both). SUIKODEN_QUIT_AUTO=keep|quit answers after
+// development builds only (a debug switch; tools/probe.sh sets it). SUIKODEN_QUIT_AUTO=keep|quit answers after
 // 1.5 s and writes quit-dialog.png into SUIKODEN_VRAM_DUMP_DIR (probes).
+#include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -52,12 +53,9 @@ namespace
     int g_quitStage = 0;
     int g_quitChoice = 0; // 0 quit, 1 keep playing
     std::chrono::steady_clock::time_point g_quitOpened;
-    // Always on for players (user decision 2026-11-28); SUIKODEN_QUIT_CONFIRM=0 only in debug runs.
-    std::atomic<bool> g_quitConfirm{[] {
-        const char *v = std::getenv("SUIKODEN_QUIT_CONFIRM");
-        const char *debug = std::getenv("SUIKODEN_DEBUG");
-        return !(v && std::strcmp(v, "0") == 0 && debug && debug[0] == '1');
-    }()};
+    // Always on for players (user decision 2026-11-28); SUIKODEN_QUIT_CONFIRM=0 is a debug switch,
+    // so it counts only in development builds.
+    std::atomic<bool> g_quitConfirm{!suikodenSwitchIs(suikoden_switch::QUIT_CONFIRM, "0")};
 
     std::string ageText(long long seconds)
     {
@@ -116,7 +114,7 @@ namespace
     void drawPanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
     {
         {
-            static const bool gameStyle = [] { const char *v = std::getenv("SUIKODEN_GAME_UI"); return !(v && v[0] == '0'); }();
+            static const bool gameStyle = [] { const char *v = suikodenSwitch(suikoden_switch::GAME_UI); return !(v && v[0] == '0'); }();
             if (gameStyle)
             {
                 // When the art is missing the plain panel follows.
@@ -176,8 +174,8 @@ namespace
         drawPanel(width, height, "Quit the game?", lines, lineCount, choices, g_quitChoice);
         // Probe screenshot of the dialog (SUIKODEN_QUIT_AUTO).
         static bool shot = false;
-        const char *dir = std::getenv("SUIKODEN_VRAM_DUMP_DIR");
-        if (!shot && std::getenv("SUIKODEN_QUIT_AUTO") && dir && dir[0] &&
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+        if (!shot && suikodenSwitch(suikoden_switch::QUIT_AUTO) && dir && dir[0] &&
             std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1000))
         {
             shot = true;
@@ -226,7 +224,7 @@ bool suikodenQuitFrame(bool closeEvent)
             (g_quitChoice == 0 ? quit : keep) = true;
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
             keep = true;
-        if (const char *a = std::getenv("SUIKODEN_QUIT_AUTO");
+        if (const char *a = suikodenSwitch(suikoden_switch::QUIT_AUTO);
             a && std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1500))
             (std::strcmp(a, "quit") == 0 ? quit : keep) = true;
         if (!quit && !keep)

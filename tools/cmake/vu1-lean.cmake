@@ -25,7 +25,7 @@ function(suikoden_patch_vu1_lean runtime_root)
 #include <unordered_map>
 
 bool g_suikodenVu1Lean = [] {
-    const char *engine = std::getenv("SUIKODEN_VU1_ENGINE");
+    const char *engine = suikodenSwitch(suikoden_switch::VU1_ENGINE);
     return !(engine && std::strcmp(engine, "reference") == 0);
 }();
 // Specialised upper instructions (runtime/suikoden5_vu1_upper.h) inside the
@@ -33,11 +33,11 @@ bool g_suikodenVu1Lean = [] {
 // Generated VU1 blocks (tools/vu1/vu1_blocks.py) inside the lean loop;
 // SUIKODEN_VU1_BLOCKS=0 runs pair by pair.
 bool g_suikodenVu1Blocks = [] {
-    const char *setting = std::getenv("SUIKODEN_VU1_BLOCKS");
+    const char *setting = suikodenSwitch(suikoden_switch::VU1_BLOCKS);
     return !(setting && std::strcmp(setting, "0") == 0);
 }();
 bool g_suikodenVu1Simd = [] {
-    const char *setting = std::getenv("SUIKODEN_VU1_SIMD");
+    const char *setting = suikodenSwitch(suikoden_switch::VU1_SIMD);
     return !(setting && std::strcmp(setting, "0") == 0);
 }();
 uint64_t *g_suikodenVu1PairCount = nullptr;
@@ -48,7 +48,7 @@ SuikodenVu1Queues g_suikodenVu1Queues[2] = {};
 // execUpper/execLower (key: 0x1'00000000 | word for lower).
 std::unordered_map<uint64_t, uint64_t> *g_suikodenVu1Fallbacks = nullptr;
 bool g_suikodenVu1Translated = [] {
-    const char *engine = std::getenv("SUIKODEN_VU1_ENGINE");
+    const char *engine = suikodenSwitch(suikoden_switch::VU1_ENGINE);
     return !(engine && std::strcmp(engine, "lean-generic") == 0);
 }();
 ]=])

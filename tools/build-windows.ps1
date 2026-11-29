@@ -4,7 +4,10 @@ param(
     [ValidateRange(1, 16)]
     [int]$Jobs = 2,
     [string]$BuildRoot = "",
-    # Development hotkeys (F1, F4/Space, F5/F9, F6, F7); player builds (setup.ps1) leave them out.
+    # Development build: hotkeys (F1, F4/Space, F5/F9, F6, F7) and debug switches (FALENA_DEV,
+    # DEVLOG "Switch registry, stage C"); player builds (setup.ps1) leave them out. -DebugKeys is
+    # its old name.
+    [switch]$Dev,
     [switch]$DebugKeys,
     # Link-time optimisation (/GL + /LTCG) of the runtime libraries (ps2_runtime, ps2_iop), not of
     # the translated game code: whole-program LTCG did not finish in 90 minutes (DEVLOG "60 fps:
@@ -138,7 +141,8 @@ if ($Stage -eq "Tools") {
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
         "-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8",
         "-DPS2X_ENABLE_SCCACHE=OFF",
-        "-DFALENA_DEBUG_KEYS=$(if ($DebugKeys) { 'ON' } else { 'OFF' })",
+        "-DFALENA_DEV=$(if ($Dev -or $DebugKeys) { 'ON' } else { 'OFF' })",
+        "-DFALENA_DEBUG_KEYS=OFF", # (the old option name would otherwise keep a configured build in development mode)
         "-DSUIKODEN_RUNTIME_LTO=$(if ($Lto) { 'ON' } else { 'OFF' })",
         "-DSUIKODEN_PGO=$Pgo"
     )
