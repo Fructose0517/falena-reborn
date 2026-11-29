@@ -44,6 +44,12 @@ extern std::atomic<bool> g_suikodenCloseRequested; // runtime/suikoden5_savestat
 extern std::atomic<bool> g_suikodenCloseAsk;       // script step closeask
 extern std::atomic<bool> g_suikodenDialogueLogToggle; // script step dlog (runtime/suikoden5_dialogue_log.cpp)
 
+// Defined in other files. Declared here, at file scope: a declaration inside a function of the
+// anonymous namespace below names a function with internal linkage, which GCC and Clang do not
+// link to the real one (MSVC did).
+void suikodenPgsCopyVram(uint8_t *dst, size_t size); // runtime/suikoden5_pgs.cpp (GPU-only mode)
+bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &);
+
 namespace
 {
     void sampleLoop(PS2Runtime *runtime)
@@ -300,7 +306,6 @@ namespace
         // VRAM read without this can be half drawn (private/attempts/harbour-ab-asynclatch-431).
         (void)runtime->gs().ReadVram(0u, 0u, 1u, 0u, 0u);
         {
-            void suikodenPgsCopyVram(uint8_t *dst, size_t size); // GPU-only mode
             suikodenPgsCopyVram(runtime->memory().getGSVRAM(), PS2_GS_VRAM_SIZE);
         }
         const uint8_t *vram = runtime->memory().getGSVRAM();
@@ -328,7 +333,6 @@ namespace
         std::fprintf(stderr, "[VRAMDUMP] %s dispfb=%llX\n", name, static_cast<unsigned long long>(dispfb));
         // The GPU renderer's latest picture as shown, at its full resolution (<tag>-gpu).
         {
-            bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &);
             std::vector<uint8_t> rgba;
             uint32_t gw = 0, gh = 0;
             uint64_t serial = ~0ull;
@@ -349,7 +353,6 @@ namespace
     void dumpRawVram(PS2Runtime *runtime, const std::string &dir, const std::string &tag)
     {
         {
-            void suikodenPgsCopyVram(uint8_t *dst, size_t size); // GPU-only mode
             (void)runtime->gs().ReadVram(0u, 0u, 1u, 0u, 0u);
             suikodenPgsCopyVram(runtime->memory().getGSVRAM(), PS2_GS_VRAM_SIZE);
         }

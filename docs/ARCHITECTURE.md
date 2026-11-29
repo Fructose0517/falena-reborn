@@ -24,7 +24,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 - **Overlays.** `OVL/*.ROM` are LZSS-packed code loaded at `0xA51600` (battle, menus...). Each is
   recompiled on its own; the runtime picks the table by the overlay id (`runtime/suikoden5_overlays.cpp`,
   DEVLOG "Overlays").
-- **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`)
+- **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`; `setup.sh` on Linux)
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
   is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
   takes the compiler from `tools/toolchain.ps1` (MSVC 14.51, Build Tools 2026; DEVLOG "Pinned
@@ -82,7 +82,7 @@ startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
 
 ## Development builds and debugging
 
-- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
+- `tools/build-windows.ps1 -Dev` / `tools/build-linux.sh --dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
   debug switches and PS2Recomp's ImGui "Runtime Debugger" window (`PS2X_ENABLE_DEBUG_UI`, shown at
   start, F1 hides it). Player builds have none of them.
 - `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and

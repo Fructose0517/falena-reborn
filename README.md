@@ -1,13 +1,13 @@
 # Falena Reborn
 
-**Suikoden V, rebuilt as a native Windows game from your own disc.**
+**Suikoden V, rebuilt as a native Windows and Linux game from your own disc.**
 
 <p align="center">
   <a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
 </p>
 
 Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
-SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows x64 on your PC.
+SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows or Linux x64 on your PC.
 It runs with a Vulkan renderer, widescreen, HD textures, 60 fps and settings that the original
 never had.
 
@@ -69,7 +69,7 @@ pack.*
 
 ## Requirements
 
-- Windows 10 or 11, 64-bit.
+- Windows 10 or 11, 64-bit, or a 64-bit Linux desktop (X11 or Wayland; see [On Linux](#on-linux)).
 - A graphics card with Vulkan support (the setup checks that it has what the renderer needs).
 - About 16 GB of free disk space, and an internet connection during setup.
 - Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
@@ -121,6 +121,26 @@ the HD texture pack as an option, and its settings page has the same settings as
 **From a clone instead:** with Git installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
 completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Play.bat`.
+
+### On Linux
+
+Linux has no setup window yet: the build runs from a terminal. Install the build tools and
+libraries first (`./setup.sh --check-only` lists what is missing and prints the package names for
+Fedora, Debian/Ubuntu and Arch), then, from a clone of this project:
+
+```bash
+./setup.sh --iso "path/to/Suikoden V (USA).iso"
+```
+
+```bash
+./play.sh
+```
+
+`setup.sh` takes the same options as `setup.ps1` (`--import-card`, `--hd-pack`, `--japanese-iso`,
+`--jobs`; `./setup.sh --help`) and, like it, keeps finished steps when run again. The first build
+takes about 10 minutes on a 24-thread PC with GCC. Your settings, HD textures and voices live in
+`~/.local/share/Falena-Reborn` (`$XDG_DATA_HOME/Falena-Reborn`), game logs in `logs/`. The Linux
+build is newer and less tested than the Windows one: please report what you find.
 
 ## Playing
 

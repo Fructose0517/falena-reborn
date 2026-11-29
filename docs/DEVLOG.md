@@ -10018,3 +10018,57 @@ a fixed 15 s for the load, two captures.
 Pilot: `map-sweep-01` (1:0 Sol-Falena city outside, 9:4 Godwin castle arena basement, 32:0 Lordlake
 outside 1) and `map-sweep-02` (33:0 Withered Forest): all ok at 29.97 flips/s, no missing code.
 The arena basement is late-game content not run before. The full sweep is planned overnight.
+
+## Native Linux build (2026-11-29, ROADMAP section 5 item 9)
+
+The game now builds and runs natively on Linux (Fedora 45, GCC 16.2, RTX 4090 with NVIDIA 620,
+KDE Plasma on Wayland). The recompiler side already ran on Linux (DEVLOG "Building from the ISO
+alone"); only the game build was Windows-only.
+
+New files:
+- `tools/build-linux.sh`: the counterpart of `tools/build-windows.ps1` (stages `tools` and
+  `runtime`, `--dev`, `--lto`, `--jobs`), output `build/linux-runtime/ps2xRuntime/FalenaReborn`. The
+  upstream check is `tools/project.py verify-upstream [--translator-only]` (new subcommand around
+  the existing `verify_upstream`), so the rules match the Python side rather than a second copy.
+- `setup.sh` and `play.sh`: `setup.ps1` and `Play.bat`/`tools/play.ps1` for Linux, same steps,
+  same `.setup.json`, same options. `setup.sh` installs nothing: it lists the missing tools and
+  prints the packages for Fedora, Debian/Ubuntu and Arch.
+
+What GCC needed that MSVC let through:
+- SSE4.1 intrinsics (`_mm_extract_epi32`, `_mm_extract_epi64`) only compile for a target that has
+  them: `-march=x86-64-v2` for non-MSVC x86-64 builds (`tools/cmake/runtime-integration.cmake`;
+  every x86-64 CPU since about 2009, the Steam Deck included).
+- `tools/cmake/disc-voices.h` includes `suikoden5_switch.h` by bare name; MSVC also searches the
+  directories of the files that included it, GCC does not: `runtime/` is now on `ps2EntryRunner`'s
+  include path.
+- `__stdcall` on the GL function pointers of `runtime/suikoden5_game_ui.cpp`: now
+  `SUIKODEN_GLAPI`, empty outside Windows.
+- Function declarations inside functions of an anonymous namespace (`suikoden5OptionsPageApply`,
+  `suikoden5BattleHintApply`, `suikoden5TextApply` in `suikoden5_overrides.cpp`,
+  `suikodenPgsCopyVram`/`suikodenPgsTakeFrame` in `suikoden5_diagnostics.cpp`) name functions with
+  internal linkage, which do not link to the real definitions: moved to file scope.
+
+Linux differences in the runtime:
+- Data folder (`runtime/suikoden5_paths.h`): `$XDG_DATA_HOME/Falena-Reborn`, by default
+  `~/.local/share/Falena-Reborn`, where Windows uses `%LOCALAPPDATA%\Falena-Reborn`. Without it the
+  game had no settings.ini, HD textures or quick resume (no `LOCALAPPDATA` on Linux).
+- Fonts for the dialogue log and the title subtitle (`suikodenSystemFont`): fontconfig's match for
+  `sans-serif` / `sans-serif:bold` (`fc-match`; Noto Sans here) in place of Segoe UI, Calibri...
+- PS2Recomp's ImGui "Runtime Debugger" (`PS2X_ENABLE_DEBUG_UI`, upstream default ON, visible by
+  default) is built only with `--dev`: it opened over the game and takes F1, the game's own menu.
+- FFmpeg comes from the system (pkg-config, upstream's non-Windows path); raylib's GLFW is X11, so
+  on Wayland desktops the window runs under XWayland. The profiler and minidumps stay Windows-only
+  (their `#ifdef _WIN32` was already there).
+
+Checked: `./setup.sh --iso ...` on this tree (tools check, recompiler build, finished steps
+skipped, game build; the first full game build took about 9 minutes with 20 jobs), `./play.sh`
+for 95 s: Vulkan device on the RTX 4090, audio through miniaudio/PulseAudio (PipeWire) with
+`[AUDIO] playing the SPU2 output at 48000 Hz`, the intro movie played in 16:9 with 4:3 pillarboxing
+(window captures at 15 s steps), no missing translated functions or unhandled RPCs; the only warning
+is the known `unhandled import modload:22`. Python tests 54 of 55: `test_hd_pack` needs py7zr,
+which has no wheel for Python 3.15 yet (setup.sh installs it only for `--hd-pack`, its pip output in
+`logs/pip-py7zr.log`; GCC's `-Wvexing-parse` is off for the build-copy patches' local declarations).
+
+Not yet checked: playing past the title by hand (controller and keyboard input, saving), the
+sound by ear, `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the Steam
+Deck, AMD/Intel GPUs.
