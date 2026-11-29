@@ -8044,6 +8044,14 @@ disc, memory card, save states) with their files and DEVLOG sections, how PS2Rec
 without forking it, the switch registry, development builds and the tests. Every DEVLOG section and
 path it cites was checked to exist. Linked from `docs/README.md` and CONTRIBUTING.
 
+CLAUDE.md (the untracked agent instructions) shrank from 431 lines / 62 KB to 182 lines / 14 KB
+(2026-11-29): its per-feature history (one bullet per fix, every one citing a DEVLOG section; all 91
+cited sections checked to exist) is gone; what remains is the sources of truth, current priorities,
+the rules (feature checklist unchanged), environment notes, build/probe commands and a short list of
+debugging lessons. Every probe flag, script step and state it names was checked against
+`tools/probe.sh`, the runtime and `private/states/`. The old text is kept in
+`private/notes/CLAUDE.md.before-shrink-2026-11-29`.
+
 ## Crash dumps (2026-11-29, ROADMAP section 5 item 6)
 
 The always-on crash logger in `runtime/suikoden5_profiler.cpp` (stack to stderr on `abort()` and

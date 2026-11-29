@@ -214,7 +214,7 @@ features until this section is done.
 | 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | done (`aliases` in the registry; DEVLOG "Settings that survive renames") |
 | 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`); moving to upstream main deferred and planned below (user decision 2026-11-29: stay pinned); upstreaming not started |
 | 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | done (DEVLOG "Crash dumps") |
-| 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`); CLAUDE.md not shrunk yet |
+| 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`; CLAUDE.md 431 -> 182 lines, DEVLOG "Architecture overview") |
 | 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | Dependabot done; toolset pin open (needs a clean-PC test) |
 | 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only) |
 
