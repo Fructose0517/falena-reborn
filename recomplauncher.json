@@ -248,6 +248,18 @@
         {"label": "Japanese", "set": {"SUIKODEN_VOICES": "ja"}}
       ],
       "defaults": {"SUIKODEN_VOICES": ""}
+    },
+    {
+      "id": "speech",
+      "label": "Read dialogue aloud",
+      "group": "Sound",
+      "help": "Lines without a voice clip are read with an English Windows voice; \"Unvoiced scenes\" leaves voiced cutscenes alone.",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_SPEECH": ""}},
+        {"label": "Unvoiced scenes", "set": {"SUIKODEN_SPEECH": "1"}},
+        {"label": "Every unvoiced line", "set": {"SUIKODEN_SPEECH": "all"}}
+      ],
+      "defaults": {"SUIKODEN_SPEECH": ""}
     }
   ]
 }

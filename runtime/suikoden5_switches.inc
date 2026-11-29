@@ -16,3 +16,5 @@
 {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation, nullptr},
 {"Sound", "Volume", "SUIKODEN_VOLUME", {{"0%", "0"}, {"10%", "10"}, {"20%", "20"}, {"30%", "30"}, {"40%", "40"}, {"50%", "50"}, {"60%", "60"}, {"70%", "70"}, {"80%", "80"}, {"90%", "90"}, {"100%", ""}}, Live::Volume, nullptr},
 {"Sound", "Voices", "SUIKODEN_VOICES", {{"English", ""}, {"Japanese", "ja"}}, Live::Restart, nullptr},
+{"Sound", "Read dialogue aloud", "SUIKODEN_SPEECH", {{"Off", ""}, {"Unvoiced scenes", "1"}, {"Every unvoiced line", "all"}}, Live::Speech, nullptr},
+{"Sound", "Speech speed", "SUIKODEN_SPEECH_RATE", {{"Slow", "slow"}, {"Normal", ""}, {"Fast", "fast"}, {"Faster", "faster"}}, Live::SpeechRate, "SUIKODEN_SPEECH"},

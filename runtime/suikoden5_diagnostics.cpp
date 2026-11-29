@@ -75,7 +75,7 @@ namespace
                          static_cast<unsigned long long>(gs.display2), static_cast<unsigned long long>(gs.bgcolor),
                          static_cast<unsigned long long>(gs.smode2));
             // SUIKODEN_EE_IO_WATCH="0x10003020,..." prints EE I/O registers (e.g. GIF_STAT).
-            if (const char *ioWatch = suikodenSwitch(suikoden_switch::EE_IO_WATCH))
+            if (const char *ioWatch = suikodenSwitch(suikoden_switch::EE_IO_WATCH); ioWatch[0])
             {
                 for (const char *p = ioWatch; *p;)
                 {
@@ -89,7 +89,7 @@ namespace
                 }
             }
             // SUIKODEN_EE_WATCH="0x133EE80,..." prints four words at each EE address.
-            if (const char *watch = suikodenSwitch(suikoden_switch::EE_WATCH))
+            if (const char *watch = suikodenSwitch(suikoden_switch::EE_WATCH); watch[0])
             {
                 const uint8_t *rdram = runtime->memory().getRDRAM();
                 for (const char *p = watch; rdram && *p;)

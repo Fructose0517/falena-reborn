@@ -128,6 +128,22 @@
     "readme": "voice language",
     "launcher": {"id": "voices", "help": "Japanese needs your Japanese disc picked during setup."}
   }},
+  {"name": "SUIKODEN_SPEECH", "tier": "player", "about": "1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG \"Text-to-speech\").", "setting": {
+    "group": "Sound",
+    "label": "Read dialogue aloud",
+    "choices": [["Off", ""], ["Unvoiced scenes", "1"], ["Every unvoiced line", "all"]],
+    "live": "Speech",
+    "readme": "reading unvoiced dialogue aloud",
+    "launcher": {"id": "speech", "help": "Lines without a voice clip are read with an English Windows voice; \"Unvoiced scenes\" leaves voiced cutscenes alone."}
+  }},
+  {"name": "SUIKODEN_SPEECH_RATE", "tier": "player", "about": "Speed of the dialogue read aloud: slow, fast or faster (DEVLOG \"Text-to-speech\").", "setting": {
+    "group": "Sound",
+    "label": "Speech speed",
+    "choices": [["Slow", "slow"], ["Normal", ""], ["Fast", "fast"], ["Faster", "faster"]],
+    "live": "SpeechRate",
+    "readme": "speech speed",
+    "requires": "SUIKODEN_SPEECH"
+  }},
   {"name": "SUIKODEN_ASPECT", "tier": "experimental", "about": "square: square pixels instead of 4:3 (the old window shape)."},
   {"name": "SUIKODEN_AUDIO", "tier": "experimental", "about": "0: no sound device (the game runs silent)."},
   {"name": "SUIKODEN_AUDIO_DECLICK", "tier": "debug", "about": "0: no short fade at host audio stops and starts (runtime/suikoden5_audio.cpp)."},
@@ -316,6 +332,7 @@
   {"name": "SUIKODEN_WIDESCREEN_SNAP", "tier": "debug", "about": "0: narrowed widescreen 2D is not snapped to whole pixels (runtime/suikoden5_widescreen_hud.cpp)."},
   {"name": "SUIKODEN_WINDOW_SHOT", "tier": "debug", "about": "SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp)"},
   {"name": "SUIKODEN_STATE_ANY_BUILD", "tier": "debug", "about": "1: load a save state made by a build with other translated code (DEVLOG \"Save states tied to their build\"; runtime/suikoden5_savestate.cpp)."},
-  {"name": "SUIKODEN_CRASH_TEST", "tier": "debug", "about": "1: crash on purpose 5 s after start, to check the minidump and \"Report a problem\" (DEVLOG \"Crash dumps\"; runtime/suikoden5_profiler.cpp)."}
+  {"name": "SUIKODEN_CRASH_TEST", "tier": "debug", "about": "1: crash on purpose 5 s after start, to check the minidump and \"Report a problem\" (DEVLOG \"Crash dumps\"; runtime/suikoden5_profiler.cpp)."},
+  {"name": "SUIKODEN_SPEECH_LOG", "tier": "debug", "about": "1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp)."}
  ]
 }

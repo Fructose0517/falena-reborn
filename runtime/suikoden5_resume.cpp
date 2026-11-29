@@ -175,7 +175,7 @@ namespace
         // Probe screenshot of the dialog (SUIKODEN_QUIT_AUTO).
         static bool shot = false;
         const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
-        if (!shot && suikodenSwitch(suikoden_switch::QUIT_AUTO) && dir && dir[0] &&
+        if (!shot && suikodenSwitchSet(suikoden_switch::QUIT_AUTO) && dir && dir[0] &&
             std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1000))
         {
             shot = true;
@@ -207,7 +207,7 @@ bool suikodenQuitFrame(bool closeEvent)
             g_quitOpened = std::chrono::steady_clock::now();
             g_suikodenPauseGame.store(true, std::memory_order_release);
             SetExitKey(KEY_NULL); // Esc answers the dialog
-            std::fprintf(stderr, "[QUIT] asking\n");
+            std::fprintf(stderr, "[QUIT] asking (controller: %s)\n", IsGamepadAvailable(0) ? GetGamepadName(0) : "none");
             return false;
         }
         g_quitStage = 2;
@@ -216,23 +216,39 @@ bool suikodenQuitFrame(bool closeEvent)
     {
         bool quit = closeEvent || scriptClose; // a second close request quits
         bool keep = false;
+        const char *why = closeEvent ? "second close request" : scriptClose ? "script" : "";
         if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT) ||
             padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN) ||
             padPressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+        {
             g_quitChoice ^= 1;
+            std::fprintf(stderr, "[QUIT] choice %s (%s)\n", g_quitChoice ? "keep playing" : "quit",
+                         IsGamepadAvailable(0) && !IsKeyPressed(KEY_UP) && !IsKeyPressed(KEY_DOWN) && !IsKeyPressed(KEY_LEFT) && !IsKeyPressed(KEY_RIGHT)
+                             ? "controller D-pad" : "arrow key");
+        }
         if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+        {
             (g_quitChoice == 0 ? quit : keep) = true;
+            why = padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) ? "controller Cross" : "Enter";
+        }
         if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+        {
             keep = true;
+            why = padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ? "controller Circle" : IsKeyPressed(KEY_ESCAPE) ? "Esc" : "Backspace";
+        }
         if (const char *a = suikodenSwitch(suikoden_switch::QUIT_AUTO);
-            a && std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1500))
+            a[0] && std::chrono::steady_clock::now() - g_quitOpened > std::chrono::milliseconds(1500))
+        {
             (std::strcmp(a, "quit") == 0 ? quit : keep) = true;
+            why = "SUIKODEN_QUIT_AUTO";
+        }
         if (!quit && !keep)
             return false;
         SetExitKey(KEY_ESCAPE);
         suikodenMenuHoldInput();
         g_suikodenPauseGame.store(false, std::memory_order_release);
-        std::fprintf(stderr, "[QUIT] %s\n", quit ? "quit" : "keep playing");
+        std::fprintf(stderr, "[QUIT] %s (%s, %.1f s after asking)\n", quit ? "quit" : "keep playing", why,
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - g_quitOpened).count());
         if (!quit)
         {
             g_quitStage = 0;

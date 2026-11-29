@@ -36,6 +36,8 @@ int suikodenColourBlind();
 void suikodenColourBlindSet(int mode);
 void suikodenAutoSaveSet(bool on);            // runtime/suikoden5_savestate.cpp
 bool &suikodenShowFps();                    // below (F3 and the menu)
+void suikodenSpeechSet(int mode);            // runtime/suikoden5_speech.cpp
+void suikodenSpeechSetRate(const char *value);
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
 void suikodenSetPromptStyle(int style);
@@ -132,6 +134,8 @@ namespace
         Colours,
         ColourBlind,
         AutoSave,
+        Speech,
+        SpeechRate,
     };
 
     struct Item
@@ -249,6 +253,12 @@ namespace
             break;
         case Live::Prompts:
             suikodenSetPromptStyle(item.current == 0 ? -1 : (item.current == 1 ? 1 : (item.current == 2 ? 2 : 0)));
+            break;
+        case Live::Speech:
+            suikodenSpeechSet(item.current);
+            break;
+        case Live::SpeechRate:
+            suikodenSpeechSetRate(c.value);
             break;
         case Live::Restart:
             break;

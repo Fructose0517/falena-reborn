@@ -1756,7 +1756,7 @@ namespace
             // no longer asks for a replacement there (tools/cmake/parallel-gs.cmake).
             static const std::vector<uint64_t> skipList = [] {
                 std::vector<uint64_t> v;
-                if (const char *e = suikodenSwitch(suikoden_switch::HD_SKIP))
+                if (const char *e = suikodenSwitch(suikoden_switch::HD_SKIP); e[0])
                     for (const char *q = e; *q;)
                     {
                         char *end = nullptr;

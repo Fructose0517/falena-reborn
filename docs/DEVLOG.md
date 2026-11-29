@@ -8130,3 +8130,87 @@ in the same folder name. Visual Studio services a toolset in place, so the pin f
 version (14.51), not the patch level. Not tested: the `modify` path (a Visual Studio 2026 without
 the parts) and a PC with only Visual Studio 2022 (it gets Build Tools 2026 next to it). The
 development PC should add the side-by-side component too, so an update to 14.52 keeps 14.51.
+
+## Text-to-speech (2026-11-29, ROADMAP "Quality of life and accessibility", item 13)
+
+User decision (2026-11-29): started before ROADMAP section 5 was finished. PC Settings > Sound >
+**Read dialogue aloud** (`SUIKODEN_SPEECH=1`, live, off by default) reads every dialogue line the
+game does not voice with an English Windows voice (SAPI `ISpVoice`, on its own
+thread: the game never waits); **Speech speed** (`SUIKODEN_SPEECH_RATE`: slow, normal, fast, faster
+= SAPI rate -3, 0, 3, 6). The speaker's name is read first when it changes; `#Name#` and `[Place]`
+markers are dropped; a new line stops the one being read. Code: `runtime/suikoden5_speech.cpp`,
+fed by the dialogue log's capture (`suikodenDialogueLogAdd`, DEVLOG "Dialogue log"), so
+`SUIKODEN_DIALOGUE_LOG=0` turns it off too.
+
+**Which lines are voiced.** The voice clips are entries of `COMMON/GEN5_ADX.AFS` (DEVLOG "Japanese
+voices"), read by index when needed. A read that starts a clip begins with its CRI header: `80 00`,
+a big-endian offset to `(c)CRI`, the encoding at byte 4. `tools/cmake/disc-voices.h`
+(`discVoicesNoteClip`, called after the Japanese swap on both disc read paths) counts reads in the
+archive's sectors whose header says AHX (encoding 0x10/0x11); music is plain ADX (3) and is not
+counted. A line waits 0.4 s, then counts as voiced when a clip started between 0.3 s before it and
+then. `SUIKODEN_SPEECH_LOG=1` prints every clip header and decision.
+
+Measured from `pre-lordlake` (palace audience, then the Lordlake flashback), X every 3 s:
+- `speech-pre-lordlake-2157`, `-2158`: every voiced line's clip (encoding 17) was read 37-50 ms after
+  the line reached the text setter; 9 lines voiced and skipped. "Arshtat..." (Sialeeds) had no clip;
+  a clip read 10 s later belongs to the start of the sepia flashback, where no text box is shown
+  (`speech-pre-lordlake-2160`, captures after every press: `p07` box gone, `p10` black, `p11` sepia).
+  The last line ("The town that used to be...", `p18`) had no clip either and was read.
+- `speech-talgeyl-2159` (talking to Talgeyl in the field, no voice acting): every line read.
+- `speech-ja-pre-lordlake-2161` (`SUIKODEN_VOICES=ja`): the same decisions with the Japanese clips
+  (39-49 ms).
+- `speech-settings-talgeyl-2162`: the setting from a settings file (`SUIKODEN_SPEECH=1`, rate
+  `fast`), no environment variable: lines read.
+`Speak` reported no error in any run; the spoken audio itself was not recorded (it goes to Windows'
+own output, not the game's mix). Not yet checked: narration boxes without a name (the capture keeps
+the previous speaker), choices and battle texts (not captured), a slow player who reads a voiced
+line before its clip (the decision only waits for the clip, not the player).
+
+First listening (user, `listen-2163`, `listen-2164`), two problems:
+- **Accent.** The voice was Windows' default, French on this PC (Hortense), reading English with a
+  heavy French accent. The voice is now the first English one installed: US (`Language=409`), then
+  UK (809), then the other English locales, from the SAPI voices, then the OneCore voices
+  (`HKLM\SOFTWARE\Microsoft\Speech_OneCore\Voices`). This PC has Zira (en-US), Hazel (en-GB) and
+  three French voices among the SAPI voices; `quit-stays-2165` logs
+  `[SPEECH] voice: Microsoft Zira Desktop - English (United States)`. Without an English voice the
+  default one reads, and the log says so.
+- **The quit dialog answered "keep playing" by itself** after about 1.5 s (`[QUIT] asking` then
+  `[QUIT] keep playing` in both runs). Not text-to-speech: the switch registry (stage C, commit
+  `72deb41`, after v0.1.0) replaced `std::getenv` (null when unset) with `suikodenSwitch` (`""` when
+  unset), and the dialog's `SUIKODEN_QUIT_AUTO` check (`a && 1.5 s elapsed`) tested the pointer. In
+  player builds the debug switch reads as `""` too, so players of a build since then had it. Fifteen
+  reads had the same flaw, all fixed to test the first character: `if (const char *v =
+  suikodenSwitch(X))` in eleven places (watch lists, `SUIKODEN_HD_SKIP`, `SUIKODEN_WINDOW_SHOT`...)
+  and three that changed behaviour for everyone: `SUIKODEN_GS_BANDS` (the CPU renderer without
+  Vulkan drew on 1 band instead of up to 12), `SUIKODEN_GS_SPIN_US` (the GS worker's 100 µs spin
+  became 0) and `SUIKODEN_VU1_SNAPSHOT_AT` (an unset time read as 0 s, though its file directory was
+  still required). `tests/test_switches.py` (`test_switch_values_are_not_tested_for_null`) now
+  fails on these patterns; on the committed code it finds 11 of the 15 (the others span two lines or
+  are ternaries). After the fix (`quit-stays-2166`, `SUIKODEN_QUIT_CONFIRM=1`, script step
+  `closeask`): `[QUIT] asking (controller: DualSense Wireless Controller)`, and the dialog stayed
+  open until the run ended. `[QUIT]` lines now say what answered (key, controller button, a second
+  close request) and after how long.
+
+Second listening (user, `listen-2167`, `pre-lordlake`), three remarks:
+- **Lines read inside voiced cutscenes** ("Arshtat..." and Sialeeds' "At least it used to be...").
+  Those lines have no clip in the original: the archive's names around the scene run
+  `PC009C_016_R` (Arshtat, "Please continue..."), `EC000C_014_R`, `EC000C_015_R`, `EC003C_013_R`,
+  `PC009C_017`, `PC021C_013`... with none between "What's the matter?" and the flashback
+  (`tools/jp_voices.py`'s `Afs` on `DATA.PAK`). Suikoden V voices only part of a cutscene. So the
+  setting has two modes now: **Unvoiced scenes** (`SUIKODEN_SPEECH=1`, the default when on) reads
+  nothing in a scene, i.e. one event file (`suikodenSpeechScene`, called when the name at
+  `0x493E70` changes), in which a voice clip has played; **Every unvoiced line** (`all`) keeps the
+  first behaviour. `speech-scenes-pre-lordlake-2168`: the four voiced lines skipped, then
+  "Arshtat..." logged `unvoiced in a voiced scene, not read`; `speech-scenes-talgeyl-2169`: the
+  field conversation still read. A scene whose first lines come before its first clip still has
+  those lines read.
+- **Arshtat's first line sounded Japanese.** `pre-lordlake.state` was saved with Japanese voices
+  (`[VOICES] save state: voice table switched to the English archive (1)` at load); the reads after
+  the load are at the US clip positions (`PC009C_016_R` at sector 1443426), so the Japanese sound
+  can only come from what the state holds (sound already buffered or playing when it was saved).
+  Save states only (development builds); not confirmed with an audio recording.
+- **Frame-rate dip at the start of the audience** (camera fly-over): `listen-2167`'s `[FRAMEGEN]`
+  lines show about 4 s of game pictures every 31-40 ms instead of 16.7 (60 fps mode, user
+  settings). The runs `dlog-pre-lordlake-2038` and `-2040` (2026-11-28, before the switch fixes and
+  text-to-speech) show 24-38 ms at the same place, so it is not new; listed under ROADMAP Known
+  issues.

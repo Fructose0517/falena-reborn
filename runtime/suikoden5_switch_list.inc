@@ -160,6 +160,9 @@ inline constexpr Switch SKIP_HOLD_MS{"SUIKODEN_SKIP_HOLD_MS", Tier::Experimental
 inline constexpr Switch SKIP_LOG{"SUIKODEN_SKIP_LOG", Tier::Debug};
 inline constexpr Switch SKIP_SPEED{"SUIKODEN_SKIP_SPEED", Tier::Experimental};
 inline constexpr Switch SKIP_TEST{"SUIKODEN_SKIP_TEST", Tier::Debug};
+inline constexpr Switch SPEECH{"SUIKODEN_SPEECH", Tier::Player};
+inline constexpr Switch SPEECH_LOG{"SUIKODEN_SPEECH_LOG", Tier::Debug};
+inline constexpr Switch SPEECH_RATE{"SUIKODEN_SPEECH_RATE", Tier::Player};
 inline constexpr Switch SPEED{"SUIKODEN_SPEED", Tier::Debug};
 inline constexpr Switch SPU2{"SUIKODEN_SPU2", Tier::Debug};
 inline constexpr Switch SPU2_DMALOG{"SUIKODEN_SPU2_DMALOG", Tier::Debug};

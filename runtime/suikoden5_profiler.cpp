@@ -77,7 +77,7 @@ namespace
         // sample and report, for samples whose innermost function is listed, the
         // calling chain (e.g. who calls RtlQueryPerformanceCounter on the EE thread).
         std::vector<std::string> callerTargets;
-        if (const char *list = suikodenSwitch(suikoden_switch::HOST_PROFILE_CALLERS))
+        if (const char *list = suikodenSwitch(suikoden_switch::HOST_PROFILE_CALLERS); list[0])
         {
             std::string all = list;
             size_t start = 0;

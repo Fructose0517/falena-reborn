@@ -18,6 +18,8 @@
 #include <iostream>
 #include <iterator>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <memory>
 #include <mutex>
 #include <sstream>
@@ -176,9 +178,50 @@ namespace suikoden
         }
     }
 
+    // Voice clips read from the disc (text-to-speech, runtime/suikoden5_speech.cpp, DEVLOG
+    // "Text-to-speech"): a read that starts a clip of the voice archive begins with the clip's CRI
+    // header (0x80 0x00, a big-endian offset to "(c)CRI", the encoding at byte 4); voices are AHX
+    // (encoding 0x10/0x11), music plain ADX (3). Counted here, on both read paths, after the
+    // Japanese swap. Inline statics: one counter for the whole program, no hook to link.
+    inline std::atomic<uint64_t> &discVoiceClipCount()
+    {
+        static std::atomic<uint64_t> count{0u};
+        return count;
+    }
+    inline std::atomic<int64_t> &discVoiceClipMs() // steady clock, milliseconds
+    {
+        static std::atomic<int64_t> ms{0};
+        return ms;
+    }
+    inline void discVoicesNoteClip(uint32_t lbn, const uint8_t *dst, size_t byteCount)
+    {
+        // The US archive COMMON/GEN5_ADX.AFS (DEVLOG "Japanese voices": 1,039,451 + 456,872 sectors).
+        constexpr uint32_t kFirst = 1039451u, kSectors = 456872u;
+        if (!dst || byteCount < 64u || lbn < kFirst || lbn >= kFirst + kSectors || dst[0] != 0x80u || dst[1] != 0x00u)
+            return;
+        const size_t at = (size_t(dst[2]) << 8) | dst[3];
+        if (at < 2u || at + 4u > byteCount || std::memcmp(dst + at - 2u, "(c)CRI", 6) != 0)
+            return;
+        const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count();
+        static const bool log = suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "1");
+        if (log)
+            std::cerr << "[SPEECH] " << now << " ms: clip at sector " << lbn << ", encoding " << int(dst[4]) << std::endl;
+        if (dst[4] != 0x10u && dst[4] != 0x11u)
+            return;
+        discVoiceClipMs() = now;
+        ++discVoiceClipCount();
+    }
+
+    inline void discVoicesPatchReadInner(uint32_t lbn, uint8_t *dst, size_t byteCount);
     // Replaces the part of a finished read [lbn, lbn + byteCount) that lies in the voice archive or
-    // in a movie's audio.
+    // in a movie's audio, then notes a voice clip start.
     inline void discVoicesPatchRead(uint32_t lbn, uint8_t *dst, size_t byteCount)
+    {
+        discVoicesPatchReadInner(lbn, dst, byteCount);
+        discVoicesNoteClip(lbn, dst, byteCount);
+    }
+    inline void discVoicesPatchReadInner(uint32_t lbn, uint8_t *dst, size_t byteCount)
     {
         DiscVoices &v = discVoices();
         if (!v.enabled || !dst || byteCount == 0u)

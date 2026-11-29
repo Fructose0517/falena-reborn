@@ -735,7 +735,7 @@ namespace
     {
         static const std::vector<uint32_t> tbps = [] {
             std::vector<uint32_t> v;
-            if (const char *e = suikodenSwitch(suikoden_switch::PRIM_LOG_TBP))
+            if (const char *e = suikodenSwitch(suikoden_switch::PRIM_LOG_TBP); e[0])
                 for (const char *p = e; *p;)
                 {
                     char *end = nullptr;

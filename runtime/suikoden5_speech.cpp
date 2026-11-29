@@ -1,0 +1,295 @@
+// Text-to-speech for unvoiced dialogue (DEVLOG "Text-to-speech"; ROADMAP "Quality of life and
+// accessibility", item 13). PC Settings > Sound > Read dialogue aloud (SUIKODEN_SPEECH: 1 = in
+// unvoiced scenes, all = every unvoiced line) and Speech speed (SUIKODEN_SPEECH_RATE).
+//
+// Lines come from the dialogue log's capture (runtime/suikoden5_text.cpp -> suikodenDialogueLogAdd,
+// runtime/suikoden5_dialogue_log.cpp), already expanded by the game and in its Latin-1. A line the
+// game voices is not read: voice clips are AHX clips of the voice archive, counted as the disc reads
+// them (tools/cmake/disc-voices.h, discVoicesNoteClip). The game reads a line's clip around the
+// moment it shows the line, so a line waits kSettleMs, then counts as voiced when a clip started
+// between kBeforeMs before it and that moment. A new line stops the one being read.
+// Suikoden V voices only part of its cutscenes: in the default mode (1) no line is read in a scene
+// (one event file, suikodenSpeechScene from runtime/suikoden5_text.cpp) where a clip has played,
+// so the voice never alternates with the game's actors (user report: Sialeeds' unvoiced lines
+// between voiced ones). "all" reads every unvoiced line.
+//
+// Speech uses Windows' own voices (SAPI) on its own thread: the game never waits for it. The voice
+// is the first English one installed (englishVoice), Windows' default voice when there is none. SUIKODEN_SPEECH_LOG=1 prints each decision ([SPEECH]).
+#include "suikoden5_switch.h"
+#include "../tools/cmake/disc-voices.h" // voice clip counter
+
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
+#include <cstdio>
+#include <cstring>
+#include <mutex>
+#include <string>
+#include <thread>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <sapi.h>
+#pragma comment(lib, "sapi.lib")
+#pragma comment(lib, "ole32.lib")
+#endif
+
+namespace
+{
+    // Palace audience and Lordlake flashback (DEVLOG "Text-to-speech", speech-pre-lordlake-2158/
+    // -2160): every voiced line's clip was read 37-50 ms after the line. A clip read just before the
+    // line still counts (kBeforeMs), but not the previous line's when the player advances quickly.
+    constexpr int64_t kSettleMs = 400;
+    constexpr int64_t kBeforeMs = 300;
+
+    struct Line
+    {
+        std::wstring say;
+        std::string shown; // for the log
+        int64_t at = 0;    // when the game showed it
+        uint64_t clips = 0;
+        uint64_t id = 0;
+    };
+
+    std::mutex g_mutex;
+    std::condition_variable g_wake;
+    Line g_line;
+    uint64_t g_lineId = 0;
+    bool g_started = false;
+    std::atomic<int> g_enabled{-1}; // -1: not read yet, 0 off, 1 unvoiced scenes, 2 every unvoiced line
+    std::atomic<uint64_t> g_sceneClips{0}; // clip count when the current scene's event file was loaded
+    std::atomic<int> g_rate{0};     // SAPI -10..10
+    std::string g_lastSpeaker;      // EE thread only
+
+    int64_t nowMs()
+    {
+        return std::chrono::duration_cast<std::chrono::milliseconds>(
+                   std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    }
+
+    bool logging()
+    {
+        static const bool log = suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "1");
+        return log;
+    }
+
+    int rateOf(const char *value)
+    {
+        if (std::strcmp(value, "slow") == 0)
+            return -3;
+        if (std::strcmp(value, "fast") == 0)
+            return 3;
+        if (std::strcmp(value, "faster") == 0)
+            return 6;
+        return 0;
+    }
+
+    void readSettings()
+    {
+        if (g_enabled.load() >= 0)
+            return;
+        g_rate = rateOf(suikodenSwitch(suikoden_switch::SPEECH_RATE));
+        g_enabled = suikodenSwitchIs(suikoden_switch::SPEECH, "1") ? 1 : suikodenSwitchIs(suikoden_switch::SPEECH, "all") ? 2 : 0;
+    }
+
+    // The game's text: #Name# and [Place] are highlight markers, '\n' its own line breaks.
+    std::wstring speakable(const std::string &latin1)
+    {
+        std::wstring out;
+        for (unsigned char c : latin1)
+        {
+            if (c == '#' || c == '[' || c == ']')
+                continue;
+            if (c == '\n' || c == '\t' || c == '\r')
+                c = ' ';
+            if (c == ' ' && (out.empty() || out.back() == L' '))
+                continue;
+            out.push_back(wchar_t(c)); // Latin-1 is the first 256 code points
+        }
+        while (!out.empty() && out.back() == L' ')
+            out.pop_back();
+        return out;
+    }
+
+#ifdef _WIN32
+    // The text is English (the US game): a voice of another language reads it with its own
+    // pronunciation (a French Windows' default voice gave a heavy accent; user report). The first
+    // voice whose language is English: US, then UK, then the others, from the SAPI voices and
+    // then Windows' newer OneCore voices (most SAPI programs can use those tokens too).
+    ISpObjectToken *englishVoice()
+    {
+        static const wchar_t *const kLanguages[] = {L"Language=409", L"Language=809", L"Language=c09", L"Language=1009",
+                                                    L"Language=4009", L"Language=1409", L"Language=1809", L"Language=1c09"};
+        static const wchar_t *const kCategories[] = {
+            SPCAT_VOICES, L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech_OneCore\\Voices"};
+        for (const wchar_t *category : kCategories)
+        {
+            ISpObjectTokenCategory *voices = nullptr;
+            if (FAILED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL, IID_ISpObjectTokenCategory,
+                                        reinterpret_cast<void **>(&voices))) || !voices)
+                continue;
+            ISpObjectToken *found = nullptr;
+            if (SUCCEEDED(voices->SetId(category, FALSE)))
+                for (const wchar_t *language : kLanguages)
+                {
+                    IEnumSpObjectTokens *list = nullptr;
+                    if (SUCCEEDED(voices->EnumTokens(language, nullptr, &list)) && list)
+                    {
+                        list->Next(1, &found, nullptr);
+                        list->Release();
+                    }
+                    if (found)
+                        break;
+                }
+            voices->Release();
+            if (found)
+                return found;
+        }
+        return nullptr;
+    }
+
+    std::string tokenName(ISpObjectToken *token)
+    {
+        std::string name;
+        wchar_t *text = nullptr;
+        if (token && SUCCEEDED(token->GetStringValue(nullptr, &text)) && text)
+        {
+            for (const wchar_t *c = text; *c; ++c)
+                name.push_back(*c < 0x80 ? char(*c) : '?');
+            CoTaskMemFree(text);
+        }
+        return name;
+    }
+
+    void worker()
+    {
+        if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
+            return;
+        ISpVoice *voice = nullptr;
+        if (FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_ISpVoice, reinterpret_cast<void **>(&voice))) || !voice)
+        {
+            std::fprintf(stderr, "[SPEECH] no Windows speech voice: text-to-speech off\n");
+            g_enabled = 0;
+            return;
+        }
+        if (ISpObjectToken *english = englishVoice())
+        {
+            const HRESULT hr = voice->SetVoice(english);
+            std::fprintf(stderr, "[SPEECH] voice: %s%s\n", tokenName(english).c_str(), FAILED(hr) ? " (could not be used: Windows' default voice)" : "");
+            english->Release();
+        }
+        else
+            std::fprintf(stderr, "[SPEECH] no English voice installed: Windows' default voice reads the text "
+                                 "(add one in Settings > Time & language > Speech)\n");
+        uint64_t done = 0;
+        int rate = 0;
+        voice->SetRate(rate);
+        std::unique_lock<std::mutex> lock(g_mutex);
+        for (;;)
+        {
+            g_wake.wait(lock, [&] { return g_line.id != done; });
+            // A new line: stop the one being read at once.
+            voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+            // Wait until the game has had time to start the line's voice clip (a newer line restarts
+            // the wait).
+            const uint64_t id = g_line.id;
+            while (g_line.id == id && nowMs() < g_line.at + kSettleMs)
+                g_wake.wait_for(lock, std::chrono::milliseconds(g_line.at + kSettleMs - nowMs()));
+            if (g_line.id != id)
+                continue;
+            done = id;
+            const Line line = g_line;
+            lock.unlock();
+            const uint64_t clips = suikoden::discVoiceClipCount().load();
+            const int64_t clipAt = suikoden::discVoiceClipMs().load();
+            const bool voiced = clips != line.clips || (clips != 0u && clipAt >= line.at - kBeforeMs);
+            const bool voicedScene = !voiced && clips != g_sceneClips.load();
+            const int mode = g_enabled.load();
+            const bool read = !voiced && mode != 0 && (mode == 2 || !voicedScene);
+            if (logging())
+                std::fprintf(stderr, "[SPEECH] %s (last clip %lld ms from the line): \"%s\"\n",
+                             voiced ? "voiced, not read" : voicedScene && mode != 2 ? "unvoiced in a voiced scene, not read" : "read",
+                             clips ? (long long)(clipAt - line.at) : 0LL, line.shown.c_str());
+            if (read)
+            {
+                if (g_rate.load() != rate)
+                    voice->SetRate(rate = g_rate.load());
+                const HRESULT hr = voice->Speak(line.say.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr);
+                if (FAILED(hr))
+                    std::fprintf(stderr, "[SPEECH] Speak failed (0x%08lX)\n", static_cast<unsigned long>(hr));
+            }
+            lock.lock();
+        }
+    }
+#endif
+}
+
+// EE thread (runtime/suikoden5_dialogue_log.cpp): a dialogue line the game shows, Latin-1, with its
+// speaker (empty when unknown).
+void suikodenSpeechLine(const std::string &speaker, const std::string &text)
+{
+    readSettings();
+    if (g_enabled.load() == 0 && !logging())
+        return;
+    std::wstring say = speakable(text);
+    if (say.empty())
+        return;
+    // The speaker's name is read when it changes.
+    if (!speaker.empty() && speaker != g_lastSpeaker)
+        say = speakable(speaker) + L". " + say;
+    g_lastSpeaker = speaker;
+    std::lock_guard<std::mutex> lock(g_mutex);
+#ifdef _WIN32
+    if (!g_started)
+    {
+        g_started = true;
+        std::thread(worker).detach();
+    }
+#endif
+    g_line.say = std::move(say);
+    g_line.shown = text;
+    for (char &c : g_line.shown)
+        if (c == '\n')
+            c = ' ';
+    g_line.at = nowMs();
+    g_line.clips = suikoden::discVoiceClipCount().load();
+    g_line.id = ++g_lineId;
+    if (logging())
+        std::fprintf(stderr, "[SPEECH] %lld ms: line \"%s\"\n", (long long)g_line.at, g_line.shown.c_str());
+    g_wake.notify_all();
+}
+
+// PC Settings (runtime/suikoden5_menu.cpp, window thread).
+// EE thread (runtime/suikoden5_text.cpp): another event file was loaded, a new scene.
+void suikodenSpeechScene()
+{
+    g_sceneClips = suikoden::discVoiceClipCount().load();
+}
+
+// mode: 0 off, 1 unvoiced scenes, 2 every unvoiced line (the setting's choices in order).
+void suikodenSpeechSet(int mode)
+{
+    readSettings();
+    g_enabled = mode;
+    if (mode == 0)
+    {
+        std::lock_guard<std::mutex> lock(g_mutex);
+        if (g_started)
+        {
+            // Stop the line being read: an empty line that is never spoken.
+            g_line.say.clear();
+            g_line.at = nowMs();
+            g_line.id = ++g_lineId;
+            g_wake.notify_all();
+        }
+    }
+}
+
+void suikodenSpeechSetRate(const char *value)
+{
+    readSettings();
+    g_rate = rateOf(value ? value : "");
+}

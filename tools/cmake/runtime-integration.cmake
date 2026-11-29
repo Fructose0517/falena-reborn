@@ -509,13 +509,13 @@ namespace
     int suikodenVu1SnapshotIndex(uint64_t vsyncTick)
     {
         static const char *spec = suikodenSwitch(suikoden_switch::VU1_SNAPSHOT_AT);
-        static const double at = spec ? std::strtod(spec, nullptr) : -1.0;
+        static const double at = spec[0] ? std::strtod(spec, nullptr) : -1.0;
         static const int limit = [] {
             const char *comma = spec ? std::strchr(spec, ',') : nullptr;
             return comma ? std::atoi(comma + 1) : 4;
         }();
         static int taken = 0;
-        if (!spec || at < 0.0 || taken >= limit || vsyncTick < static_cast<uint64_t>(at * 60.0))
+        if (!spec[0] || at < 0.0 || taken >= limit || vsyncTick < static_cast<uint64_t>(at * 60.0))
             return -1;
         return taken++;
     }
@@ -1076,7 +1076,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_battle_hint.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_text.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_dialogue_log.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_dialogue_log.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_speech.cpp")
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Link-time optimisation of the runtime libraries only (DEVLOG "60 fps: compiler
     # optimisation"): /GL on ps2_runtime and ps2_iop, /LTCG at the game's link. The translated

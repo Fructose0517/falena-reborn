@@ -250,6 +250,7 @@ namespace
 
 void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text); // runtime/suikoden5_dialogue_log.cpp
 void suikoden5TextApplyReplacements(PS2Runtime &runtime);
+void suikodenSpeechScene(); // runtime/suikoden5_speech.cpp
 
 namespace
 {
@@ -264,6 +265,7 @@ namespace
         {
             g_speakerEvent = event;
             g_speaker.clear();
+            suikodenSpeechScene(); // text-to-speech: a new scene (runtime/suikoden5_speech.cpp)
         }
     }
 

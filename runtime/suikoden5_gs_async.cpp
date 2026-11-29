@@ -417,7 +417,7 @@ namespace
         // the band count (1: draw on the worker as before).
         static int bandCountSetting()
         {
-            if (const char *v = suikodenSwitch(suikoden_switch::GS_BANDS))
+            if (const char *v = suikodenSwitch(suikoden_switch::GS_BANDS); v[0])
                 return std::max(1, std::min(16, std::atoi(v)));
             // GPU-only mode (SUIKODEN_PGS unset or "gpu", runtime/suikoden5_pgs.cpp): nothing is
             // drawn here, only uploads and palettes are applied, so no band threads. With 12
@@ -1006,7 +1006,7 @@ namespace
         };
         const int m_bandCount = bandCountSetting();
         // SUIKODEN_GS_SPIN_US: how long an idle band thread spins before sleeping.
-        const int m_spinMicros = [] { const char *v = suikodenSwitch(suikoden_switch::GS_SPIN_US); return v ? std::max(0, std::atoi(v)) : 100; }();
+        const int m_spinMicros = [] { const char *v = suikodenSwitch(suikoden_switch::GS_SPIN_US); return v[0] ? std::max(0, std::atoi(v)) : 100; }();
         std::vector<RingEntry> m_ring = std::vector<RingEntry>(kRing);
         std::atomic<uint64_t> m_published{0};
         Progress m_progress[16];

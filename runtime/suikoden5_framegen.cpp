@@ -596,7 +596,7 @@ namespace
     {
         static const std::array<double, 4> crop = [] {
             std::array<double, 4> c{0.0, 0.0, 0.0, 0.0};
-            if (const char *v = suikodenSwitch(suikoden_switch::SHOW_DUMP_CROP))
+            if (const char *v = suikodenSwitch(suikoden_switch::SHOW_DUMP_CROP); v[0])
                 std::sscanf(v, "%lf,%lf,%lf,%lf", &c[0], &c[1], &c[2], &c[3]);
             return c;
         }();

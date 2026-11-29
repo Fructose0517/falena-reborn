@@ -33,6 +33,7 @@ bool suikodenResumePromptOpen();              // runtime/suikoden5_savestate.cpp
 bool suikodenMenuOpen();                      // runtime/suikoden5_menu.cpp (debug menu)
 void suikodenMenuHoldInput();
 std::atomic<bool> g_suikodenDialogueLogToggle{false}; // script step dlog
+void suikodenSpeechLine(const std::string &speaker, const std::string &text); // runtime/suikoden5_speech.cpp
 
 namespace
 {
@@ -82,6 +83,7 @@ void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text)
     static const bool print = [] { const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG); return v && std::strcmp(v, "2") == 0; }();
     if (print)
         std::fprintf(stderr, "[DLOG] %s: %s\n", e.speaker.empty() ? "-" : e.speaker.c_str(), e.text.c_str());
+    suikodenSpeechLine(e.speaker, e.text); // text-to-speech (runtime/suikoden5_speech.cpp)
     std::lock_guard<std::mutex> lock(g_mutex);
     g_entries.push_back(std::move(e));
     while (g_entries.size() > kMaxEntries)

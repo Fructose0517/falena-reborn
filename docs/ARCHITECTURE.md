@@ -44,6 +44,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 | Frame interpolation | Optional in-between pictures drawn from GS packets on a second paraLLEl-GS instance | `runtime/suikoden5_interp.cpp`, `suikoden5_framegen.cpp`; DEVLOG "Frame interpolation from GS packets" |
 | Movies | MPEG decode as HLE (FFmpeg) behind the game's own libmpeg calls | `tools/cmake/ee-mpeg-nodata.cmake`; DEVLOG "The boat scene is a movie background" |
 | Disc | Reads from the player's ISO through the disc's own CD service | `tools/cmake/ee-cd-image.cmake`, `experimental-cdvd-service.cmake`, `iop-cd-buffer.cmake` |
+| Dialogue capture | Every dialogue line the game shows, with its speaker, for the dialogue log (L / R3) and text-to-speech (Windows SAPI on its own thread; voiced lines are found from the voice clips the disc reads) | `runtime/suikoden5_text.cpp`, `suikoden5_dialogue_log.cpp`, `suikoden5_speech.cpp`, `tools/cmake/disc-voices.h`; DEVLOG "Dialogue log", "Text-to-speech" |
 | Memory card | A folder per card; saves are the game's own files | `private/game/mc0`; DEVLOG "Memory card saves" |
 | Save states | Whole-machine snapshots at clean checkpoints (debug tool, F5/F9, probes) | `runtime/suikoden5_savestate.cpp`, `runtime/savestate/`; DEVLOG "Save states" |
 

@@ -504,7 +504,7 @@ namespace
         // glyph ends 5 before the text, centred on the box; the wide Shift key a little lower
         // than the pad triggers (SUIKODEN_HINT_ICON=RIGHT,H overrides both for tuning).
         float iconRight = 49.0f, h = device == 0 ? 15.0f : 19.0f;
-        if (const char *v = suikodenSwitch(suikoden_switch::HINT_ICON))
+        if (const char *v = suikodenSwitch(suikoden_switch::HINT_ICON); v[0])
             std::sscanf(v, "%f,%f", &iconRight, &h);
         const Rectangle &src = crops[device];
         const float w = h * src.width / src.height;
@@ -521,7 +521,7 @@ namespace
     {
         static std::vector<uint64_t> flips = [] {
             std::vector<uint64_t> out;
-            if (const char *v = suikodenSwitch(suikoden_switch::WINDOW_SHOT))
+            if (const char *v = suikodenSwitch(suikoden_switch::WINDOW_SHOT); v[0])
                 for (const char *p = v; *p;)
                 {
                     out.push_back(std::strtoull(p, nullptr, 10));

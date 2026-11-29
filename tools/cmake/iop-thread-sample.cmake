@@ -35,7 +35,7 @@ function(suikoden_patch_iop_thread_sample iop_root)
                 for (const auto &[eid, e] : m_eventFlags)
                     std::fprintf(stderr, "[IOPSAMPLE]   event=%d bits=%08X\n", eid, e.bits);
                 // SUIKODEN_IOP_WATCH="0x8D66C,0x..." prints IOP words at those addresses.
-                if (const char *watch = suikodenSwitch(suikoden_switch::IOP_WATCH))
+                if (const char *watch = suikodenSwitch(suikoden_switch::IOP_WATCH); watch[0])
                 {
                     for (const char *p = watch; *p;)
                     {

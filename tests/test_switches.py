@@ -70,6 +70,28 @@ class SwitchRegistryTest(unittest.TestCase):
         raw = {n: where for n, where in quoted_in_code().items() if tiers.get(n, "debug") != "debug"}
         self.assertEqual(raw, {}, "read these through runtime/suikoden5_switch.h")
 
+    def test_switch_values_are_not_tested_for_null(self):
+        # suikodenSwitch() returns "" when a switch is unset, never null (unlike std::getenv): a
+        # pointer test is always true. The quit dialog answered "keep playing" by itself after
+        # 1.5 s that way (DEVLOG "Text-to-speech", the quit dialog). Test v[0] or use
+        # suikodenSwitchSet/Is/Int.
+        call = r"suikodenSwitch\(suikoden_switch::\w+\)"
+        patterns = [
+            re.compile(r"if \(const char \*\w+ = " + call + r"\)"),   # if (const char *v = ...)
+            re.compile(call + r"\s*(&&|\|\||\?)"),                     # suikodenSwitch(X) && ...
+        ]
+        # if (const char *v = ...; v) or ...; v && <something that never reads v>)
+        declared = re.compile(r"if \(const char \*(\w+) = " + call + r";\s*\1\s*(\)|&&(.*))")
+        found = []
+        for path in code_files():
+            for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+                d = declared.search(line)
+                if d and d.group(3) is not None and re.search(r"\b" + d.group(1) + r"\b", d.group(3)):
+                    d = None
+                if d or any(p.search(line) for p in patterns):
+                    found.append(f"{path.relative_to(ROOT)}:{n}: {line.strip()}")
+        self.assertEqual(found, [], "a switch value is never null: test its first character")
+
     def test_player_docs_name_only_player_facing_switches(self):
         tiers = {e["name"]: e["tier"] for e in registry()}
         docs = [ROOT / "README.md"] + sorted((ROOT / "docs" / "release-notes").glob("*.md"))
