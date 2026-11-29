@@ -126,7 +126,7 @@ is read with an English Windows voice, the speaker's name first when it changes.
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
 between voiced ones in cutscenes. Windows
 in another language may need one added: Settings > Time & language > Speech > Add voices, English. Voiced lines are left to the game's voices; the
-next line stops the one being read.
+next line, or a movie starting, stops the one being read.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,

@@ -20,6 +20,8 @@
 #include "suikoden5_switch.h"
 #include "../tools/cmake/disc-voices.h" // voice clip counter
 
+bool suikodenMpegPlaying(); // runtime/suikoden5_movie_hd.cpp: a movie picture in the last 0.5 s
+
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -45,6 +47,7 @@ namespace
     // line still counts (kBeforeMs), but not the previous line's when the player advances quickly.
     constexpr int64_t kSettleMs = 400;
     constexpr int64_t kBeforeMs = 300;
+    constexpr int64_t kMovieAfterMs = 1000;
 
     struct Line
     {
@@ -191,11 +194,31 @@ namespace
                                  "(add one in Settings > Time & language > Speech)\n");
         uint64_t done = 0;
         int rate = 0;
+        bool inMovie = false;
         voice->SetRate(rate);
         std::unique_lock<std::mutex> lock(g_mutex);
         for (;;)
         {
-            g_wake.wait(lock, [&] { return g_line.id != done; });
+            // Waits for the next line; meanwhile a movie that starts more than kMovieAfterMs after
+            // the line being read stops it: that line belonged to the scene before the movie. A
+            // line shown with the movie (the boat's first line, as its movie background starts)
+            // and lines shown over a movie background are read as usual.
+            while (g_line.id == done)
+            {
+                g_wake.wait_for(lock, std::chrono::milliseconds(100));
+                const bool movie = suikodenMpegPlaying();
+                if (movie && !inMovie && nowMs() - g_line.at > kMovieAfterMs)
+                {
+                    voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+                    if (logging())
+                        std::fprintf(stderr, "[SPEECH] a movie started %lld ms after the line: reading stopped\n",
+                                     (long long)(nowMs() - g_line.at));
+                }
+                else if (movie && !inMovie && logging())
+                    std::fprintf(stderr, "[SPEECH] a movie started with the line (%lld ms): reading goes on\n",
+                                 (long long)(nowMs() - g_line.at));
+                inMovie = movie;
+            }
             // A new line: stop the one being read at once.
             voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
             // Wait until the game has had time to start the line's voice clip (a newer line restarts

@@ -8245,3 +8245,21 @@ load (`ev056_0_000_00r00.rom: voice-acted`) and its lines decided from it, each 
 arrived (-3 to -12 s for the previous clip). `speech-script-talgeyl-2176`: the field lines marked
 unvoiced and read. Not yet seen: an unvoiced scene's script scanned at its load (the probes start
 from states inside scenes).
+
+**Movies and more scenes.**
+- A movie that starts while a line is being read stops it, when the line was shown more than 1 s
+  before (it belonged to the scene before the movie; `suikodenMpegPlaying`, a movie picture in the
+  last 0.5 s, checked every 100 ms by the speech thread). The boat scene shows its text over a movie
+  background: its first line arrives 215 ms before the movie's first picture. With a plain "movie
+  started" rule that line was cut (`speech-boat-2177`: `a movie started: reading stopped`); with
+  the 1 s margin it is read (`speech-boat-2178`: `a movie started with the line (215 ms): reading
+  goes on`). Not yet seen: a full-screen movie starting while a line is read.
+- Boat (`speech-boat-2177`, from `pre-boat`): `ev000_0_800_01.rom: no voice` at its load, all 16
+  lines read over the movie background.
+- Harbour (`speech-harbour60-2179`): the opening lines (state inside the scene, marked unvoiced by
+  their show-message commands, no clip) read; then two scene loads seen: `ev000_0_800_01r01.rom: no
+  voice`, `ev000_0_800_00r.rom: voice-acted`, and the announcement "His Royal Highness the Prince
+  and Her Royal Highness Sialeeds have returned!" not read (script). A clip was read 2.2 s before
+  that line and another 28 ms after it: the clip timing alone would have counted it too.
+- Forest before the battle (`speech-forest-before-battle-2180`) and a battle (`speech-user-battle-2181`),
+  X every 3 s for 45 s: no dialogue line reached (battle texts are not captured).
