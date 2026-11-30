@@ -8659,3 +8659,51 @@ Checks on the hybrid build, now with our model:
 Not checked: listening by the user to our model on upstream's IOP; sound timing at track changes in
 a long real-time run; save states (the IOP appendix still needs reworking).
 
+## Upstream move: EE runtime, and the whole game on upstream (2026-11-30)
+
+The EE runtime area of the move (ROADMAP section 5 "PS2Recomp upstream move"), on branch
+`upstream-move`. Its ten patches against upstream `ccc1655`:
+
+| Patch | Upstream | On the branch |
+| --- | --- | --- |
+| sceGsExecLoadImage/StoreImage take a block address (`ee-gs-image.cmake`, DEVLOG "Battle transition: StoreImage address") | fixed the same way | dropped |
+| ChangeThreadPriority returns the old priority; ResumeThread returns the thread ID (CRI ADX) | fixed the same way | dropped |
+| SPR DMA log (`dma-chain-log.cmake`) | adds scratchpad chain mode (to-SPR mode 1) | re-anchored |
+| Batched EE timers (DEVLOG "60 fps: batched EE timers") | `advanceEeTimers` now also steps its IPU | re-anchored; the IPU steps outside the batch, `serviceIpuDma` only with IPU output waiting (a map lookup per call otherwise; the game's movies use our MPEG HLE) |
+| VBlank host pacing and EE cycle charge (scheduler, 3) | `accountCycles` split into `advanceGuestCycles` + IOP flush; the next VBlank is timed from now when the host is more than a frame late | re-anchored on the new names |
+| Every disc read through our wrapper (`ee-cd-image.cmake`) | a fourth read, `sceCdReadIOPm` (into IOP memory) | covered, count 4 |
+
+The dry run now lists only the 12 CPU GS renderer patches (GS area).
+
+**Upstream does not compile with MSVC.** Its `gs_cpu_backend.cpp` and `ps2_gs_memory.cpp` mark
+helpers `__attribute__((always_inline))` with no MSVC fallback (its headers guard the same thing
+with `_MSC_VER`). A force-included `tools/cmake/msvc-gcc-attributes.h` defines it away under MSVC
+(neither CMake's COMPILE_DEFINITIONS nor cl's `/D` take a function-style macro). Worth reporting
+upstream.
+
+**The whole game on upstream.** A test build (`%LOCALAPPDATA%\Falena-Reborn\build-upstream`, script
+in upstream-iop-2199) from the upstream checkout with the branch's patches, upstream's translated
+code with our fixes (`private/upstream/full/`), our SPU2 model, and two temporary flags:
+`SUIKODEN_SKIP_GS_RASTER` (the CPU renderer patches; their band globals stubbed, run with
+`SUIKODEN_GS_BANDS=1`; the game draws with paraLLEl-GS) and `SUIKODEN_HYBRID` (no IOP save state).
+- Boot to the name entry (upstream-title-2210): the same screen as the pinned smoke reference, sound
+  playing, no missing target.
+- The 640 s boot-to-harbour route at real speed with the frame-rate log, pinned against upstream
+  (pinned-route-fps-2212; upstream-route-2211, then 2213 with a warm disk cache):
+
+  | Run | VBlanks/s | Flips/s | VBlank samples < 55 | Flip samples < 25 (loads) |
+  | --- | --- | --- | --- | --- |
+  | pinned 2212 | 59.94 | 32.76 | 0 | 9 |
+  | upstream 2211 (first run) | 59.68 | 32.70 | 3 | 10 |
+  | upstream 2213 (warm cache) | 59.77 | 32.77 | 1 (first 2 s of boot) | 10 |
+
+  The drops in 2211 came with a burst of HD texture loads at a scene change; with a warm cache they
+  are gone. Sound (2211 against spu2cmp-ours-2206): -21.5 / -21.2 dBFS, spectrum within 0.3 dB up to
+  12 kHz (0.7 dB at 12-16 kHz, 1.2 dB above 16 kHz), no clipping; the run drifts from the pinned one in game timing from minute 1 (the
+  scripted presses land at other moments), so moment-by-moment comparison stops there. No missing
+  target, unhandled RPC, IOP guard warning or CRI error in any run.
+
+Left for the move: the GS area (12 CPU renderer patches and our band-parallel worker on upstream's
+own threaded renderer), the IOP save states (fields upstream dropped, private access), then the
+player smoke test (needs states), the EE regression and a play session.
+
