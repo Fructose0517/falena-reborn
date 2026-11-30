@@ -1,15 +1,15 @@
 // SPU2 emulation (default; SUIKODEN_SPU2=0 off; DEVLOG "Sound: SPU2 model"). The model
-// is the transformers-armada-recomp port's IopSpu2 (third_party/.../spu2, GPL-3.0).
+// is the transformers-armada-recomp port's SuikodenSpu2 (third_party/.../spu2, GPL-3.0).
 // Its instance lives in the IOP emulator's Impl (tools/cmake/spu2.cmake); the IOP memory
 // build copy reaches it through these globals, so no IOP header changes layout.
 #include "suikoden5_switch.h"
-#include "iop_spu2.h"
+#include "suikoden_spu2.h"
 
 #include <cstdlib>
 
 namespace ps2x::iop::detail
 {
-    IopSpu2 *g_suikodenSpu2 = nullptr;              // set by the emulator when enabled
+    SuikodenSpu2 *g_suikodenSpu2 = nullptr;              // set by the emulator when enabled
     const uint64_t *g_suikodenSpu2Cycle = nullptr;  // the IOP clock (Impl::totalCycles)
 
     bool suikodenSpu2Enabled()

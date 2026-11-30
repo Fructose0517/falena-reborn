@@ -7,8 +7,8 @@ function(suikoden_patch_iop_memory iop_root)
     file(READ "${source}" memory)
     # (Two fixes were dropped with the upstream move, DEVLOG "Upstream move: IOP kernel and RPC":
     # first-fit allocation from the heap base is upstream's own now, and SPU2 AutoDMA completions are
-    # paced by upstream's SPU2 model at its block boundaries; our pacing of them, after
-    # words * 4 * 192 cycles, is decided with the SPU2 area.)
+    # paced by whichever SPU2 runs: ours in its DMA hook (tools/cmake/spu2.cmake), upstream's at
+    # its block boundaries with SUIKODEN_SPU2=0; DEVLOG "Upstream move: SPU2 comparison".)
     # Opt-in SPU2 access log (SUIKODEN_SPU_LOG=1): every 2 host seconds, the
     # number of SPU2 DMA starts per core (AutoDMA or not) and the most-read SPU2
     # register addresses with their current value, to see whether audio

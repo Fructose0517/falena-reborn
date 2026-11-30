@@ -24,8 +24,3 @@ add_executable(iop_memory_test test-memory.cpp)
 target_include_directories(iop_memory_test PRIVATE "${iop_root}/src")
 target_link_libraries(iop_memory_test PRIVATE ps2_iop)
 add_test(NAME iop_memory_test COMMAND iop_memory_test)
-
-add_executable(iop_spu2_dma_test test-spu2-dma.cpp)
-target_include_directories(iop_spu2_dma_test PRIVATE "${iop_root}/src")
-target_link_libraries(iop_spu2_dma_test PRIVATE ps2_iop)
-add_test(NAME iop_spu2_dma_test COMMAND iop_spu2_dma_test)

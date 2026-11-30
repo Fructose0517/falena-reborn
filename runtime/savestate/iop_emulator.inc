@@ -157,7 +157,7 @@ namespace ps2x::iop::detail
             else
             {
                 // A state made with the SPU2 model, loaded without it: skip its section.
-                IopSpu2 scratch;
+                SuikodenSpu2 scratch;
                 scratch.loadState(in);
                 scratch.loadReverbState(in);
                 (void)in.u64();
