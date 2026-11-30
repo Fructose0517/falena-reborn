@@ -39,7 +39,11 @@ function Get-FalenaVsInstances {
     if (-not (Test-Path $vswhere)) { return @() }
     $json = & $vswhere -all -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -format json
     if (-not $json) { return @() }
-    @($json | Out-String | ConvertFrom-Json) | Sort-Object { [version]$_.installationVersion } -Descending | ForEach-Object {
+    # (Windows PowerShell 5.1's ConvertFrom-Json writes a JSON array as ONE object, and @() keeps it
+    # whole: with two or more instances $_ was the array and [version] failed, "Cannot convert the
+    # System.Object[] value ... to type System.Version". A variable piped on enumerates it.)
+    $parsed = $json | Out-String | ConvertFrom-Json
+    $parsed | Sort-Object { [version]$_.installationVersion } -Descending | ForEach-Object {
         $msvc = Join-Path $_.installationPath "VC\Tools\MSVC"
         $toolsets = @(if (Test-Path $msvc) { Get-ChildItem $msvc -Directory | ForEach-Object Name })
         $cmake = Join-Path $_.installationPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
