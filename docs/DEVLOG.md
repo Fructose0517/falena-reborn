@@ -8285,4 +8285,6 @@ as PowerShell reads them, the cap for 30 jobs at 64/32/16 GB (30/28/12) and 126 
 (132 steps, exit 0) on this 16-thread PC. Not checked on a PC with more than 16 threads.
 
 The v0.1.0 setup exe downloads the source of its own tag (`SourceDownload.Ref`), so players get the
-fix only from a new release.
+fix only from a new release: **v0.1.1** (2026-11-30), v0.1.0 plus this change only, on the branch
+`release/0.1` (commit `f486dd3`, tag `v0.1.1`); the tag's workflow built the draft release, which
+the user published (`FalenaRebornSetup.exe`, `FalenaReborn-v0.1.1-Windows-x64.zip`).
