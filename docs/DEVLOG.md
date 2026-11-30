@@ -8882,3 +8882,42 @@ Checks with `SUIKODEN_SPEECH=1`, `SUIKODEN_SPEECH_LOG=1`:
 - the harbour after it (speech-harbour-after-2250, from `harbour60`): its six unvoiced lines are
   read as before (speech-harbour60-2179).
 
+
+## Setup stopped on two Visual Studio installs (2026-11-30)
+
+The player of "Setup stopped on a Visual Studio without the pinned toolset" replied through
+RecompLauncher with v0.2.2/v0.2.3: setup now listed Git, Python and Visual Studio Build Tools 2026
+as missing, installed all three (winget: Build Tools 18.12.1, "Restart your PC to finish
+installation"), then stopped with `Sort-Object : Cannot convert the "System.Object[]" value of type
+"System.Object[]" to type "System.Version"` at `toolchain.ps1:42 char:48`, and again on the next
+check. So the first fix worked, and this is the next step of the same path.
+
+**Cause.** `Get-FalenaVsInstances` parsed vswhere's JSON array with
+`@($json | Out-String | ConvertFrom-Json)`. Windows PowerShell 5.1's `ConvertFrom-Json` writes a
+JSON array as one object, and `@()` keeps it whole, so the pipeline saw a single item, the array,
+and `$_.installationVersion` was the list of all versions. With one instance `[version]` of a
+one-item list converts, so the development PC and the sandbox never showed it; with two (the
+player's older Visual Studio and the new Build Tools 2026) the cast fails.
+
+**Fix.** The parsed value goes into a variable that is then piped, which enumerates the array.
+
+**Evidence** (setup-toolchain-two-instances-01, `result.txt`): a test script fakes 1 to 3 instances
+(vswhere aliased to a function returning their JSON, each with a `VC\Tools\MSVC\<toolset>` folder
+and CMake) under StrictMode Latest. The v0.2.2 file fails with the reported error at char 48 for
+every case with 2 or 3 instances; the fixed file lists them all, newest first, and picks the 2026
+instance holding 14.51 (or none when no instance has it). One-instance cases are unchanged, and the
+development PC's real Build Tools 18 is still found with 14.51.36231.
+
+**Clean-PC run with the player's starting point** (sandbox-two-vs-run14: `runner.ps1`, `.wsb`, logs;
+setup exe built from `release/0.2`, source zip of `release/0.2` with this fix, the harness of
+"Portable Python" run 13). Phase A installs Visual Studio 2022 Build Tools with the C++ workload
+(Microsoft's bootstrapper, the sandbox has no winget): `vswhere-before.json` lists one instance,
+17.14, with no 14.51. The setup window's check then lists winget, Git, Python and Build Tools 2026 as
+missing (exit 2), setup installs them, and from the re-check on there are two instances (17.14 and
+18.12, `vswhere.json`): the re-check, the summary line (`Visual Studio: ...\18\BuildTools (MSVC
+14.51.36231)`) and both build stages pass, both CMake caches use the 2026 instance's
+`14.51.36231\bin\Hostx64\x64\cl.exe`, and setup exits 0 after 30 minutes ("Done"). The game then
+stops on the sandbox's missing GPU (`Failed to create Vulkan instance`, as in runs 11-13).
+Not covered: on the player's PC the Build Tools installer said "Restart your PC to finish
+installation"; in the sandbox it reported a plain success, so a build right after an install that
+asks for a restart was not tested.
