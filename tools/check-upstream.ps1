@@ -98,7 +98,10 @@ $errors = @($output | Select-String -Pattern 'CMake Error' | Where-Object { $_ -
 $applied = @($output | Select-String -Pattern 'every build-copy patch applies').Count -gt 0
 # (the deferred summary also prints when the configure stopped at another error first, so that
 # run checked only the patches reached before it: count the error as a failure)
-$failed += $errors | Select-Object -First 3 | ForEach-Object { "configure error: $("$_".Trim())" }
+# (the summary of the [PATCHCHECK] lines is itself a CMake error: not another failure)
+if (-not ($output | Select-String -Pattern 'no longer apply to this PS2Recomp' -Quiet)) {
+    $failed += $errors | Select-Object -First 3 | ForEach-Object { "configure error: $("$_".Trim())" }
+}
 
 # 4. Compile and link (only when the configure finished: a stale patch already explains errors).
 if ($Compile -and $failed.Count -eq 0 -and $applied) {

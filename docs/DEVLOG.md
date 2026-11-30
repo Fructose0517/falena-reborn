@@ -8501,32 +8501,32 @@ It also takes `-Private DIR` (generated code and game files from another checkou
 cannot follow WSL symbolic links into a worktree.
 
 **In game, on a hybrid build (2026-11-30).** To test the IOP behaviour before the GS and SPU2 areas
-are done: today's pinned runtime and renderer with only \`ps2xIOP\` from upstream plus the branch's IOP
-patches (source copy \`private/upstream/hybrid-src\`, build folder
-\`%LOCALAPPDATA%\\Falena-Reborn\\build-hybrid\`, development build). Temporary, behind a CMake flag
-\`SUIKODEN_HYBRID\` in the branch worktree only: our SPU2 model left out (upstream's runs, no sound
-reaches the speakers: upstream sends it through a new \`IopHost::audioOutput\` our runtime does not
-implement) and no IOP state in save states (the repro plays from boot). \`tools/probe.sh\` takes
-\`SUIKODEN_PROBE_EXE\` to run another build's executable.
+are done: today's pinned runtime and renderer with only `ps2xIOP` from upstream plus the branch's IOP
+patches (source copy `private/upstream/hybrid-src`, build folder
+`%LOCALAPPDATA%\Falena-Reborn\build-hybrid`, development build). Temporary, behind a CMake flag
+`SUIKODEN_HYBRID` in the branch worktree only: our SPU2 model left out (upstream's runs, no sound
+reaches the speakers: upstream sends it through a new `IopHost::audioOutput` our runtime does not
+implement) and no IOP state in save states (the repro plays from boot). `tools/probe.sh` takes
+`SUIKODEN_PROBE_EXE` to run another build's executable.
 
-The palace repro (\`private/config/route-lordlake.steps\`: new game, name entry, boat, palace, into
-Lordlake; \`--speed 4 --game 1700 --fast-until 1250\`, as in DEVLOG "First free movement") passed
+The palace repro (`private/config/route-lordlake.steps`: new game, name entry, boat, palace, into
+Lordlake; `--speed 4 --game 1700 --fast-until 1250`, as in DEVLOG "First free movement") passed
 3 runs out of 3 (hybrid-palace-2203 to 2205): each reached the Lordlake field ("Exit Lordlake"),
 its last five captures all different, no "interrupts suspended" guard warning, no CRI error, no
 missing target or unhandled RPC. The dark captures mid-route (d90, w20, r40) are dark in the pinned
-runs too (lordlake-rand-400, lordlake-tint-398). The one IOP warning, \`unhandled import modload:22\`,
+runs too (lordlake-rand-400, lordlake-tint-398). The one IOP warning, `unhandled import modload:22`,
 is in the pinned runs as well. As in DEVLOG "Palace freeze: IOP critical sections", three passes
 of a freeze that hit about half the runs is suggestive, not proof.
 
 Found on the way, for the real move:
-- **Save states and private access.** The IOP appendices compile upstream's files with \`private\`
-  made public (\`open_access.h\`); upstream's new inline fast paths in \`iop_memory.h\` call private
-  \`read8Slow\`/\`read32Slow\`/\`write32Slow\`, and MSVC mangles access into the name, so those files
+- **Save states and private access.** The IOP appendices compile upstream's files with `private`
+  made public (`open_access.h`); upstream's new inline fast paths in `iop_memory.h` call private
+  `read8Slow`/`read32Slow`/`write32Slow`, and MSVC mangles access into the name, so those files
   fail to link (the hybrid uses stubs instead). The appendices also save fields upstream dropped
-  (\`moduleCursor\`, the RPC priority data).
-- **Sound.** Whichever SPU2 stays, its samples must reach \`suikoden5_audio.cpp\` (upstream:
-  \`IopHost::audioOutput\`).
-- The stub built without paraLLEl-GS (\`runtime/suikoden5_pgs_stub.cpp\`) lacks three functions; a
+  (`moduleCursor`, the RPC priority data).
+- **Sound.** Whichever SPU2 stays, its samples must reach `suikoden5_audio.cpp` (upstream:
+  `IopHost::audioOutput`).
+- The stub built without paraLLEl-GS (`runtime/suikoden5_pgs_stub.cpp`) lacks three functions; a
   separate task.
 
 Not checked: sound timing at track changes (no sound in the hybrid) and the smoke test (its states
@@ -8552,26 +8552,26 @@ Question: does the field menu's Play Time depend on the frame rate? It does not.
 
 ## v0.2.1 released (2026-11-30)
 
-The setup fix from "Portable Python" (main \`cfeb85d\`) shipped as v0.2.1, a hotfix on a new branch
-\`release/0.2\` made from the v0.2.0 tag, as v0.1.1 was: commit \`63ef745\` (the fix plus its release
-note; README, ROADMAP and DEVLOG reduced to what that branch needs), tag \`v0.2.1\`, published by the
-user the same day with \`FalenaRebornSetup.exe\` and \`FalenaReborn-v0.2.1-Windows-x64.zip\`. Its
-setup code (\`setup.ps1\`, \`tools/toolchain.ps1\`, the setup window, \`recomplauncher.json\`) is
-byte for byte the code of the clean-PC run with a broken \`PYTHONHOME\`
+The setup fix from "Portable Python" (main `cfeb85d`) shipped as v0.2.1, a hotfix on a new branch
+`release/0.2` made from the v0.2.0 tag, as v0.1.1 was: commit `63ef745` (the fix plus its release
+note; README, ROADMAP and DEVLOG reduced to what that branch needs), tag `v0.2.1`, published by the
+user the same day with `FalenaRebornSetup.exe` and `FalenaReborn-v0.2.1-Windows-x64.zip`. Its
+setup code (`setup.ps1`, `tools/toolchain.ps1`, the setup window, `recomplauncher.json`) is
+byte for byte the code of the clean-PC run with a broken `PYTHONHOME`
 (sandbox-portable-python-run13); the game code is v0.2.0's (clean-PC run 12). The 54 Python tests
 pass on the branch.
 
 ## Upstream move: SPU2 comparison (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
 
-Which SPU2 to keep: ours (the transformers-armada-recomp model, \`tools/cmake/spu2.cmake\`, checked
-against PCSX2) or upstream \`ccc1655\`'s own \`IopSpu2\`, now built into \`IopMemory\`. The hybrid
+Which SPU2 to keep: ours (the transformers-armada-recomp model, `tools/cmake/spu2.cmake`, checked
+against PCSX2) or upstream `ccc1655`'s own `IopSpu2`, now built into `IopMemory`. The hybrid
 build (previous section) runs upstream's; a temporary adapter in its source copy forwards upstream's
-\`IopHost::audioOutput\` to our audio output (\`g_suikodenAudioSink\`), so both can be recorded.
+`IopHost::audioOutput` to our audio output (`g_suikodenAudioSink`), so both can be recorded.
 
-The same route (boot, name entry, the boat scene to the harbour; \`route-lordlake.steps\` up to
-\`cap:w20\` plus 30 presses, about 640 s) at real speed, raw output with \`SUIKODEN_AUDIO_DUMP\`:
+The same route (boot, name entry, the boat scene to the harbour; `route-lordlake.steps` up to
+`cap:w20` plus 30 presses, about 640 s) at real speed, raw output with `SUIKODEN_AUDIO_DUMP`:
 spu2cmp-ours-2206 (our dev build) and spu2cmp-upstream-2207 (hybrid); numbers in
-\`spu2cmp-upstream-2207/compare.txt\`.
+`spu2cmp-upstream-2207/compare.txt`.
 - Level -21.2 / -21.4 dBFS, peak -4.2 / -4.7 dBFS, no clipping, left/right -0.64 / -0.66 dB.
 - Spectrum within 0.4 dB in every band up to 12 kHz; above 12 kHz upstream's is about 2 dB lower.
 - The same six silences of a second or more, at the same places (one 1.1 s longer upstream).
@@ -8579,15 +8579,15 @@ spu2cmp-ours-2206 (our dev build) and spu2cmp-upstream-2207 (hybrid); numbers in
   0.86-0.98); later the runs drift in game timing. The automatic alignment with the PCSX2 recording
   failed (correlation 0.29/0.48), so no claim against PCSX2 here.
 - Blind listening by the user, four 30 s pairs (title, boat start, boat dialogue, later boat
-  scene; \`listen/\`, key in \`listen-key.txt\`): could not tell them apart.
+  scene; `listen/`, key in `listen-key.txt`): could not tell them apart.
 
 **Decision: keep ours, as planned.** Upstream's model leaves out reverb (its header: "Reverb is not
 emulated: the effect return is left out of the mix"), the hardware's Gaussian interpolation and the
 noise generator, all of which ours emulates; the game configures reverb at boot (DEVLOG "Sound:
 SPU2 model"). The route above is dialogue and music where that hardly shows. For the move: leave
-upstream's \`IopSpu2\` out of the build (or rename one of the two), route ours on upstream's memory
-paths, keep our AutoDMA pacing (\`iop_spu2_dma_test\`), and send the samples out through
-\`suikoden5_audio.cpp\` as now. Upstream's SPU2 can be offered our model later.
+upstream's `IopSpu2` out of the build (or rename one of the two), route ours on upstream's memory
+paths, keep our AutoDMA pacing (`iop_spu2_dma_test`), and send the samples out through
+`suikoden5_audio.cpp` as now. Upstream's SPU2 can be offered our model later.
 
 
 ## RecompLauncher: checked against the current guide (2026-11-30)
@@ -8620,3 +8620,42 @@ compared with them, point by point.
   (the Windows release under Proton cannot install MSVC, issue #3); the game does not read
   `RECOMPLAUNCHER_MODE` (full screen in Big Picture) or `RECOMPLAUNCHER_PAD` (button prompts); no
   Recomp Achievements.
+
+### Our SPU2 on upstream's IOP (2026-11-30, branch `upstream-move`)
+
+`tools/cmake/spu2.cmake` rewritten for upstream `ccc1655` on the branch:
+- **Both models link.** Our model is compiled as a build copy renamed `SuikodenSpu2` /
+  `suikoden_spu2.h` (its `ps2x/state_stream.h` forward recreated with an absolute path), and its
+  members made public in that copy, which the SPU2 statistics log and the save states read.
+  Upstream's `IopSpu2` stays in the build, idle. `runtime/suikoden5_spu2_glue.cpp` and the IOP
+  save-state appendix use the new name.
+- **Memory.** Upstream sends every SPU2 register access through `m_spu2`: its eight call sites now
+  go through `suikodenSpu2Read16`/`suikodenSpu2Write16`, which use ours when it is on. Our earlier
+  per-access hooks sat after upstream's SPU2 branch and would never run, so they were dropped. Our
+  DMA hook goes before upstream's SPU2 DMA path and ends a transfer through upstream's interrupt
+  queue (`queueInterrupt`).
+- **Emulator.** Our `serviceSpu2` runs before upstream's `advanceSpu2`, which returns at once when
+  ours is on (no second mix, no samples from the idle model). A finished stream ends its DMA through
+  the public `IopMemory::read32`/`write32` instead of private members, and its interrupts update
+  upstream's `earliestDmaInterrupt` so the per-instruction check sees them.
+- The SPU2 AutoDMA timing test (`iop_spu2_dma_test`) is retired: with our model on, its DMA hook
+  paces AutoDMA; with `SUIKODEN_SPU2=0`, upstream's model does. The IOP tests pass (3 of 3).
+- The dry run hid these: `ee-cd-image.cmake`'s call count and `spu2.cmake`'s own anchor check
+  stopped the configure in check mode, so nothing after them was checked. Both now report and go on
+  (on `main` too); the summary counted list items split at `;` (56 for 25 patches) and is fixed.
+  The full list for upstream is 25 patches: 12 GS rasteriser, 1 CD stub, 9 EE runtime (GS image 2,
+  EE memory DMA and timers 2, thread syscalls 2, scheduler 3) and 3 SPU2 (now done); the IOP
+  save-state appendices also need reworking (fields upstream dropped, private access).
+
+Checks on the hybrid build, now with our model:
+- The 640 s boot-to-harbour route at real speed (spu2cmp-ours-on-upstream-2208) against our pinned
+  build (spu2cmp-ours-2206): level -21.3 / -21.2 dBFS, spectrum within 0.4 dB up to 12 kHz, the
+  loudness envelopes correlated 0.83-0.99 in minutes 0-5 (later the runs drift in game timing), no
+  missing target or IOP warning. The silence after the title is split differently (2.4 s + 1.6 s
+  instead of 5.5 s + 1.4 s), as it was with upstream's model: upstream's IOP timing, not the SPU2.
+- The palace repro with our model (hybrid-palace-2209): reached the Lordlake field, last captures
+  all different, no guard warning or CRI error. With hybrid-palace-2203..2205: 4 of 4 runs.
+
+Not checked: listening by the user to our model on upstream's IOP; sound timing at track changes in
+a long real-time run; save states (the IOP appendix still needs reworking).
+
