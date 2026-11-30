@@ -30,6 +30,7 @@ components the build uses, where they come from and their licences (checked 2026
 | Component | Licence |
 | --- | --- |
 | PS2Recomp's ps2_recomp and ps2_analyzer | GPL-3.0 |
+| [CPython](https://www.python.org) from [python-build-standalone](https://github.com/astral-sh/python-build-standalone) (downloaded by `setup.ps1` into `.tools\python`; version in `tools/toolchain.ps1`) | PSF-2.0 (CPython); the bundled libraries' licences are in its `LICENSE.txt` |
 | [ELFIO](https://github.com/serge1/ELFIO) | MIT |
 | [{fmt}](https://github.com/fmtlib/fmt) | MIT |
 | [libdwarf](https://github.com/davea42/libdwarf-code) | LGPL-2.1 |

@@ -73,8 +73,10 @@ pack.*
 - Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
   the code addresses differ.
 
-Setup installs the free developer tools the build needs if they are missing: Python and Visual
-Studio Build Tools 2026 with its C++ tools (several GB). Every PC builds the game with the same
+Setup installs the free developer tools the build needs if they are missing: Visual Studio Build
+Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in the game's folder
+(about 22 MB), always the same version and used only by the build: a Python already on the PC is
+left alone. Every PC builds the game with the same
 C++ compiler version (MSVC 14.51), the one the game is tested with: if you already have Visual
 Studio 2026, setup only adds that compiler to it. Git comes as a portable copy in the game's
 folder, used only by the build. It asks first.
@@ -100,7 +102,7 @@ bug report on this project's page with your version and PC filled in; drag the z
 (and optionally your Japanese one) and set it up: the launcher runs the same setup and build, with
 the HD texture pack as an option, and its settings page has the same settings as PC Settings.
 
-**From a clone instead:** with Git and Python 3.11+ installed, run
+**From a clone instead:** with Git installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
 completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Play.bat`.
 

@@ -235,20 +235,20 @@ public partial class MainWindow : Window
     static readonly (string Name, string Detail)[] Tools =
     {
         // (winget: listed only when missing; setup.ps1 installs it first, DEVLOG "Clean-PC install test")
-        ("Windows Package Manager", "winget: installs Python and Visual Studio"),
-        ("Git", ""), ("Python", "3.11 or newer"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
+        ("Windows Package Manager", "winget: installs Visual Studio"),
+        ("Git", ""), ("Python", "portable copy in the game's folder"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
     };
 
     const string WingetName = "Windows Package Manager";
     List<string> missingTools = new();
 
-    // Rough install times in seconds (Windows Sandbox, 2026-11-28: winget 0:11, Git 0:19, Python
-    // 20 min on its slow disk; Visual Studio Build Tools is the long one). Used for the estimate and
+    // Rough install times in seconds (Windows Sandbox, 2026-11-28: winget 0:11, Git 0:19; Python is
+    // a portable copy like Git since 2026-11-30; Visual Studio Build Tools is the long one). Used for the estimate and
     // the bar while the tools install (DEVLOG "Clean-PC install test").
     static double InstallSeconds(string tool) =>
         tool.StartsWith(WingetName, StringComparison.OrdinalIgnoreCase) ? 30
         : tool.StartsWith("Git", StringComparison.OrdinalIgnoreCase) ? 60
-        : tool.StartsWith("Python", StringComparison.OrdinalIgnoreCase) ? 300
+        : tool.StartsWith("Python", StringComparison.OrdinalIgnoreCase) ? 60
         : tool.StartsWith("Visual Studio", StringComparison.OrdinalIgnoreCase) ? 1800 : 120;
 
     void CheckTools_Click(object sender, RoutedEventArgs e) => _ = CheckTools();
@@ -956,7 +956,10 @@ public partial class MainWindow : Window
 
     async Task BuildVoices(string iso)
     {
-        var python = System.IO.Path.Combine(Paths.Root, @".venv\Scripts\python.exe");
+        // (setup's portable Python; .venv from builds before 2026-11-30)
+        var python = System.IO.Path.Combine(Paths.Root, @".tools\python\python.exe");
+        if (!File.Exists(python))
+            python = System.IO.Path.Combine(Paths.Root, @".venv\Scripts\python.exe");
         if (!File.Exists(python))
         {
             ShowVoices("Build the game first (its Python environment is missing).");
