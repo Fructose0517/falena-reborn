@@ -8,7 +8,8 @@
       "id": "game",
       "label": "Your disc image (.iso) of the USA PlayStation 2 release of Suikoden V, serial SLUS-21291.",
       "formats": [{"type": "file", "extensions": ["iso"]}],
-      "check": {"iso9660": "SLUS_212.91"}
+      "check": {"iso9660": "SLUS_212.91"},
+      "dumps": [{"name": "USA", "size": 4504649728, "crc32": "33fc7df5"}]
     },
     {
       "id": "dlc1",
@@ -16,7 +17,8 @@
       "role": "dlc",
       "optional": true,
       "formats": [{"type": "file", "extensions": ["iso"]}],
-      "check": {"iso9660": "SLPM_662.86"}
+      "check": {"iso9660": "SLPM_662.86"},
+      "dumps": [{"name": "Japan", "size": 4398710784, "crc32": "84fbb940"}]
     }
   ],
   "prepare": {

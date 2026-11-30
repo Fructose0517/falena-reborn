@@ -2,7 +2,7 @@
 
 **Suikoden V, rebuilt as a native Windows game from your own disc.**
 
-<a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
+<a href="https://recomplauncher.com/game/falena-reborn"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
 SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows x64 on your PC.

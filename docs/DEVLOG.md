@@ -8589,3 +8589,34 @@ upstream's \`IopSpu2\` out of the build (or rename one of the two), route ours o
 paths, keep our AutoDMA pacing (\`iop_spu2_dma_test\`), and send the samples out through
 \`suikoden5_audio.cpp\` as now. Upstream's SPU2 can be offered our model later.
 
+
+## RecompLauncher: checked against the current guide (2026-11-30)
+
+The launcher's `docs/ADD-SUPPORT.md` and `docs/DEVELOPERS.md` were read again (copies with the
+schema in `private/attempts/recomplauncher-spec-01/`) and `recomplauncher.json` and the release
+compared with them, point by point.
+
+- **Changed: `dumps` for both discs.** The US disc (input `game`) lists Redump's "USA" dump
+  (disc 3803: 4,504,649,728 bytes, CRC32 `33fc7df5`), the optional Japanese disc (`dlc1`) Redump's
+  "Japan" dump (disc 25163, SLPM-66286 and the Best reprint SLPM-74238: 4,398,710,784 bytes,
+  `84fbb940`). Both were also computed from the discs on this PC and match (`crc32.txt`). The
+  launcher reads a picked image whole only when it has `dumps` and then shows "Matches the verified
+  ... disc"; this is the "Verified Copies" part of its Launcher Support box, which was missing. A
+  copy that does not match still sets up, as before.
+- **Changed: README badge** uses the guide's exact `<picture>` markup (light badge on GitHub's dark
+  theme). The catalog id `falena-reborn` was checked in `pc-catalog-web.json` (repo
+  `Fructose0517/falena-reborn`).
+- **Already as the guide says:** schema check 0 errors (draft-07 schema fetched today); inputs as
+  named `inputs` (no deprecated top-level `game`), the Japanese disc with role `dlc`, `optional` and
+  its flag and file in one argument; `start` and `prepare` name the one shipped program; `prepare`
+  prints `progress` lines, its reason last, `progress 1 Already built` for an unchanged build, and
+  writes `done` (`{data}\game\.prepared`) last; the required build-tools tick carries Microsoft's
+  licence; everything is written under `{data}` (`RECOMPLAUNCHER_DATA`); the step's temp folder only
+  holds downloads unpacked in the same run (MinGit, Python, winget); the release zip has
+  `recomplauncher.json` at its top beside the exe (`setup-exe.yml`). No self-update anywhere: the
+  setup exe fetches only the source of its own tag (`SourceDownload.Ref`), never a newer one.
+- **Not met yet (Recomp Standards), left for later:** CHD disc images are not accepted (ISO only;
+  setup's disc extraction and the runtime's disc-image reader would both need it); no Linux build
+  (the Windows release under Proton cannot install MSVC, issue #3); the game does not read
+  `RECOMPLAUNCHER_MODE` (full screen in Big Picture) or `RECOMPLAUNCHER_PAD` (button prompts); no
+  Recomp Achievements.
