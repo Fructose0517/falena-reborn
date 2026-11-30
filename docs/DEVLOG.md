@@ -8707,7 +8707,7 @@ Left for the move: the GS area (12 CPU renderer patches and our band-parallel wo
 own threaded renderer), the IOP save states (fields upstream dropped, private access), then the
 player smoke test (needs states), the EE regression and a play session.
 
-## Upstream move: GS (2026-11-30, in progress)
+## Upstream move: GS (2026-11-30)
 
 The GS area of the move, on branch `upstream-move`. The CPU GS renderer only draws with
 `SUIKODEN_PGS=cpu` (troubleshooting) and in our analysis tools: in players' default mode (`gpu`)
@@ -8716,6 +8716,7 @@ our GS worker drops every CPU draw (`runtime/suikoden5_gs_async.cpp`) and paraLL
 Upstream `ccc1655` rewrote that renderer (4,354 lines, ours pinned 1,980): band workers of its own
 (`RasterWorkers`, contiguous row ranges taken on demand, `PS2X_GS_THREADS`), its own command queue
 and thread (`SetAsync`), chunked texture sampling. Our 12 patches on it:
+- **Kept: triangle coverage by the top-left rule in fixed point** (see below).
 - **Kept: sprites sampled at integer pixel positions** (DEVLOG "Grey line across portraits and dialogue boxes", dlg-line-331):
   upstream still maps sprite texels at `x + 0.5`, re-anchored (two lines).
 - **Dropped:** our band-parallel rasterisation, per-thread texture cache and palette, band
@@ -8731,7 +8732,20 @@ cpu-pinned-2214, upstream cpu-upstream-2215): the same scenes, 59.93 / 59.67 VBl
 flips per second. **But upstream draws thin grey horizontal lines across the dialogue boxes**
 (through a text row, across the portrait) that the pinned build does not. Not the band split: they
 remain with `PS2X_GS_THREADS=1` (cpu-upstream-1thread-2216). Not the sprite fix: it is in the
-compiled copy, and the sprite setup is the same as the pinned one. Not yet found: next, record a
-frame's GS stream (`--gs-record`) and replay it through both renderers with `suikoden_gs_replay` to
-find the primitive that differs. Players' GPU renderer is not affected.
+compiled copy, and the sprite setup is the same as the pinned one. Not our GS worker either: they
+remain with `SUIKODEN_GS_ASYNC=0` (cpu-upstream-noasync-2218).
+
+**Cause: a correctness fix dropped by mistake.** Two of the pinned renderer's patches, which I had
+counted with the band parallelism, replaced its triangle coverage: vertices in 1/16-pixel fixed
+point, pixel centres tested exactly with the top-left rule (a pixel on an edge two triangles share
+belongs to one of them), attributes interpolated at integer pixel positions. Upstream still tests
+float weights with a tolerance (`w >= -1e-4`), so both triangles of a seam draw it, and the
+semi-transparent dialogue boxes and portraits were blended twice along their seams. Ported to
+upstream's restructured loop (`tools/cmake/gs-parallel-raster.cmake`: the fixed-point setup, the
+chunked and the per-pixel paths; upstream's row clipping stays, it only narrows the columns
+tested). Result (cpu-upstream-topleft-2219): no line; the d10 dialogue box crop is bit-identical
+to the pinned build's (PSNR infinite, 19.7 dB before), d30 29.7 dB (17.9 before; the background
+behind the box differs with run timing); 39.7 flips per second as before. A GS replay was not
+needed: our packet log has no starting VRAM, so `suikoden_gs_replay`, which takes PCSX2 dumps, cannot
+use it as it is. Players' GPU renderer was never affected.
 
