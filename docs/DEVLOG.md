@@ -8321,3 +8321,15 @@ the unvoiced ones between them ("Mmm! You're looking well, my boy!", "H-Hey, tha
 "What, this? This is nothing..."), which the clip rule alone would have read. The boat movie ended
 (`program end code`, flip 11058) and no other movie followed on this route: a full-screen movie
 starting during a line is still not seen.
+
+## v0.2.0 released (2026-11-30)
+
+Tagged on `a0df420` after the checks above (smoke test, clean-PC build, 54 Python tests); the
+release workflow built `FalenaRebornSetup.exe` and `FalenaReborn-v0.2.0-Windows-x64.zip`, and the
+draft was published by the user the same day. Text-to-speech ships marked as a preview (a voice
+choice and Piper voices are ROADMAP QoL row 18). The Dependabot updates went in just before the tag
+(GitHub Actions: checkout 7, setup-dotnet 6, upload-artifact 7, setup-python 7; pycdlib 1.22, which
+read both discs exactly as 1.14 did), so the release workflow was their first run on a tag.
+Falena Reborn is listed on RecompLauncher (recomplauncher.com/game/falena-reborn); the README has
+its official badge. Still open in ROADMAP section 5: the PS2Recomp upstream move and the Proton
+check (a Linux contributor was asked to test and send logs, GitHub issue #3).

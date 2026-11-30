@@ -185,7 +185,7 @@ player's machine from their own ISO.
 
 | Item | Notes | Status |
 | --- | --- | --- |
-| Launcher (Windows) | `FalenaRebornSetup.exe` (`launcher/FalenaSetup/`, WPF: disc check, tools with winget on consent, picture preset, PCSX2 save import, GPU check, build progress, Play, log collection; DEVLOG "Setup window") over `setup.ps1` (resumable build) and `Play.bat`. Released alone, it downloads the project's source archive (DEVLOG "GitHub Actions and the released setup exe"). RecompLauncher: `recomplauncher.json` + windowless `--prepare`/`--play` (DEVLOG "RecompLauncher"; not yet tried in the launcher itself). Open: HD pack download (needs the author's OK), update check | done for v0.1.0 |
+| Launcher (Windows) | `FalenaRebornSetup.exe` (`launcher/FalenaSetup/`, WPF: disc check, tools with winget on consent, picture preset, PCSX2 save import, GPU check, build progress, Play, log collection; DEVLOG "Setup window") over `setup.ps1` (resumable build) and `Play.bat`. Released alone, it downloads the project's source archive (DEVLOG "GitHub Actions and the released setup exe"). RecompLauncher: `recomplauncher.json` + windowless `--prepare`/`--play` (DEVLOG "RecompLauncher"; listed on recomplauncher.com since 2026-11-30, README badge). Open: HD pack download (needs the author's OK), update check | done for v0.1.0 |
 | Local toolchain | Proposal (as transformers-armada-recomp): the setup lists prerequisites with sizes and installs the missing ones with winget on the player's consent: Visual Studio Build Tools, Python, CMake, Git. Alternatives: bundled clang/LLVM, or a prebuilt runtime | done (winget on consent; the winget install path is untested on a PC without the tools) |
 | Recovered address lists | Shipped in `address-lists/` (user decision 2026-11-26: only because the recompile needs them; addresses and generic names only). A clean tree with the ISO and these lists recompiles byte-identical code on Linux and Windows (DEVLOG "Building from the ISO alone") | done |
 | ISO check | Size and hash against the known US release (SLUS-21291); clear message for other regions and bad dumps | done (setup window `IsoCheck.cs` and `project.py prepare`: ISO 9660, SYSTEM.CNF, boot ELF SHA-256) |
@@ -211,6 +211,8 @@ features until this section is done.
 v0.2.0"), clean-PC build passed (DEVLOG "Clean-PC build before v0.2.0"), release notes final
 (`docs/release-notes/v0.2.0.md`). Carried over: item 5 (the upstream move, planned; offering fixes
 upstream) and item 9 (Proton check, user). Text-to-speech came in early (user decision 2026-11-29).
+**v0.2.0 released 2026-11-30** (tag on `a0df420`; text-to-speech marked as a preview). The
+section stays open for items 5 and 9.
 
 | # | Item | Notes | Status |
 | --- | --- | --- | --- |
