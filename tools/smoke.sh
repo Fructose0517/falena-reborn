@@ -4,31 +4,40 @@
 # no settings.ini), each checked automatically:
 #
 #   title    boot, skip the intro, reach the title screen
-#   street   the Lordlake field from a state: walk, sound
+#   street   a field at a save point from a state: walk, sound
 #   battle   a battle from its command menu: auto battle, sound
 #   movie    a short movie through the game's movie code to its end (MOV1_05E in place of the boat movie)
-#   memcard  save at the Lordlake save point (the card is backed up first and restored after)
+#   memcard  save at that save point (the card is backed up first and restored after)
 #
 # Checks per run: no missing translated function, no unhandled RPC, the median frame rate, sound
 # level where there is sound, a non-blank capture, and, when references exist, the capture's PSNR
 # against private/reference/smoke/<scene>.png (tools/smoke.sh --update stores the current captures
 # as references). Scene results and the attempt folders are printed; exit 1 if any check fails.
 #
-#   tools/smoke.sh [-B] [--update] [SCENE...]
+#   tools/smoke.sh [-B] [--update] [--states DIR] [--refs DIR] [SCENE...]
+#
+# --states DIR and --refs DIR take another set of states and references, for another build
+# (SUIKODEN_PROBE_EXE): states made by one PS2Recomp revision do not load in another (DEVLOG "Upstream
+# move: smoke states"). The field state is DIR/field-savepoint.state when present, else
+# DIR/user-lordlake-savepoint.state.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-build=(); update=0; scenes=()
-for a in "$@"; do
+build=(); update=0; scenes=(); states="$root/private/states"; refdir="$root/private/reference/smoke"
+while (($#)); do
+    a="$1"; shift
     case "$a" in
         -B) build=(-B) ;;
         --update) update=1 ;;
+        --states) states="$(realpath "$1")"; shift ;;
+        --refs) refdir="$(realpath -m "$1")"; shift ;;
         title|street|battle|movie|memcard) scenes+=("$a") ;;
         *) echo "unknown argument: $a" >&2; exit 2 ;;
     esac
 done
 ((${#scenes[@]})) || scenes=(title street battle movie memcard)
-refdir="$root/private/reference/smoke"; mkdir -p "$refdir"
+mkdir -p "$refdir"
+field="$states/field-savepoint.state"; [[ -f "$field" ]] || field="$states/user-lordlake-savepoint.state"
 ffmpeg="$(ls /mnt/c/Users/*/AppData/Local/Falena-Reborn/build/windows-runtime/ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin/ffmpeg.exe 2>/dev/null | head -1 || true)"
 export SUIKODEN_FPS=1 SUIKODEN_SPU2_STATS=1 SUIKODEN_AV_LOG=1
 # Script time from the game's own frames (DEVLOG "Deterministic routes: the flip clock"): presses and
@@ -89,14 +98,14 @@ for scene in "${scenes[@]}"; do
         street)
             # (the Lordlake field at the save point; lordlake-street-spu2 runs into a cutscene whose
             # camera and mouths move: a few frames of timing drift already change the picture)
-            run_scene street --game 120 --load user-lordlake-savepoint -s "waitload,wait:2,key:DOWN:#60,wait:3,cap:street,wait:2,quit"
+            run_scene street --game 120 --load "$field" -s "waitload,wait:2,key:DOWN:#60,wait:3,cap:street,wait:2,quit"
             check street 25 1 street ;;
         battle)
-            run_scene battle --game 120 --load user-battle -s "waitload,wait:1,key:UP:#8,wait:0.5,key:X:#8,wait:10,cap:battle,wait:2,quit"
+            run_scene battle --game 120 --load "$states/user-battle.state" -s "waitload,wait:1,key:UP:#8,wait:0.5,key:X:#8,wait:10,cap:battle,wait:2,quit"
             check battle 25 1 battle ;;
         movie)
             export SUIKODEN_MOVIE_SWAP=MOV1_05E; export WSLENV="SUIKODEN_MOVIE_SWAP:$WSLENV"
-            run_scene movie --game 180 --load pre-boat -s "waitload,wait:1,key:X:200,wait:30,cap:movie,wait:2,quit"
+            run_scene movie --game 180 --load "$states/pre-boat.state" -s "waitload,wait:1,key:X:200,wait:30,cap:movie,wait:2,quit"
             unset SUIKODEN_MOVIE_SWAP
             check movie 25 1 movie "program end code" ;;
         memcard)
@@ -105,7 +114,7 @@ for scene in "${scenes[@]}"; do
             # Put the card back even if the run is interrupted.
             trap 'rm -rf "${card:?}"/*; cp -a "$backup/." "$card/" && rm -rf "$backup"' EXIT
             export SUIKODEN_MC_LOG=1; export WSLENV="SUIKODEN_MC_LOG:$WSLENV"
-            run_scene memcard --game 120 --load user-lordlake-savepoint \
+            run_scene memcard --game 120 --load "$field" \
                 -s "waitload,key:X:#8,wait:3,key:X:#8,wait:4,key:DOWN:#4,wait:1,key:X:#8,wait:3,key:X:#8,wait:8,cap:memcard,key:X:#8,wait:4,quit"
             unset SUIKODEN_MC_LOG
             writes="$(grep -ac '\[MC\] Write' "$attempt/stderr.log" || true)"

@@ -8840,3 +8840,28 @@ auto mode against a stand-in `setup.ps1` for three cases, screenshots `shots-*/2
 `fail` (the same StrictMode `IndexOutOfRangeException`, exit 1) shows the error page above;
 `ok` (exit 0) and `missing` (exit 2, Build Tools missing, "Install and continue") look as before.
 The three `logs/tools-check-*.log` hold the full output, including the PowerShell error.
+
+## Upstream move: smoke states (2026-11-30)
+
+States from today's builds do not load into the upstream build (DEVLOG "Upstream move: IOP save
+states"), so the player smoke test's states were re-made on it, in `private/states/upstream/`:
+- `pre-boat.state`: the game's Options screen with "Start game" highlighted, from boot along
+  `route-lordlake.steps` (upstream-mk-preboat-2226), the same moment as the old one.
+- `field-savepoint.state`: the memory card's save loaded from the title (Continue, slot 1, the save,
+  Yes, dismiss "Load successful"; upstream-mk-forest-2230). The card's save is now at the Withered
+  Forest save point, not Lordlake (the old `user-lordlake-savepoint` was made from an earlier save),
+  so the field scene is the forest. Pressing Cross at the save point opens its save menu; a run
+  that kept pressing reached the overwrite prompt and answered No (upstream-mcload-steps-2228; the
+  card's files were checked unchanged after every run).
+- `user-battle.state`: walking left and right from the forest save point, a state saved every 4 s;
+  the fifth is at the command menu of a "Mad Dog" battle (upstream-mk-battle-2231).
+
+`tools/smoke.sh` takes `--states DIR` and `--refs DIR` (and the field state `field-savepoint.state`
+when the folder has one); with `SUIKODEN_PROBE_EXE` it runs another build. On the upstream build:
+`--update` stored the references in `private/reference/smoke-upstream/` (smoke-*-2232..2236, all
+passed); a second run passed against them (smoke-*-2237..2241: title 59.94, street 29.97, battle
+29.97, movie 29.97, memory card 29.97 flips/s, sound in each, captures within the references). The
+pinned build still passes its own set with the changed script (smoke-*-2242..2246). The new battle
+ends sooner than the old one and its capture is the results screen, so its frame rate (29.97, the
+menus' rate) is not comparable with the old battle's 59.94.
+
