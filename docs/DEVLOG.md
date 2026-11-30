@@ -8394,3 +8394,30 @@ column (char 110); the fixed file gives an empty toolset (setup then lists Build
 missing); both find 14.51 when present. With the fix, `Find-FalenaVisualStudio` on the development
 PC still returns Build Tools 18 with 14.51.36231. A full setup on a PC with only Visual Studio 2022
 was not run (the sandbox has no Visual Studio).
+
+## Setup window hid a failed tools check (2026-11-30)
+
+GitHub issue #6 ("New Version, same bug"; setup 0.2.1, Windows 26H2, RTX 3060 Ti): a screenshot of
+the Build tools page with Git, Python and Visual Studio all "Installed", "To download: nothing",
+and Continue greyed out, with no message. The attached log zip held only `system.txt`
+(setup-tools-check-failure-01 keeps both).
+
+**Cause.** The page runs `setup.ps1 -CheckOnly` and marks a tool missing only when the script
+prints `@@MISSING <tool>`; Continue is enabled for exit codes 0 and 2. When the check itself
+crashes, it prints no `@@MISSING` line and exits 1, so every row read "Installed" while Continue
+stayed off, and the error went nowhere: only the build step wrote `logs\setup-<date>.log`. On
+setup 0.2.1 the crash is almost certainly the one in "Setup stopped on a Visual Studio without the
+pinned toolset" (`-CheckOnly` calls `Find-VisualStudio` before it exits), fixed in v0.2.2; the
+reporter's PC was not seen, so that is not confirmed.
+
+**Fix (v0.2.3 and main, `launcher/FalenaSetup/MainWindow.xaml.cs`, `.xaml`).** Every check writes its output to
+`logs\tools-check-<date>.log` (collected by "Report a problem" / "Collect logs"). Any exit code other
+than 0 or 2 is a failed check: tools not reported missing read "Not checked", the download total
+"?", the note shows the exit code and the first `@@FAIL` or error line in amber, a "Report a
+problem" link appears next to "Check again", and Continue stays off.
+
+**Evidence** (setup-tools-check-failure-01): the window (.NET 6 publish of the main sources) run in
+auto mode against a stand-in `setup.ps1` for three cases, screenshots `shots-*/2-tools.png`:
+`fail` (the same StrictMode `IndexOutOfRangeException`, exit 1) shows the error page above;
+`ok` (exit 0) and `missing` (exit 2, Build Tools missing, "Install and continue") look as before.
+The three `logs/tools-check-*.log` hold the full output, including the PowerShell error.

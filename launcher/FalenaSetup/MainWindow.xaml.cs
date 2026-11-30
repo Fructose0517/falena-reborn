@@ -256,6 +256,7 @@ public partial class MainWindow : Window
     async Task CheckTools()
     {
         ToolsContinue.IsEnabled = false;
+        _ = ToolsNoteText; // (keep the XAML note before an error can replace it)
         if (!await EnsureSource())
             return;
         ToolRows.Children.Clear();
@@ -263,14 +264,33 @@ public partial class MainWindow : Window
         foreach (var tool in Tools.Where(t => t.Name != WingetName))
             ToolRows.Children.Add(ToolRow(tool.Name, "Checking…", "", false, null, tool.Detail));
         var missing = new Dictionary<string, string>();
-        var (code, _) = await RunScript(new[] { "-CheckOnly" }, line =>
+        // Every line of the check also goes to logs\tools-check-<date>.log ("Collect logs"): a check
+        // that stopped with an error used to leave nothing to report (GitHub issue #6).
+        Directory.CreateDirectory(LogCollector.LogsFolder);
+        var output = new List<string>();
+        string? failure = null;
+        int code;
+        using (var logFile = new StreamWriter(System.IO.Path.Combine(LogCollector.LogsFolder, $"tools-check-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log")))
         {
-            if (line.StartsWith("@@MISSING ", StringComparison.Ordinal))
+            logFile.WriteLine("Falena Reborn Setup: -CheckOnly");
+            (code, _) = await RunScript(new[] { "-CheckOnly" }, line =>
             {
-                var parts = line[10..].Split('|');
-                missing[parts[0]] = parts.Length > 1 ? parts[1] : "";
-            }
-        });
+                logFile.WriteLine(line);
+                if (line.StartsWith("@@MISSING ", StringComparison.Ordinal))
+                {
+                    var parts = line[10..].Split('|');
+                    missing[parts[0]] = parts.Length > 1 ? parts[1] : "";
+                }
+                else if (line.StartsWith("@@FAIL ", StringComparison.Ordinal))
+                    failure ??= line[7..].Trim();
+                else if (!line.StartsWith("@@", StringComparison.Ordinal) && !Regex.IsMatch(line, @"^\[\d+:\d+\] ") && line.Trim().Length > 0)
+                    output.Add(line.Trim());
+            });
+            logFile.WriteLine($"exit code {code}");
+        }
+        // 0: all there, 2: some missing (installed during the build); anything else: the check
+        // itself failed, and what it printed says nothing about the tools.
+        var checkFailed = code != 0 && code != 2;
         ToolRows.Children.Clear();
         ToolRows.Children.Add(ToolRow("Tool", "Status", "Download", header: true, missing: null));
         double totalMb = 0;
@@ -280,19 +300,37 @@ public partial class MainWindow : Window
             var isMissing = hit.Key != null;
             if (!isMissing && tool.Name == WingetName)
                 continue;
+            if (checkFailed && !isMissing)
+            {
+                ToolRows.Children.Add(ToolRow(tool.Name, "Not checked", "—", false, true, tool.Detail));
+                continue;
+            }
             ToolRows.Children.Add(ToolRow(isMissing ? hit.Key! : tool.Name, isMissing ? "Missing" : "Installed", isMissing ? hit.Value : "—", false, isMissing, tool.Detail));
             if (isMissing)
                 totalMb += SizeMb(hit.Value);
         }
         needsInstall = missing.Count > 0;
         missingTools = missing.Keys.ToList();
-        DownloadTotal.Text = needsInstall ? (totalMb >= 1000 ? $"about {totalMb / 1000:0.0} GB" : $"about {totalMb:0} MB") : "nothing";
+        DownloadTotal.Text = checkFailed ? "?" : needsInstall ? (totalMb >= 1000 ? $"about {totalMb / 1000:0.0} GB" : $"about {totalMb:0} MB") : "nothing";
         var drive = new DriveInfo(System.IO.Path.GetPathRoot(Paths.Root) ?? "C:\\");
         FreeLabel.Text = $"Free on {drive.Name.TrimEnd('\\')}";
         FreeSpace.Text = drive.IsReady ? $"{drive.AvailableFreeSpace / 1e9:0} GB" : "?";
         ToolsContinue.Content = needsInstall ? "Install and continue" : "Continue";
-        ToolsNote.Visibility = needsInstall ? Visibility.Visible : Visibility.Collapsed;
-        ToolsContinue.IsEnabled = code == 0 || code == 2; // 2: some missing (installed during the build)
+        if (checkFailed)
+        {
+            ToolsNote.Text = $"The check of the build tools stopped with an error (exit code {code}), so setup cannot go on: "
+                + (failure ?? output.FirstOrDefault() ?? "no message.")
+                + " Click \u201cCheck again\u201d, and if it stays, \u201cReport a problem\u201d: its zip has the whole message.";
+            ToolsNote.Foreground = new SolidColorBrush(Color.FromRgb(0xF0, 0xC9, 0x87));
+        }
+        else
+        {
+            ToolsNote.Text = ToolsNoteText;
+            ToolsNote.Foreground = (Brush)FindResource("Faint");
+        }
+        ToolsNote.Visibility = needsInstall || checkFailed ? Visibility.Visible : Visibility.Collapsed;
+        ToolsReport.Visibility = checkFailed ? Visibility.Visible : Visibility.Collapsed;
+        ToolsContinue.IsEnabled = !checkFailed;
         Shot("2-tools");
         if (auto != null && Environment.GetEnvironmentVariable("FALENA_SETUP_AUTO_EXIT") == "tools")
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, Close);
@@ -338,6 +376,10 @@ public partial class MainWindow : Window
         var v = double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
         return m.Groups[2].Value.Equals("GB", StringComparison.OrdinalIgnoreCase) ? v * 1000 : v;
     }
+
+    // The tools page's note when nothing went wrong (the XAML text; an error replaces it).
+    string? toolsNoteText;
+    string ToolsNoteText => toolsNoteText ??= ToolsNote.Text;
 
     UIElement ToolRow(string name, string status, string size, bool header, bool? missing, string detail = "")
     {
