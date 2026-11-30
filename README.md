@@ -41,7 +41,7 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
-- **Text-to-speech**: dialogue lines that have no voice clip can be read aloud with a Windows
+- **Text-to-speech** (preview): dialogue lines that have no voice clip can be read aloud with a Windows
   voice (PC Settings > Read dialogue aloud).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
@@ -89,9 +89,9 @@ folder, used only by the build. It asks first.
 6. Press **Play**.
 
 The setup downloads this project's files into `%LOCALAPPDATA%\Falena-Reborn\game` and builds the
-game there. Run it again at any time to rebuild, change the disc or collect logs. Its *Report a problem*
-button saves the logs to a zip on your Desktop and opens a bug report on this project's page with
-your version and PC filled in; drag the zip into the report.
+game there. Run it again at any time to rebuild, change the disc or collect logs. Its *Report a
+problem* button saves the logs (and the newest crash reports) to a zip on your Desktop and opens a
+bug report on this project's page with your version and PC filled in; drag the zip into the report.
 
 **From a clone instead:** with Git and Python 3.11+ installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
@@ -121,12 +121,12 @@ PS2: progress since your last save is lost when you quit.
 dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
-**Text-to-speech:** with *Read dialogue aloud* on (PC Settings), dialogue the game does not voice
+**Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings), dialogue the game does not voice
 is read with an English Windows voice, the speaker's name first when it changes. *Unvoiced scenes*
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
-between voiced ones in cutscenes. Windows
-in another language may need one added: Settings > Time & language > Speech > Add voices, English. Voiced lines are left to the game's voices; the
-next line, or a movie starting, stops the one being read.
+between voiced ones in cutscenes. Voiced lines are left to the game's voices; the next line, or a
+movie starting, stops the one being read. Windows in another language may need an English voice
+added: Settings > Time & language > Speech > Add voices, English.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,

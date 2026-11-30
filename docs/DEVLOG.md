@@ -8243,8 +8243,8 @@ reach (a state loaded inside a scene, text shown by other commands).
 inside the scene, so the scene came from the clips), the Lordlake flashback's script scanned at
 load (`ev056_0_000_00r00.rom: voice-acted`) and its lines decided from it, each before its clip
 arrived (-3 to -12 s for the previous clip). `speech-script-talgeyl-2176`: the field lines marked
-unvoiced and read. Not yet seen: an unvoiced scene's script scanned at its load (the probes start
-from states inside scenes).
+unvoiced and read. (An unvoiced scene's script scanned at its load: seen later on the boat,
+`speech-boat-2177`, and in `speech-boat-deck-2187`, below.)
 
 **Movies and more scenes.**
 - A movie that starts while a line is being read stops it, when the line was shown more than 1 s
@@ -8288,3 +8288,36 @@ The v0.1.0 setup exe downloads the source of its own tag (`SourceDownload.Ref`),
 fix only from a new release: **v0.1.1** (2026-11-30), v0.1.0 plus this change only, on the branch
 `release/0.1` (commit `f486dd3`, tag `v0.1.1`); the tag's workflow built the draft release, which
 the user published (`FalenaRebornSetup.exe`, `FalenaReborn-v0.1.1-Windows-x64.zip`).
+
+## Smoke test before v0.2.0 (2026-11-30)
+
+`tools/smoke.sh` on main `8b89c23` (text-to-speech, the switch-read fixes, build jobs, toolchain
+pin), with the switches players get: all five scenes passed. Title 59.93 flips/s
+(`smoke-title-2182`), street 29.97 (`smoke-street-2183`), battle 59.93 (`smoke-battle-2184`), movie
+29.97 (`smoke-movie-2185`), memory card save 29.97 (`smoke-memcard-2186`); no missing translated
+function or unhandled RPC, sound in the street and battle. Captures against the references stored
+2026-11-28 (PSNR, pass at 18 dB): title 51.4, street 47.9, battle 30.8, movie identical, memory
+card 37.5. The memory card was restored afterwards (`mc0` unchanged, no `mc0.smoke-backup` left).
+
+## Clean-PC build before v0.2.0 (2026-11-30)
+
+Windows Sandbox (Windows 11 26100, 16 CPUs, 32 GB, no winget, Git or Python), the harness of
+"Pinned toolchain" (`private/attempts/sandbox-v020-run12`, with `runner.ps1`): a setup exe built
+from main (self-contained .NET 6 publish) and main's source at `8b89c23` (`git archive`), the
+US disc. Setup exited 0 after 26:31: tools 0:00-4:47 (winget, portable Git, Python 3.12.10, Build
+Tools 2026 18.12 with MSVC 14.51), `Build jobs: 14`, recompiler 7:12-8:31 (cl 19.51.36263 from
+`MSVC\14.51.36231`), disc and code recompile 8:31-11:08, HD pack 11:08-12:25, game compile
+12:25-26:31; the lowest free memory during the build was 22 GB. The game then started and hit the
+sandbox's GPU driver crash (`DrvPresentBuffers`, as in runs 6 and 11) and wrote its minidump
+(`crashes\FalenaReborn-....dmp`, DEVLOG "Crash dumps"). "Collect logs" ran before the game, so its
+zip holds the setup log, settings.ini and system.txt.
+
+Before v0.2.0 (`speech-boat-deck-2187`, from `pre-boat`, X every 3 s for 345 s, `SUIKODEN_AV_LOG=1`):
+three scene loads in a row, each decided from its script. The boat (`ev000_0_800_01.rom: no
+voice`) read all its lines over the movie background, the first one with `a movie started with the
+line (246 ms): reading goes on`; the harbour arrival (`ev000_0_800_00.rom: no voice`) read its 11
+lines; Ferid's welcome (`ev000_0_800_00r.rom: voice-acted`) read none, neither its voiced lines nor
+the unvoiced ones between them ("Mmm! You're looking well, my boy!", "H-Hey, that hurts, Dad!...",
+"What, this? This is nothing..."), which the clip rule alone would have read. The boat movie ended
+(`program end code`, flip 11058) and no other movie followed on this route: a full-screen movie
+starting during a line is still not seen.
