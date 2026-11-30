@@ -720,7 +720,11 @@ bool PS2Runtime::syncCoreSubsystems()
     suikoden_patch_iop_thread_sample("${CMAKE_SOURCE_DIR}/ps2xIOP")
     suikoden_patch_iop_timer_period("${CMAKE_SOURCE_DIR}/ps2xIOP")
     suikoden_patch_iop_sif_get_other_data("${CMAKE_SOURCE_DIR}/ps2xIOP")
+    if(NOT SUIKODEN_SKIP_GS_RASTER) # UPSTREAM TEST ONLY: the CPU GS renderer patches (GS area) not yet re-anchored
     suikoden_patch_gs_parallel_raster("${CMAKE_SOURCE_DIR}/ps2xRuntime")
+    else()
+    target_sources(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/upstream-test-gs-stubs.cpp")
+    endif()
     if(SUIKODEN_VU1_JIT)
         suikoden_apply_vu1_jit("${CMAKE_SOURCE_DIR}/ps2xRuntime")
     else()
@@ -743,14 +747,8 @@ bool PS2Runtime::syncCoreSubsystems()
     file(READ "${thread_source}" thread)
     suikoden_replace_once(thread "#include \"Common.h\"" "#include \"Syscalls/Common.h\"")
     suikoden_replace_once(thread "#include \"Thread.h\"" "#include \"Syscalls/Thread.h\"")
-    suikoden_replace_once(thread
-        "            const int result = ee.changePriority(id, priority, interruptSafe, oldPriority);\n            setReturnS32(ctx, result);"
-        "            const int result = ee.changePriority(id, priority, interruptSafe, oldPriority);\n            setReturnS32(ctx, result == KE_OK ? oldPriority : result);")
-    # The EE kernel returns the thread ID from a successful ResumeThread. CRI ADX
-    # wakes its server threads only when ResumeThread(id) == id (guest 0x002A43D0).
-    suikoden_replace_once(thread
-        "        const int result = ee.resumeThread(static_cast<int>(getRegU32(ctx, 4)), false);\n        setReturnS32(ctx, result);"
-        "        const int resumeId = static_cast<int>(getRegU32(ctx, 4));\n        const int result = ee.resumeThread(resumeId, false);\n        setReturnS32(ctx, result == KE_OK ? resumeId : result);")
+    # (ChangeThreadPriority returning the old priority and ResumeThread returning the thread ID,
+    # which CRI ADX relies on, are upstream's own since ccc1655; DEVLOG "Upstream move: EE runtime".)
     if(EXISTS "${patched_thread}")
         file(READ "${patched_thread}" previous_thread)
     endif()
@@ -908,11 +906,11 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "    scheduleEvent(m_eeCycle + kVBlankPeriodCycles,\n                  std::chrono::steady_clock::now() + kVBlankPeriod,\n                  EeEvent{EeEventType::VBlankStart, 0, 0});"
         "    recordNextVBlank(m_eeCycle + kVBlankPeriodCycles, std::chrono::steady_clock::now() + kVBlankPeriod);\n    scheduleEvent(m_eeCycle + kVBlankPeriodCycles,\n                  std::chrono::steady_clock::now() + kVBlankPeriod,\n                  EeEvent{EeEventType::VBlankStart, 0, 0});")
     suikoden_replace_once(scheduler
-        "                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,\n                              scheduled.hostDeadline + kVBlankPeriod,\n                              EeEvent{EeEventType::VBlankStart, 0, 0});"
-        "                recordNextVBlank(scheduled.deadlineCycle + kVBlankPeriodCycles, scheduled.hostDeadline + kVBlankPeriod);\n                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,\n                              scheduled.hostDeadline + kVBlankPeriod,\n                              EeEvent{EeEventType::VBlankStart, 0, 0});")
+        "                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,\n                              hostBase + kVBlankPeriod,\n                              EeEvent{EeEventType::VBlankStart, 0, 0});"
+        "                recordNextVBlank(scheduled.deadlineCycle + kVBlankPeriodCycles, hostBase + kVBlankPeriod);\n                scheduleEvent(scheduled.deadlineCycle + kVBlankPeriodCycles,\n                              hostBase + kVBlankPeriod,\n                              EeEvent{EeEventType::VBlankStart, 0, 0});")
     suikoden_replace_once(scheduler
-        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n"
-        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter & 1023u) == 0u)\n    {\n        const uint64_t vblankCycle = g_nextVBlankCycle.load(std::memory_order_relaxed);\n        const int64_t hostNow = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();\n        static const double hostPaceOffAt = [] { const char *v = suikodenSwitch(suikoden_switch::HOST_PACE); if (!v || v[0] != '0') return -1.0; const char *at = std::strchr(v, '@'); return at ? std::strtod(at + 1, nullptr) : 0.0; }();\n        const bool hostPace = hostPaceOffAt < 0.0 || static_cast<double>(m_vsyncTick) < hostPaceOffAt * 60.0;\n        if (hostPace && vblankCycle > m_eeCycle && hostNow >= g_nextVBlankHostNs.load(std::memory_order_relaxed))\n        {\n            uint64_t remaining = vblankCycle - m_eeCycle;\n            while (remaining > 0u)\n            {\n                const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));\n                accountCycles(step);\n                remaining -= step;\n            }\n            m_checkpointPending.store(true, std::memory_order_release);\n        }\n    }\n")
+        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    advanceGuestCycles(cycles);\n"
+        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    advanceGuestCycles(cycles);\n    if ((++g_hostPaceCounter & 1023u) == 0u)\n    {\n        const uint64_t vblankCycle = g_nextVBlankCycle.load(std::memory_order_relaxed);\n        const int64_t hostNow = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();\n        static const double hostPaceOffAt = [] { const char *v = suikodenSwitch(suikoden_switch::HOST_PACE); if (!v || v[0] != '0') return -1.0; const char *at = std::strchr(v, '@'); return at ? std::strtod(at + 1, nullptr) : 0.0; }();\n        const bool hostPace = hostPaceOffAt < 0.0 || static_cast<double>(m_vsyncTick) < hostPaceOffAt * 60.0;\n        if (hostPace && vblankCycle > m_eeCycle && hostNow >= g_nextVBlankHostNs.load(std::memory_order_relaxed))\n        {\n            uint64_t remaining = vblankCycle - m_eeCycle;\n            while (remaining > 0u)\n            {\n                const uint32_t step = static_cast<uint32_t>(std::min<uint64_t>(remaining, std::numeric_limits<uint32_t>::max()));\n                accountCycles(step);\n                remaining -= step;\n            }\n            m_checkpointPending.store(true, std::memory_order_release);\n        }\n    }\n")
     # EE time from executed instructions (DEVLOG "Forest speed: EE cycle charge"):
     # generated code adds each basic block's instruction count to
     # g_suikodenEeInstructions (tools/project.py fix_count_instructions), and a
@@ -920,8 +918,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # cycles. Code without counters (none counted since the last checkpoint) keeps
     # the flat charge. SUIKODEN_EE_COUNT=0 restores the flat charges.
     suikoden_replace_once(scheduler
-        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter"
-        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = suikodenSwitch(suikoden_switch::EE_COUNT); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n        static const uint32_t pct = [] { const char *v = suikodenSwitch(suikoden_switch::EE_CYCLE_PCT); const long p = v ? std::strtol(v, nullptr, 10) : 100; return p > 0 && p < 100 ? static_cast<uint32_t>(p) : 100u; }();\n        if (pct != 100u)\n        {\n            static uint32_t carry = 0u;\n            const uint64_t scaled = static_cast<uint64_t>(cycles) * pct + carry;\n            cycles = static_cast<uint32_t>(scaled / 100u);\n            carry = static_cast<uint32_t>(scaled % 100u);\n            if (cycles == 0u)\n                cycles = 1u;\n        }\n    }\n    accountCycles(cycles);\n    if ((++g_hostPaceCounter")
+        "bool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    advanceGuestCycles(cycles);\n    if ((++g_hostPaceCounter"
+        "uint32_t g_suikodenEeInstructions = 0;\n\nbool EeScheduler::checkpointDue(uint32_t cycles) noexcept\n{\n    {\n        static const bool counted = [] { const char *v = suikodenSwitch(suikoden_switch::EE_COUNT); return !v || v[0] != '0'; }();\n        if (counted && g_suikodenEeInstructions != 0u)\n            cycles = g_suikodenEeInstructions;\n        g_suikodenEeInstructions = 0u;\n        static const uint32_t pct = [] { const char *v = suikodenSwitch(suikoden_switch::EE_CYCLE_PCT); const long p = v ? std::strtol(v, nullptr, 10) : 100; return p > 0 && p < 100 ? static_cast<uint32_t>(p) : 100u; }();\n        if (pct != 100u)\n        {\n            static uint32_t carry = 0u;\n            const uint64_t scaled = static_cast<uint64_t>(cycles) * pct + carry;\n            cycles = static_cast<uint32_t>(scaled / 100u);\n            carry = static_cast<uint32_t>(scaled % 100u);\n            if (cycles == 0u)\n                cycles = 1u;\n        }\n    }\n    advanceGuestCycles(cycles);\n    if ((++g_hostPaceCounter")
     # Opt-in speed multiplier (SUIKODEN_SPEED=N, 1-16): host-time deadlines
     # (VBlank, alarms, timers) are compressed N times, so emulated time runs up
     # to N times faster when the host keeps up. Cycle deadlines are unchanged.
@@ -1019,6 +1017,13 @@ static void suikodenCountFrames(uint64_t dispfb1)
     if(MSVC)
         file(TO_NATIVE_PATH "${switch_header}" switch_header_native) # (cl misreads /FI//server/...)
         target_compile_options(ps2_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${switch_header_native}>")
+        # Upstream ccc1655's gs_cpu_backend.cpp and ps2_gs_memory.cpp mark helpers
+        # __attribute__((always_inline)) with no MSVC fallback (its headers use __forceinline under
+        # _MSC_VER): an inlining hint only, defined away by a force-included header (DEVLOG "Upstream move:
+        # EE runtime"; neither COMPILE_DEFINITIONS nor cl's /D take a function-style macro).
+        get_filename_component(gcc_attributes "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/msvc-gcc-attributes.h" ABSOLUTE)
+        file(TO_NATIVE_PATH "${gcc_attributes}" gcc_attributes_native)
+        target_compile_options(ps2_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${gcc_attributes_native}>")
     else()
         target_compile_options(ps2_runtime PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${switch_header}>")
     endif()

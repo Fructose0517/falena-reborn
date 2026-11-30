@@ -43,7 +43,7 @@ function(suikoden_patch_dma_chain_log runtime_root)
                     m_ioRegisters[channelBase + 0x30] = tagAddr;
 ]=])
     suikoden_replace_once(memory
-        "    const uint32_t mode = (chcr >> 2u) & 0x3u;\n    if (mode != 0u)\n        return false;\n"
+        "    const uint32_t mode = (chcr >> 2u) & 0x3u;\n    if (mode == 1u && channelBase == kSprToChannel)\n"
         [=[    const uint32_t mode = (chcr >> 2u) & 0x3u;
     {
         static const bool logSpr = [] { const char *v = suikodenSwitch(suikoden_switch::DMA_LOG); return v && v[0] == '1'; }();
@@ -52,10 +52,9 @@ function(suikoden_patch_dma_chain_log runtime_root)
                          channelBase == kSprFromChannel ? "fromSPR" : "toSPR", mode,
                          m_ioRegisters[channelBase + 0x10u], m_ioRegisters[channelBase + 0x80u] & 0x3FF0u,
                          m_ioRegisters[channelBase + 0x20u] & 0xFFFFu, m_ioRegisters[channelBase + 0x30u],
-                         mode != 0u ? " UNSUPPORTED-MODE" : "");
+                         mode != 0u && !(mode == 1u && channelBase == kSprToChannel) ? " UNSUPPORTED-MODE" : "");
     }
-    if (mode != 0u)
-        return false;
+    if (mode == 1u && channelBase == kSprToChannel)
 ]=])
     # GS-record ordering markers (tools/cmake/gs-packet-record.cmake).
     suikoden_replace_once(memory "#include <atomic>\n#include <cstdio>\n"
@@ -298,6 +297,14 @@ void PS2Memory::resetEeTimers() noexcept
     {
         return 0u;
     }
+    try
+    {
+        m_ipu.advance(eeCycles);
+        serviceIpuDma();
+    }
+    catch (...)
+    {
+    }
 
     constexpr uint32_t kGifStat = 0x10003020u;
     constexpr uint32_t kGifFqcMask = 0x1F000000u;
@@ -307,6 +314,20 @@ void PS2Memory::resetEeTimers() noexcept
 ]=]
         [=[uint32_t PS2Memory::advanceEeTimers(uint64_t eeCycles) noexcept
 {
+    // Upstream's IPU (hardware MPEG decoder) steps with every call, outside the timer batch
+    // below: its output latency is counted in EE cycles (DEVLOG "Upstream move: EE runtime").
+    if (eeCycles != 0u)
+    {
+        try
+        {
+            m_ipu.advance(eeCycles);
+            if (m_ipu.outputBytes() != 0u) // (a map lookup per call otherwise; Suikoden V's movies use the
+                serviceIpuDma();           // MPEG HLE, not the IPU: a zero-length fromIPU transfer waits for output)
+        }
+        catch (...)
+        {
+        }
+    }
     constexpr uint32_t kGifStat = 0x10003020u;
     constexpr uint32_t kGifFqcMask = 0x1F000000u;
     if (eeCycles != 0u && g_suikodenGifFqcSet)

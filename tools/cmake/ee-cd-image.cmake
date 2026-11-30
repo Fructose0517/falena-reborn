@@ -20,11 +20,13 @@ function(suikoden_patch_ee_cd_image runtime_root)
     suikoden_replace_once(cd
         "#include \"CD.h\""
         "#include \"CD.h\"\n#include \"iop-iso-search.h\"\n#include \"disc-voices.h\"\n#include <atomic>\n#include <cstdlib>\n#include <mutex>\nextern std::atomic<uint64_t> g_suikodenFlipCount;\nvoid suikodenMovieHdCdRead(uint32_t lbn, uint32_t sectors);\nuint32_t suikodenMovieSwapLbn(uint32_t lbn);")
+    # Every disc read goes through suikodenReadCdSectors: sceCdRead, sceCdStRead, the streaming
+    # read and (upstream ccc1655) sceCdReadIOPm, which reads into IOP memory.
     string(REGEX MATCHALL "readCdSectors\\(" calls "${cd}")
     list(LENGTH calls count)
-    if(NOT count EQUAL 3)
+    if(NOT count EQUAL 4)
         if(SUIKODEN_PATCH_CHECK) # (tools/check-upstream.ps1: report it and check the patches after it)
-            message(STATUS "[PATCHCHECK] patching cd: ${count} readCdSectors calls in CD.cpp, expected 3")
+            message(STATUS "[PATCHCHECK] patching cd: ${count} readCdSectors calls in CD.cpp, expected 4")
             set_property(GLOBAL APPEND PROPERTY SUIKODEN_PATCH_FAILURES "cd: readCdSectors calls")
             return()
         endif()

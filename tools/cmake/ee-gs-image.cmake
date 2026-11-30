@@ -9,12 +9,8 @@
 function(suikoden_patch_ee_gs_image runtime_root)
     set(stubs "${runtime_root}/src/lib/Kernel/Stubs")
     file(READ "${stubs}/GS.cpp" gs)
-    suikoden_replace_once(gs
-        "        uint32_t dbp = (static_cast<uint32_t>(img.vram_addr) * 2048u) / 256u;"
-        "        uint32_t dbp = static_cast<uint32_t>(img.vram_addr); // block address (word / 64)")
-    suikoden_replace_once(gs
-        "        uint32_t sbp = (static_cast<uint32_t>(img.vram_addr) * 2048u) / 256u;"
-        "        uint32_t sbp = static_cast<uint32_t>(img.vram_addr); // block address (word / 64)")
+    # (The block-address fix of sceGsExecLoadImage/StoreImage is upstream's own since ccc1655;
+    # DEVLOG "Upstream move: EE runtime".)
     # Frame interpolation's frame boundary (DEVLOG "Frame interpolation from GS packets"): the
     # game swaps display buffers through sceGsSwapDBuffDc; each swap ends a frame.
     string(FIND "${gs}" "        applyGsDispEnv(runtime, db.disp[which]);\n" swap_at)
