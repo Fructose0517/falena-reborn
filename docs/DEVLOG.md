@@ -8333,3 +8333,90 @@ read both discs exactly as 1.14 did), so the release workflow was their first ru
 Falena Reborn is listed on RecompLauncher (recomplauncher.com/game/falena-reborn); the README has
 its official badge. Still open in ROADMAP section 5: the PS2Recomp upstream move and the Proton
 check (a Linux contributor was asked to test and send logs, GitHub issue #3).
+
+## Upstream move: the recompiler (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+First area of the move to upstream main `ccc1655`. Upstream's `ps2_recomp` and `ps2_analyzer` were
+built on Linux from the work checkout (`private/upstream/PS2Recomp`, `build/upstream-tools`) and run
+with the exact configuration of our current tree (`private/config/suikoden5.toml`, the merged
+instruction ranges; hashes as in `private/generated/provenance.json`), next to the pinned tools, into
+`private/upstream/recomp-diff/` (upstream-recomp-2193).
+
+- **Our pipeline reproduces the build.** Pinned output plus `fix_generated_tree` is byte-identical to
+  `private/generated` (0 files differ), so the comparison starts from what players compile.
+- **Two of our rewrites become no-ops.** On upstream's output `fix_r5900_sqrt` changes 0 sites (45
+  on the pinned output) and `fix_r5900_sign_branches` 0 (4,941): upstream reads SQRT.S from ft and
+  tests sign branches on 64 bits (`GPR_S64`). The same holds for all 17 overlays. `audit_fpu.py`
+  finds every COP1 instruction correct in upstream's raw output.
+- **Two are still needed.** MOVZ/MOVN (1,020 sites, upstream still copies 128 bits) and PHMADH (12)
+  are rewritten as before: candidates to offer upstream.
+- **What upstream adds: every branch target is a resume point.** With both trees fixed, the only
+  differences are 14,964 new `case ...: goto label_...` entries (385 functions gain an entry
+  `switch (ctx->pc)`), the same number of new function-table entries in `register_functions.cpp`
+  (238,048 before), and 41 new labels where a block counter moves by one line. Overlays: the same,
+  and each overlay table grows by up to two slots. Generated code is otherwise identical.
+- **In game.** The dev build compiled with upstream's translated tree (our runtime unchanged) passed
+  the player smoke test: title 59.93, street 29.97, battle 59.94, movie 29.97 and memory card
+  29.97 flips/s, sound, captures within the references (smoke-*-2188..2192), the same frame rates as
+  before v0.2.0 (smoke-*-2182..2186). Our tree was restored afterwards (backup
+  `private/upstream/generated-pinned-backup`, identical after the restore) and rebuilt; its
+  states load again without the switch (smoke-street-2194).
+- **Save states.** The code fingerprint (DEVLOG "Save states tied to their build") hashed every
+  guest address with a table entry, so the new resume points change it. The smoke runs above set
+  `SUIKODEN_STATE_ANY_BUILD=1` as a precaution; they did not need it: none of the 29 states in
+  `private/states/` has a CODE section (all predate it) and they load in any build. Only states saved
+  since 2026-11-29 carry one (three test states found, stagec-state-2123/2125, plus any quick-resume
+  state). The fingerprint now covers function starts only (next section).
+
+For the move: keep `fix_r5900_sqrt` and `fix_r5900_sign_branches` as checks that fail if upstream's
+translation regresses (they rewrite nothing on upstream's output), keep MOVZ/MOVN and PHMADH.
+
+## Setup stopped on a broken Python (2026-11-30, RecompLauncher report)
+
+A RecompLauncher user (v0.1.0, Windows 11 26H2, Ryzen 7 8700G, RTX 4080 SUPER) saw setup stop at
+"Checking the build tools" with `py.exe : Could not find platform independent libraries <prefix>`
+(`setup.ps1` line 172, `NativeCommandError`), exit code 1.
+
+- **Cause.** `Find-Python` ran each candidate (`py -3`, then `python`) with `2>$null` while the
+  script runs under `$ErrorActionPreference = "Stop"`. Windows PowerShell 5.1 turns every
+  redirected stderr line of a native program into an error record, and "Stop" makes it terminating:
+  a Python that only prints a warning, or fails, ended setup instead of being skipped. That
+  message comes from a Python that cannot find its standard library, most often because
+  `PYTHONHOME` (or `PYTHONPATH`) left by another program points elsewhere, or a broken install.
+- **Fix (`setup.ps1`).** `Find-Python` runs each candidate under "Continue" inside try/catch,
+  checks that it printed an existing path and the version test, and otherwise writes
+  "Skipping <exe>: not a working Python 3.11 or newer" and tries the next (then setup installs the
+  pinned Python as for a PC without one). Setup also removes `PYTHONHOME` and `PYTHONPATH` from its
+  own process (the build it starts inherits that), saying "Ignoring PYTHONHOME for the build.";
+  the user's Windows settings are not changed.
+- **Evidence** (`private/attempts/setup-python-stderr-01/`, Windows PowerShell 5.1, `PYTHONHOME`
+  set to a missing folder): the old line throws (`Python path configuration:`); the new
+  `Find-Python` skips `py.exe` and `python.exe` and returns nothing; with `PYTHONHOME` removed it
+  returns `C:\Python314\python.exe`. The whole of `setup.ps1` parses. Not run end to end on a PC
+  with a broken Python, and not confirmed by the reporter yet.
+
+## Save-state fingerprint on function starts (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+A state's CODE section (DEVLOG "Save states tied to their build") hashed every guest address with a
+function-table entry, so upstream's translator, which only adds resume points inside functions
+(previous section), would have refused every state saved since 2026-11-29 although they stay valid:
+resume points only add ways in. The fingerprint now covers the function starts only:
+`tools/cmake/savestate.cmake` reads the generated `ps2_recompiled_functions.h` at configure time (one
+declaration per translated function, the start address in its name), hashes the sorted addresses
+(SHA-256, first 64 bits) and passes it to `runtime/suikoden5_savestate.cpp` as
+`SUIKODEN_CODE_STARTS_HASH`. That file skips the precompiled header, so a recompile that changes the
+declarations reconfigures and rebuilds that one file. Overridden functions do not change it (the
+runtime table, which overrides edit, is no longer read), and saving no longer waits for the 0.7 s
+table walk.
+
+Our tree and upstream's (`ccc1655`) give the same value, `0x3aca5db8bb5ed990` (13,437 functions in
+both headers). Checks with the dev build:
+- a state saved now carries `0x3aca5db8bb5ed990` and loads (fp-save-2195, fp-load-2196);
+- a state with the old fingerprint of this build (stagec-state-2125 `codetest2`) still loads, with
+  `[STATE] state with this build's old code fingerprint (0x611e2e9987f63755, now ...): loaded`
+  (fp-load-2197): the old walk is kept for that case only, so a v0.2.0 player's quick-resume state
+  survives an update that recompiles the same code;
+- a state with a wrong value (stagec-state-2123 `codebad`) is still refused (fp-load-2198).
+
+Not run: loading a state saved by this build into a build of upstream's generated code (the two
+builds would compute the same define from identical declarations).

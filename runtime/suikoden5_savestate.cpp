@@ -85,25 +85,37 @@ namespace
                (static_cast<uint32_t>(static_cast<uint8_t>(c)) << 16u) | (static_cast<uint32_t>(static_cast<uint8_t>(d)) << 24u);
     }
 
-    // Which guest addresses have a translated function (DEVLOG "Save states tied to their build"):
-    // a state stores resume PCs and return addresses into the translated code, and a recompile with
-    // other address lists can leave them without an entry point. States record this hash in a CODE
-    // section; one from another code build is refused (SUIKODEN_STATE_ANY_BUILD=1, a debug switch,
-    // loads it anyway). States written before 2026-11-29 have no CODE section and still load.
-    // Walking the 1.8 million slots takes ~0.7 s, so it starts on a background thread with the
-    // first dispatcher hook (startCodeFingerprint) and a save or load only waits if it comes sooner.
-    std::shared_future<uint64_t> &codeFingerprintFuture()
+    // Which guest functions the build translated (DEVLOG "Save states tied to their build"): a state
+    // stores resume PCs and return addresses into the translated code, and a recompile with other
+    // address lists can leave them without an entry point. States record this hash in a CODE section;
+    // one from another code build is refused (SUIKODEN_STATE_ANY_BUILD=1, a debug switch, loads it
+    // anyway). States written before 2026-11-29 have no CODE section and still load.
+    // The hash covers the function starts only (SUIKODEN_CODE_STARTS_HASH, from the generated
+    // ps2_recompiled_functions.h at configure time, tools/cmake/savestate.cmake): a translator that
+    // adds resume points inside functions (upstream PS2Recomp registers every branch target) only
+    // adds ways in, so states stay valid (DEVLOG "Save-state fingerprint on function starts").
+#ifndef SUIKODEN_CODE_STARTS_HASH
+#error "SUIKODEN_CODE_STARTS_HASH comes from tools/cmake/savestate.cmake"
+#endif
+    constexpr uint64_t codeFingerprint() { return SUIKODEN_CODE_STARTS_HASH; }
+
+    // The fingerprint states carried from 2026-11-29 to 2026-11-30: every guest address with a table
+    // entry (resume points included). Still accepted when it matches this build, so a v0.2.0
+    // player's quick-resume state loads after an update that recompiles the same code. Walking the
+    // 1.8 million slots takes ~0.7 s, so it starts on a background thread with the first dispatcher
+    // hook (startLegacyCodeFingerprint) and is only waited for when a state carries another value.
+    std::shared_future<uint64_t> &legacyCodeFingerprintFuture()
     {
         static std::shared_future<uint64_t> future;
         return future;
     }
-    void startCodeFingerprint(PS2Runtime &runtime)
+    void startLegacyCodeFingerprint(PS2Runtime &runtime)
     {
         static std::once_flag once;
         std::call_once(once, [&runtime] {
             // (a thread and a promise: MSVC's std::async needs the Concurrency Runtime, not linked)
             auto promise = std::make_shared<std::promise<uint64_t>>();
-            codeFingerprintFuture() = promise->get_future().share();
+            legacyCodeFingerprintFuture() = promise->get_future().share();
             std::thread([&runtime, promise] {
                 uint64_t h = 1469598103934665603ull;
                 for (uint32_t address = 0x00100000u; address < 0x00800000u; address += 4u)
@@ -116,10 +128,10 @@ namespace
             }).detach();
         });
     }
-    uint64_t codeFingerprint(PS2Runtime &runtime)
+    uint64_t legacyCodeFingerprint(PS2Runtime &runtime)
     {
-        startCodeFingerprint(runtime);
-        return codeFingerprintFuture().get();
+        startLegacyCodeFingerprint(runtime);
+        return legacyCodeFingerprintFuture().get();
     }
 
     // "": the state's code matches this build (or it predates CODE sections); else why not.
@@ -128,8 +140,19 @@ namespace
         if (!codeSection)
             return {};
         ps2x::StateReader code(codeSection, size);
-        if (code.u64() == codeFingerprint(runtime) || suikodenSwitchIs(suikoden_switch::STATE_ANY_BUILD, "1"))
+        const uint64_t stored = code.u64();
+        if (stored == codeFingerprint() || suikodenSwitchIs(suikoden_switch::STATE_ANY_BUILD, "1"))
             return {};
+        if (stored == legacyCodeFingerprint(runtime))
+        {
+            static std::once_flag note;
+            std::call_once(note, [&runtime] {
+                std::fprintf(stderr, "[STATE] state with this build's old code fingerprint (0x%016llx, now 0x%016llx): loaded\n",
+                             static_cast<unsigned long long>(legacyCodeFingerprint(runtime)),
+                             static_cast<unsigned long long>(codeFingerprint()));
+            });
+            return {};
+        }
         return "state made by a build with other translated code (a recompile since): load it in that build, "
                "or make a new state";
     }
@@ -1033,7 +1056,7 @@ struct PS2StateAccess
             info.u64(layoutFingerprint());
             info.u64(scheduler.m_vsyncTick);
         }
-        section(tag('C', 'O', 'D', 'E')).u64(codeFingerprint(runtime));
+        section(tag('C', 'O', 'D', 'E')).u64(codeFingerprint());
         saveMemory(runtime, section(tag('E', 'E', 'M', 'M')));
         saveKernel(runtime, section(tag('E', 'E', 'K', 'N')));
         saveScheduler(scheduler, section(tag('S', 'C', 'H', 'D')));
@@ -1363,7 +1386,7 @@ struct PS2StateAccess
     static void hook(EeScheduler &scheduler)
     {
         PS2Runtime &runtime = scheduler.m_runtime;
-        startCodeFingerprint(runtime); // (once; a background thread)
+        startLegacyCodeFingerprint(runtime); // (once; a background thread, for states saved before 2026-11-30)
         static const std::string loadPath = [] { const char *v = suikodenSwitch(suikoden_switch::LOAD_STATE); return std::string(v ? v : ""); }();
         // The quit dialog pauses the game (EE and, through EE cycles, the IOP) while it is open.
         // The VBlank deadlines are chained in host time: they move by the pause, or the scheduler

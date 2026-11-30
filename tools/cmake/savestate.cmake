@@ -81,6 +81,27 @@ function(suikoden_setup_savestate runtime_root iop_root)
         INCLUDE_DIRECTORIES "${runtime_root}/src/lib;${iop_root}/src;${iop_root}/src/emulator;${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/savestate"
         SKIP_PRECOMPILE_HEADERS ON)
 
+    # The code fingerprint states carry (runtime/suikoden5_savestate.cpp, DEVLOG "Save-state
+    # fingerprint on function starts"): the start address of every translated function, read from
+    # the generated declarations, hashed at configure time. Resume points inside functions are left
+    # out, so a translator that registers more of them keeps old states valid. A recompile that
+    # changes the declarations reconfigures (CMAKE_CONFIGURE_DEPENDS) and rebuilds only this file.
+    set(declarations "${SUIKODEN_GENERATED_DIR}/ps2_recompiled_functions.h")
+    file(STRINGS "${declarations}" starts REGEX "^void [A-Za-z0-9_]+_0x[0-9a-f]+\\(")
+    list(TRANSFORM starts REPLACE "^void [A-Za-z0-9_]+_0x([0-9a-f]+)\\(.*$" "\\1")
+    list(LENGTH starts count)
+    if(count LESS 1000)
+        message(FATAL_ERROR "savestate: only ${count} function starts in ${declarations}")
+    endif()
+    list(SORT starts)
+    list(JOIN starts "," joined)
+    string(SHA256 digest "${joined}")
+    string(SUBSTRING "${digest}" 0 16 digest)
+    set_property(SOURCE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_savestate.cpp"
+        TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_DEFINITIONS "SUIKODEN_CODE_STARTS_HASH=0x${digest}ull")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${declarations}")
+    message(STATUS "Save-state code fingerprint: ${count} function starts, 0x${digest}")
+
     # State that lives inside .cpp files: serialized by appendices in the same TU.
     set(appendix "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/savestate")
     suikoden_ss_append(ps2_iop "(^|/)(suikoden_[a-z0-9_]*)?iop_emulator\\.cpp$" "${appendix}/iop_emulator.inc" OPEN)
