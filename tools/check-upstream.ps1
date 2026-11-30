@@ -13,19 +13,23 @@
 #       upstream file or class with the same name as one we add; about 15 minutes)
 #   powershell ... -File tools\check-upstream.ps1 -Checkout DIR   (an existing, already patched
 #       checkout, e.g. one being re-anchored: steps 1 and 2 are skipped)
+#   powershell ... -File tools\check-upstream.ps1 -Private DIR   (the generated code and game files
+#       from another checkout's private/ folder, e.g. when this one is a git worktree)
 #
 # Exit code 0 when everything applies. Run it monthly or before moving ps2recomp-revision.txt.
 param(
     [string]$Ref = "main",
     [switch]$Keep, # keep the temporary checkout and build directory
     [string]$Checkout = "", # use this checkout as it is (no clone, no patch series)
-    [switch]$Compile # 4. compile and link after the configure
+    [switch]$Compile, # 4. compile and link after the configure
+    [string]$Private = "" # private/ folder with generated/ and game/ (default: this checkout's)
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
 $local = Join-Path $root "external\PS2Recomp"
+if (-not $Private) { $Private = Join-Path $root "private" }
 $work = Join-Path ([IO.Path]::GetTempPath()) "falena-upstream-check"
 $build = Join-Path $work "build"
 if (Test-Path $work) { Remove-Item -Recurse -Force $work }
@@ -76,8 +80,8 @@ $options = @(
     "-S", $checkout, "-B", $build, "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=$ninja",
     "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF", "-DPS2X_BUILD_RECOMP=OFF", "-DPS2X_BUILD_ANALYZER=OFF",
     "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'cmake\runtime-integration.cmake')",
-    "-DSUIKODEN_GENERATED_DIR=$(Join-Path $root 'private\generated')",
-    "-DSUIKODEN_ELF=$(Join-Path $root 'private\game\SLUS_212.91')",
+    "-DSUIKODEN_GENERATED_DIR=$(Join-Path $Private 'generated')",
+    "-DSUIKODEN_ELF=$(Join-Path $Private 'game\SLUS_212.91')",
     "-DPS2X_ENABLE_SCCACHE=OFF", "-DSUIKODEN_PATCH_CHECK=ON",
     # (the generated code was made with the pinned revision; this run only tests the patches)
     "-DSUIKODEN_REVISION=$pinned"
@@ -92,6 +96,9 @@ $checks = @($output | Select-String -Pattern '\[PATCHCHECK\] (patching .*)$' | F
 $failed += $checks | ForEach-Object { "build-copy patch: $_" }
 $errors = @($output | Select-String -Pattern 'CMake Error' | Where-Object { $_ -notmatch 'PATCHCHECK' })
 $applied = @($output | Select-String -Pattern 'every build-copy patch applies').Count -gt 0
+# (the deferred summary also prints when the configure stopped at another error first, so that
+# run checked only the patches reached before it: count the error as a failure)
+$failed += $errors | Select-Object -First 3 | ForEach-Object { "configure error: $("$_".Trim())" }
 
 # 4. Compile and link (only when the configure finished: a stale patch already explains errors).
 if ($Compile -and $failed.Count -eq 0 -and $applied) {

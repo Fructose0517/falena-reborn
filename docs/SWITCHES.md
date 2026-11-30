@@ -59,7 +59,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (167): developer diagnostics and workarounds
+## Debug (166): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -150,7 +150,6 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_UV_TEX` | 0: texture-coordinate pairing for every texture, not only those drawn mostly by unpaired packets (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_UV_TOL` | SUIKODEN_INTERP_UV_TOL=0 for exact keys. (runtime/suikoden5_interp.cpp) |
 | `SUIKODEN_IOP_DELAY_LATENCY` | SUIKODEN_IOP_DELAY_LATENCY=0 restores that. (tools/cmake/iop-thread-sample.cmake) |
-| `SUIKODEN_IOP_RPC_PRIORITY` | SUIKODEN_IOP_RPC_PRIORITY=0 restores the immediate call. (tools/cmake/iop-cd-buffer.cmake) |
 | `SUIKODEN_IOP_SAMPLE` | SUIKODEN_IOP_SAMPLE=1 the IOP kernel prints every thread's state, entry, PC/RA and wait object, plus semaphore and event-flag values, roughly every two emulated seconds, plus the words at SUIKODEN_IOP_WATCH addresses. (tools/cmake/iop-thread-sample.cmake) |
 | `SUIKODEN_IOP_WATCH` | SUIKODEN_IOP_WATCH="0x8D66C,0x..." prints IOP words at those addresses. (tools/cmake/iop-thread-sample.cmake) |
 | `SUIKODEN_IRQ_REPORT` | SUIKODEN_IRQ_REPORT=1): every two host seconds, the queued guest invocations (interrupt callbacks deferred while COP0 Status masks them) and every thread's state, COP0 Status and invocation depth. (tools/cmake/runtime-integration.cmake) |

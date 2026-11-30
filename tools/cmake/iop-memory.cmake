@@ -1,24 +1,14 @@
-# IopMemory::allocate searched next-fit from a cursor that never moves back, so
-# freeAllocation released blocks that were never reused. The game frees and
-# reallocates its CRI buffers when it reloads CRI_ADXI.IRX after the intro movie;
-# the second sceSifAllocIopHeap(0x41040) then ran past the 2 MiB IOP RAM.
-# Search first-fit from the heap base instead (IOP sysmem allocates bottom-up).
-# Also paces SPU2 AutoDMA completions; see below.
+# IOP memory build copy: the opt-in SPU2 access log. (The first-fit allocator and the
+# SPU2 AutoDMA pacing that started this file are covered by upstream since the move;
+# see below.)
 function(suikoden_patch_iop_memory iop_root)
     set(source "${iop_root}/src/emulator/core/iop_memory.cpp")
     set(output "${CMAKE_BINARY_DIR}/suikoden_iop_memory.cpp")
     file(READ "${source}" memory)
-    suikoden_replace_once(memory
-        "        uint32_t candidate = alignUp(m_heapCursor, alignment);"
-        "        uint32_t candidate = alignUp(HeapBase, alignment);")
-    # SPU2 AutoDMA (core ADMAS at 0x1F9001B0 / 0x1F9005B0 non-zero) is consumed at
-    # playback rate: 48 kHz stereo 16-bit = 192,000 bytes/s, i.e. 192 IOP cycles per
-    # byte. Completing each 2,048-byte CRI ADX transfer after words*2 cycles raised
-    # an interrupt storm that kept ADX thread #18 (priority 39) running and starved
-    # SSM's startup thread. Ordinary SPU2 RAM transfers keep the short delay.
-    suikoden_replace_once(memory
-        "        m_dmaStart = DmaStart{\n            secondCore ? kDmaSpu1Irq : kDmaSpu0Irq,\n            std::max<uint64_t>(transferWords * 2u, 64u),\n        };"
-        "        uint32_t autoDmaStatus = 0u;\n        if (const auto admas = m_hardware.find(secondCore ? 0x1F9005B0u : 0x1F9001B0u); admas != m_hardware.end())\n            autoDmaStatus = admas->second & 0xFFFFu;\n        constexpr uint64_t kIopCyclesPerAutoDmaByte = 192u;\n        m_dmaStart = DmaStart{\n            secondCore ? kDmaSpu1Irq : kDmaSpu0Irq,\n            autoDmaStatus != 0u ? transferWords * 4u * kIopCyclesPerAutoDmaByte\n                                : std::max<uint64_t>(transferWords * 2u, 64u),\n        };")
+    # (Two fixes were dropped with the upstream move, DEVLOG "Upstream move: IOP kernel and RPC":
+    # first-fit allocation from the heap base is upstream's own now, and SPU2 AutoDMA completions are
+    # paced by upstream's SPU2 model at its block boundaries; our pacing of them, after
+    # words * 4 * 192 cycles, is decided with the SPU2 area.)
     # Opt-in SPU2 access log (SUIKODEN_SPU_LOG=1): every 2 host seconds, the
     # number of SPU2 DMA starts per core (AutoDMA or not) and the most-read SPU2
     # register addresses with their current value, to see whether audio

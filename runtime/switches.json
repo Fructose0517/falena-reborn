@@ -241,7 +241,6 @@
   {"name": "SUIKODEN_INTERP_UV_TEX", "tier": "debug", "about": "0: texture-coordinate pairing for every texture, not only those drawn mostly by unpaired packets (runtime/suikoden5_interp.cpp)."},
   {"name": "SUIKODEN_INTERP_UV_TOL", "tier": "debug", "about": "SUIKODEN_INTERP_UV_TOL=0 for exact keys. (runtime/suikoden5_interp.cpp)"},
   {"name": "SUIKODEN_IOP_DELAY_LATENCY", "tier": "debug", "about": "SUIKODEN_IOP_DELAY_LATENCY=0 restores that. (tools/cmake/iop-thread-sample.cmake)"},
-  {"name": "SUIKODEN_IOP_RPC_PRIORITY", "tier": "debug", "about": "SUIKODEN_IOP_RPC_PRIORITY=0 restores the immediate call. (tools/cmake/iop-cd-buffer.cmake)"},
   {"name": "SUIKODEN_IOP_SAMPLE", "tier": "debug", "about": "SUIKODEN_IOP_SAMPLE=1 the IOP kernel prints every thread's state, entry, PC/RA and wait object, plus semaphore and event-flag values, roughly every two emulated seconds, plus the words at SUIKODEN_IOP_WATCH addresses. (tools/cmake/iop-thread-sample.cmake)"},
   {"name": "SUIKODEN_IOP_WATCH", "tier": "debug", "about": "SUIKODEN_IOP_WATCH=\"0x8D66C,0x...\" prints IOP words at those addresses. (tools/cmake/iop-thread-sample.cmake)"},
   {"name": "SUIKODEN_IRQ_REPORT", "tier": "debug", "about": "SUIKODEN_IRQ_REPORT=1): every two host seconds, the queued guest invocations (interrupt callbacks deferred while COP0 Status masks them) and every thread's state, COP0 Status and invocation depth. (tools/cmake/runtime-integration.cmake)"},

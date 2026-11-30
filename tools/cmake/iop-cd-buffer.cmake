@@ -71,8 +71,8 @@ function(suikoden_patch_iop_cd_buffer iop_root)
 
     file(READ "${iop_root}/src/emulator/iop_emulator.cpp" emulator)
     suikoden_replace_once(emulator
-        "            memory.reset();\n            kernel.reset();"
-        "            cdvd.reset();\n            memory.reset();\n            kernel.reset();")
+        "            memory.reset();\n            attachMemoryCard();\n            kernel.reset();"
+        "            cdvd.reset();\n            memory.reset();\n            attachMemoryCard();\n            kernel.reset();")
     suikoden_replace_once(emulator
         "            rpc.reset();\n            cdvd.reset();"
         "            rpc.reset();")
@@ -103,23 +103,10 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         "        const uint64_t total = m_impl->eeCycleCarry + eeCycles;\n        const uint64_t iopCycles = total / 8u;"
         "        const uint64_t total = m_impl->eeCycleCarry + eeCycles;\n        constexpr uint64_t kBatchEeCycles = 512u * 8u;\n        if (total < kBatchEeCycles)\n        {\n            m_impl->eeCycleCarry = total;\n            return;\n        }\n        const uint64_t iopCycles = total / 8u;")
 
-    # The IOP module arena is a bump allocator: stopping a module released its
-    # threads, RPC servers and imports but never its image space. Suikoden V
-    # loads and stops CRI_ADXI.IRX (~0x16600 bytes) repeatedly; after a 7th load
-    # the arena was exhausted, the game retried forever and the screen stayed
-    # black (private/attempts/foam-snap-296). On stop, lower the cursor to the
-    # end of the highest module still loaded (never raise it).
-    suikoden_replace_once(emulator
-        "            modules.erase(it);\n            kernel.cleanupDeadThreads();"
-        [=[            modules.erase(it);
-            {
-                uint32_t end = kModuleLoadBase;
-                for (const auto &[otherId, other] : modules)
-                    if (other.base >= kModuleLoadBase && other.base < IopMemory::HeapBase)
-                        end = std::max(end, other.base + other.size);
-                moduleCursor = std::min(moduleCursor, end);
-            }
-            kernel.cleanupDeadThreads();]=])
+    # The IOP module arena was a bump allocator that never reused a stopped module's image space
+    # (CRI_ADXI.IRX loaded 7 times exhausted it, private/attempts/foam-snap-296). Upstream now loads
+    # modules into the IOP heap and frees them on stop, so our cursor fix was dropped with the move
+    # (DEVLOG "Upstream move: IOP kernel and RPC").
 
     # thvpool (IOP variable-length memory pools) was not implemented, so SSM.IRX's
     # CreateVpl/pAllocateVpl returned 0 and its startup failed with status 0x62210.
@@ -237,8 +224,8 @@ function(suikoden_patch_iop_cd_buffer iop_root)
     # back when it runs again, and other threads run with interrupts enabled.
     suikoden_replace_once(emulator "#include <optional>\n" "#include <optional>\n#include <cstdio>\n#include <set>\n")
     suikoden_replace_once(emulator
-        "                if (!servicingDmaInterrupts && !pendingDmaInterrupts.empty())\n                    servicePendingDmaInterrupts();\n                if (!servicingGuestCallbacks && !pendingGuestCallbacks.empty())\n                    servicePendingGuestCallbacks();\n"
-        "                if (memory.interruptControl() != 0u && !servicingDmaInterrupts && !pendingDmaInterrupts.empty())\n                    servicePendingDmaInterrupts();\n                if (memory.interruptControl() != 0u && !servicingGuestCallbacks && !pendingGuestCallbacks.empty())\n                    servicePendingGuestCallbacks();\n")
+        "                if (!servicingDmaInterrupts && totalCycles >= earliestDmaInterrupt)\n                    servicePendingDmaInterrupts();\n                if (!servicingGuestCallbacks && !pendingGuestCallbacks.empty())\n                    servicePendingGuestCallbacks();\n"
+        "                if (memory.interruptControl() != 0u && !servicingDmaInterrupts && totalCycles >= earliestDmaInterrupt)\n                    servicePendingDmaInterrupts();\n                if (memory.interruptControl() != 0u && !servicingGuestCallbacks && !pendingGuestCallbacks.empty())\n                    servicePendingGuestCallbacks();\n")
     suikoden_replace_once(emulator
         "                    runCpu(next->cpu, static_cast<uint32_t>(std::min<uint64_t>(kDefaultSlice, target - totalCycles)));\n                    kernel.endTimeslice(*next, kThreadReturnSentinel);\n"
         [=[                    if (suspendedBlockedThreads.erase(next->id) != 0u)
@@ -274,80 +261,10 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         "        std::map<int, uint64_t> pendingDmaInterrupts;\n"
         "        std::map<int, uint64_t> pendingDmaInterrupts;\n        std::set<int> suspendedBlockedThreads;\n        bool reportedSuspendedSpin = false;\n")
 
-    # Fix (not diagnostics): SIF RPC servers run at their thread's priority (DEVLOG
-    # "Palace freeze: RPC server priority"). The bridge ran an RPC server function as
-    # soon as the EE called it, in the middle of whatever IOP thread had been running.
-    # On the IOP the server is a thread (sceSifRpcLoop) and the request waits until no
-    # higher-priority thread is ready. CRI_ADXI's server (thread at .text+0x7D4) has
-    # priority 48, its stream threads (.text+0x88, .text+0x5580) 39: a stop/destroy
-    # request could free a stream's ring buffer while a stream thread was still between
-    # two uses of it, and the next SJRBF call stopped the driver with "E2004090216 :
-    # Specified handle is invalid." (attempts 380, 461, 473). Each server now records
-    # the priority of the thread that registered it (sifcmd 17), and before a request
-    # runs, ready threads of higher priority run until they block (budget 2 ms of IOP
-    # time). SUIKODEN_IOP_RPC_PRIORITY=0 restores the immediate call.
-    suikoden_replace_once(emulator
-        "                    IopThread *next = kernel.beginNextReady(totalCycles);\n                    if (!next)\n                    {\n"
-        [=[                    IopThread *next = kernel.beginNextReady(totalCycles);
-                    if (rpcPriorityCeiling != 0u && (!next || next->priority >= rpcPriorityCeiling))
-                    {
-                        if (next)
-                            kernel.endTimeslice(*next, kThreadReturnSentinel);
-                        rpcCeilingDrained = true;
-                        break;
-                    }
-                    if (!next)
-                    {
-]=])
-    suikoden_replace_once(emulator
-        "                    const uint64_t before = totalCycles;\n"
-        "                    const uint64_t before = totalCycles;\n                    runningThreadPriority = next->priority;\n")
-    suikoden_replace_once(emulator
-        "            if (iequals(call.library, \"sifcmd\"))\n            {\n"
-        [=[            if (iequals(call.library, "sifcmd"))
-            {
-                if (call.ordinal == 17u) // sceSifRegisterRpc(sd, sid, ...): the registering thread serves it
-                    rpcServerPriority[cpu.gpr[5]] = runningThreadPriority;
-]=])
-    suikoden_replace_once(emulator
-        "        std::set<int> suspendedBlockedThreads;\n"
-        [=[        std::set<int> suspendedBlockedThreads;
-        std::map<uint32_t, uint32_t> rpcServerPriority; // sid -> priority of its server thread
-        uint32_t runningThreadPriority = 0u;
-        uint32_t rpcPriorityCeiling = 0u;
-        bool rpcCeilingDrained = false;
-        uint64_t rpcBudgetHits = 0u;
-
-        // Runs the ready threads of higher priority than an RPC server thread until they
-        // all block, as the IOP would before the server thread gets the request.
-        void runAboveRpcServer(uint32_t sid)
-        {
-            static const bool enabled = [] {
-                const char *v = suikodenSwitch(suikoden_switch::IOP_RPC_PRIORITY);
-                return !(v && v[0] == '0');
-            }();
-            if (!enabled || rpcPriorityCeiling != 0u)
-                return;
-            const auto found = rpcServerPriority.find(sid);
-            if (found == rpcServerPriority.end() || found->second == 0u)
-                return;
-            constexpr uint64_t kBudget = 36864u * 2u; // 2 ms of IOP time
-            rpcPriorityCeiling = found->second;
-            rpcCeilingDrained = false;
-            runCycles(kBudget);
-            rpcPriorityCeiling = 0u;
-            if (!rpcCeilingDrained && ++rpcBudgetHits <= 8u)
-            {
-                char text[128];
-                std::snprintf(text, sizeof(text), "[IOP] RPC sid 0x%x: higher-priority threads still ready after %llu cycles",
-                              sid, static_cast<unsigned long long>(kBudget));
-                log(LogLevel::Warning, text);
-            }
-        }
-]=])
-    suikoden_replace_once(emulator
-        "    RpcResult IopEmulator::handleRpc(const RpcRequest &request)\n    {\n"
-        "    RpcResult IopEmulator::handleRpc(const RpcRequest &request)\n    {\n        m_impl->runAboveRpcServer(request.sid);\n")
+    # SIF RPC servers at their thread's priority (DEVLOG "Palace freeze: RPC server priority"):
+    # upstream's handleRpc now does this itself (the request waits while a ready thread of the
+    # server's priority or higher, or a thread inside CpuSuspendIntr, could run; DEVLOG "Upstream
+    # move: IOP kernel and RPC"), so our version of it was dropped with the move.
     if(NOT emulator MATCHES "#include <cstdlib>")
         string(REPLACE "#include <cstdio>\n#include <set>\n" "#include <cstdio>\n#include <cstdlib>\n#include <set>\n" emulator "${emulator}")
     endif()
