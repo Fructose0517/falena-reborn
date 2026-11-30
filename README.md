@@ -2,6 +2,8 @@
 
 **Suikoden V, rebuilt as a native Windows game from your own disc.**
 
+<a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
+
 Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
 SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows x64 on your PC.
 It runs with a Vulkan renderer, widescreen, HD textures, 60 fps and settings that the original
@@ -92,6 +94,11 @@ The setup downloads this project's files into `%LOCALAPPDATA%\Falena-Reborn\game
 game there. Run it again at any time to rebuild, change the disc or collect logs. Its *Report a
 problem* button saves the logs (and the newest crash reports) to a zip on your Desktop and opens a
 bug report on this project's page with your version and PC filled in; drag the zip into the report.
+
+**With RecompLauncher instead:** Falena Reborn is listed on
+[RecompLauncher](https://recomplauncher.com/game/falena-reborn). Add it there, pick your disc image
+(and optionally your Japanese one) and set it up: the launcher runs the same setup and build, with
+the HD texture pack as an option, and its settings page has the same settings as PC Settings.
 
 **From a clone instead:** with Git and Python 3.11+ installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
