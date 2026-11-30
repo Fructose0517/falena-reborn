@@ -37,14 +37,14 @@ void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets g
 #include <thread>
 #include <vector>
 
-// Row ownership of the current thread (defined in the GS backend build copy,
-// tools/cmake/gs-parallel-raster.cmake).
-extern thread_local int g_suikodenBandIndex;
-extern thread_local int g_suikodenBandCount;
-
-// Band threads' palette copies (tools/cmake/gs-parallel-raster.cmake, the CPU backend's build copy).
-extern thread_local std::array<uint16_t, 512> g_suikodenBandClut;
-extern thread_local std::array<uint32_t, 2> g_suikodenBandClutCbp;
+// Band state of the band threads below. Since the move to upstream PS2Recomp (DEVLOG "Upstream move:
+// GS") the CPU renderer splits each draw over its own workers and ignores bands, so the worker draws
+// with one band (bandCountSetting) and these stay at their defaults; the band code is left for a
+// later cleanup.
+thread_local int g_suikodenBandIndex = 0;
+thread_local int g_suikodenBandCount = 1;
+thread_local std::array<uint16_t, 512> g_suikodenBandClut{};
+thread_local std::array<uint32_t, 2> g_suikodenBandClutCbp{};
 
 namespace
 {
@@ -413,26 +413,13 @@ namespace
         // else (CLUT loads, transfers, flushes, snapshots, frame markers, lines and
         // points) runs on the worker behind a barrier: all bands finished first. A
         // textured primitive whose texture pages overlap pages drawn since the last
-        // barrier (render to texture) also waits for one. SUIKODEN_GS_BANDS=N sets
-        // the band count (1: draw on the worker as before).
+        // barrier (render to texture) also waits for one. (Since the upstream move
+        // there is one band: bandCountSetting.)
         static int bandCountSetting()
         {
-            if (const char *v = suikodenSwitch(suikoden_switch::GS_BANDS); v[0])
-                return std::max(1, std::min(16, std::atoi(v)));
-            // GPU-only mode (SUIKODEN_PGS unset or "gpu", runtime/suikoden5_pgs.cpp): nothing is
-            // drawn here, only uploads and palettes are applied, so no band threads. With 12
-            // bands each spun ~35% of a core waiting for draws that never came, beside the game
-            // thread (DEVLOG "60 fps: performance", fps60-prof-918).
-            {
-                const char *pgs = suikodenSwitch(suikoden_switch::PGS);
-                if (!pgs || !pgs[0] || std::strcmp(pgs, "gpu") == 0)
-                    return 1;
-            }
-            // Leave four logical CPUs for the EE, IOP, GS worker and window threads. At
-            // the Lordlake street 12 bands held 30 frames per second with the worker
-            // idle 16% of the time; 8 bands gave 29-30 (DEVLOG "Lordlake speed").
-            const int hw = static_cast<int>(std::thread::hardware_concurrency());
-            return std::max(1, std::min(12, hw - 4));
+            // One band: upstream's CPU renderer splits every draw over its own band workers
+            // (RasterWorkers) and has no row ownership for ours (DEVLOG "Upstream move: GS").
+            return 1;
         }
 
         static constexpr uint64_t kRing = 1u << 14;

@@ -59,7 +59,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (166): developer diagnostics and workarounds
+## Debug (165): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -100,7 +100,6 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_FRAMEGEN_TEST` | SUIKODEN_FRAMEGEN_TEST=FLIP (with SUIKODEN_VRAM_DUMP_DIR, best with SUIKODEN_FPS60=1): pictures FLIP and FLIP+2 are interpolated at the midpoint and compared with the real picture FLIP+1 and with a plain 50% blend (PSNR… (runtime/suikoden5_framegen.cpp) |
 | `SUIKODEN_GAME_UI` | SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers keep their plain panels. (runtime/suikoden5_game_ui.cpp) |
 | `SUIKODEN_GS_ASYNC` | SUIKODEN_GS_ASYNC=0 keeps the synchronous backend. (runtime/suikoden5_gs_async.cpp) |
-| `SUIKODEN_GS_BANDS` | SUIKODEN_GS_BANDS=N sets the band count (1: draw on the worker as before). (runtime/suikoden5_gs_async.cpp) |
 | `SUIKODEN_GS_HISTORY_AT` | SUIKODEN_GS_HISTORY_AT="95" prints the GS frontend's recent event history (draws, transfers, presents) at those seconds. (runtime/suikoden5_diagnostics.cpp) |
 | `SUIKODEN_GS_PARTIAL_BARRIER` | SUIKODEN_GS_PARTIAL_BARRIER=0: every conflict waits for all queued entries. (runtime/suikoden5_gs_async.cpp) |
 | `SUIKODEN_GS_RECORD_AT` | SUIKODEN_GS_RECORD_AT="START,DURATION", emulated seconds (tools/cmake/gs-packet-record.cmake) |
