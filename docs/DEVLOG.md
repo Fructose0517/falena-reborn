@@ -8467,6 +8467,72 @@ relying on the PC's). Setup no longer looks for or installs a system Python.
   the WPF DLLs stay beside the exe and it dies at start, 0xC000041D: run 13b). Do not hold
   `runner.log` open from WSL (`tail -F`) while the runner appends to it.
 
+## Upstream move: IOP kernel and RPC (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+Second area of the move to upstream main `ccc1655`. The work is on a branch, `upstream-move`
+(worktree `private/upstream/falena-move`, whose `external/PS2Recomp` points at the upstream work
+checkout), so `main` and the dev build stay on the pinned revision. Evidence: upstream-iop-2199
+(dry runs before and after, configure log, IOP test output, the branch diff).
+
+Our IOP patches, one by one against upstream's code:
+
+| Our patch | Upstream `ccc1655` | On the branch |
+| --- | --- | --- |
+| `cdvd.reset()` before `memory.reset()` (frees the FSV buffer first) | reset gained `attachMemoryCard()` | re-anchored |
+| No HLE interrupt handler or callback while a thread has interrupts suspended (DEVLOG "Palace freeze: IOP critical sections") | still services them after any instruction (condition now `earliestDmaInterrupt`) | re-anchored, kept |
+| The suspended thread keeps running until it re-enables interrupts or blocks; one that blocks keeps its state | a thread whose slice ended with interrupts off runs first; nothing for one that blocks | kept (both together) |
+| RPC server runs at its thread's priority (DEVLOG "Palace freeze: RPC server priority") | `handleRpc` waits while a ready thread of the server's priority or higher, or a thread inside CpuSuspendIntr, could run (budget 1 s of IOP time) | dropped, upstream's used; switch `SUIKODEN_IOP_RPC_PRIORITY` removed |
+| First-fit IOP heap (freed CRI buffers reused) | first-fit from the heap base | dropped; our test passes on upstream's allocator |
+| Module arena cursor lowered when a module stops (foam-snap-296) | modules load into the IOP heap and are freed on stop | dropped |
+| `sceSifGetOtherData` copies EE to IOP | implemented, same checks | dropped |
+| SPU2 AutoDMA completion after words * 4 * 192 cycles | its own SPU2 paces AutoDMA at block boundaries | left to the SPU2 area |
+| Timer period kept across interrupt latency; DelayThread latency; EE-side batching of IOP runs (512 IOP cycles) | unchanged code (its 2,048-cycle slices are only RPC waits) | kept, apply as before |
+
+Checks on the branch: the IOP tests build against upstream on Linux and pass (CD buffer, disc
+search, IOP memory first-fit); the SPU2 AutoDMA timing, split into its own test
+(`iop_spu2_dma_test`), fails until the SPU2 area decides. The dry run from the branch leaves only
+the 12 GS rasteriser patches and one EE CD stub check (`ee-cd-image.cmake`: upstream's `CD.cpp`
+no longer has exactly three `readCdSectors` calls; EE stubs area).
+
+**The dry run hid that last error.** `tools/check-upstream.ps1` reported "Everything applies" when
+the configure stopped at a CMake error before the patches it skips: the deferred summary line still
+printed. It now counts such errors as failures, so the first dry run's count (17) was really 18.
+It also takes `-Private DIR` (generated code and game files from another checkout), since Windows
+cannot follow WSL symbolic links into a worktree.
+
+**In game, on a hybrid build (2026-11-30).** To test the IOP behaviour before the GS and SPU2 areas
+are done: today's pinned runtime and renderer with only \`ps2xIOP\` from upstream plus the branch's IOP
+patches (source copy \`private/upstream/hybrid-src\`, build folder
+\`%LOCALAPPDATA%\\Falena-Reborn\\build-hybrid\`, development build). Temporary, behind a CMake flag
+\`SUIKODEN_HYBRID\` in the branch worktree only: our SPU2 model left out (upstream's runs, no sound
+reaches the speakers: upstream sends it through a new \`IopHost::audioOutput\` our runtime does not
+implement) and no IOP state in save states (the repro plays from boot). \`tools/probe.sh\` takes
+\`SUIKODEN_PROBE_EXE\` to run another build's executable.
+
+The palace repro (\`private/config/route-lordlake.steps\`: new game, name entry, boat, palace, into
+Lordlake; \`--speed 4 --game 1700 --fast-until 1250\`, as in DEVLOG "First free movement") passed
+3 runs out of 3 (hybrid-palace-2203 to 2205): each reached the Lordlake field ("Exit Lordlake"),
+its last five captures all different, no "interrupts suspended" guard warning, no CRI error, no
+missing target or unhandled RPC. The dark captures mid-route (d90, w20, r40) are dark in the pinned
+runs too (lordlake-rand-400, lordlake-tint-398). The one IOP warning, \`unhandled import modload:22\`,
+is in the pinned runs as well. As in DEVLOG "Palace freeze: IOP critical sections", three passes
+of a freeze that hit about half the runs is suggestive, not proof.
+
+Found on the way, for the real move:
+- **Save states and private access.** The IOP appendices compile upstream's files with \`private\`
+  made public (\`open_access.h\`); upstream's new inline fast paths in \`iop_memory.h\` call private
+  \`read8Slow\`/\`read32Slow\`/\`write32Slow\`, and MSVC mangles access into the name, so those files
+  fail to link (the hybrid uses stubs instead). The appendices also save fields upstream dropped
+  (\`moduleCursor\`, the RPC priority data).
+- **Sound.** Whichever SPU2 stays, its samples must reach \`suikoden5_audio.cpp\` (upstream:
+  \`IopHost::audioOutput\`).
+- The stub built without paraLLEl-GS (\`runtime/suikoden5_pgs_stub.cpp\`) lacks three functions; a
+  separate task.
+
+Not checked: sound timing at track changes (no sound in the hybrid) and the smoke test (its states
+need the IOP state).
+
+
 ## Play time and the frame rate (2026-11-30, user question)
 
 Question: does the field menu's Play Time depend on the frame rate? It does not.
