@@ -8466,3 +8466,20 @@ relying on the PC's). Setup no longer looks for or installs a system Python.
   reboot); build its setup exe with `-p:IncludeNativeLibrariesForSelfExtract=true` (without it
   the WPF DLLs stay beside the exe and it dies at start, 0xC000041D: run 13b). Do not hold
   `runner.log` open from WSL (`tail -F`) while the runner appends to it.
+
+## Play time and the frame rate (2026-11-30, user question)
+
+Question: does the field menu's Play Time depend on the frame rate? It does not.
+- **Runs.** From `user-lordlake-savepoint`, the field menu was opened (Select), closed, and opened
+  again ~66 emulated seconds later, once at 30 fps and once with `SUIKODEN_FPS60=1`
+  (`playtime2-30-2201`, `playtime2-60-2202`). Both read 0:31:05, then 0:32:10 (+65 s). An earlier
+  pair opening the menu once at ~78 s read 0:32:19 in both modes (`playtime-30-2199`,
+  `playtime-60-2200`).
+- **So** the clock follows emulated time, not game updates: 60 fps mode and frame interpolation
+  leave it unchanged. When the host falls behind, emulated time and the clock slow down together,
+  as on a slow PS2; it is not wall-clock time.
+- **Not the counter.** A static guess was the word `0x9214E0`: `0x277BB0` adds 1 to it per update,
+  `0x287160` divides it by 30, and the save code copies it to save offset `+0x44FC`. It stayed at
+  1152 between EE RAM dumps at 10 s and 70 s in both runs (`playtime-*-2199/2200`,
+  `ee-ram-10.0.bin` / `ee-ram-70.0.bin`), so it is something else. The real play-time counter was
+  not looked for (probably VBlank- or timer-driven).
