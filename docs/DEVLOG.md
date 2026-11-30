@@ -8786,3 +8786,30 @@ records changed size), including the smoke test's (`user-lordlake-savepoint`, `u
 `pre-boat`, ...). They have to be re-made on the new build (for the field scenes, from the
 memory-card saves in `private/game/mc0`) before `tools/smoke.sh` can run on it.
 
+
+## Setup stopped on a Visual Studio without the pinned toolset (2026-11-30)
+
+Player report through RecompLauncher (Windows 11, Intel Arc B390, v0.2.x): setup stopped at its
+first step, `@@STEP tools-check`, with `ForEach-Object : Index was outside the bounds of the
+array` at `toolchain.ps1:35 char:110`, exit code 1. Every release since the toolchain pin (v0.2.0,
+v0.2.1) has it.
+
+**Cause.** `Get-FalenaVsInstances` picked each instance's pinned toolset with
+`@(... | Select-Object -First 1)[0]`. Without a match that indexes an empty array, which returns
+`$null` normally but throws under `Set-StrictMode -Version Latest`, set by `setup.ps1` and the build
+scripts. The development PC and the clean-PC sandbox runs never saw it: there either the instance
+has MSVC 14.51 or no Visual Studio exists (vswhere absent, the function returns early). Any PC with
+a Visual Studio whose `VC\Tools\MSVC` holds no `14.51.*` (Visual Studio 2022, or a 2026 install
+not updated) failed before setup could offer to install the pinned tools. The error is reported at
+the `ForEach-Object` of the pipeline, not at the `[0]`.
+
+**Fix.** `tools/toolchain.ps1` takes `Select-Object -First 1` without indexing (`$null` when none).
+No other `)[0]` on a possibly empty array in the PowerShell scripts.
+
+**Evidence** (setup-toolchain-strictmode-01): a test script fakes one Visual Studio 2022 instance
+(the vswhere path aliased to a function returning its JSON, a `VC\Tools\MSVC\<toolset>` folder)
+under StrictMode Latest. The old file with only 14.44 fails with the reported error at the same
+column (char 110); the fixed file gives an empty toolset (setup then lists Build Tools 2026 as
+missing); both find 14.51 when present. With the fix, `Find-FalenaVisualStudio` on the development
+PC still returns Build Tools 18 with 14.51.36231. A full setup on a PC with only Visual Studio 2022
+was not run (the sandbox has no Visual Studio).

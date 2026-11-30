@@ -43,11 +43,16 @@ function Get-FalenaVsInstances {
         $msvc = Join-Path $_.installationPath "VC\Tools\MSVC"
         $toolsets = @(if (Test-Path $msvc) { Get-ChildItem $msvc -Directory | ForEach-Object Name })
         $cmake = Join-Path $_.installationPath "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
+        # (no [0] on the result: under Set-StrictMode -Version Latest, as setup.ps1 and the build
+        # scripts run, indexing an empty array throws "Index was outside the bounds of the array"
+        # on every PC whose Visual Studio lacks the pinned toolset; Select-Object gives $null)
+        $pinnedToolset = $toolsets | Where-Object { $_ -like "$($FalenaToolchain.MsvcToolset).*" } |
+            Sort-Object -Descending | Select-Object -First 1
         [pscustomobject]@{
             Path     = $_.installationPath
             Version  = $_.installationVersion
             Major    = ([version]$_.installationVersion).Major
-            Toolset  = @($toolsets | Where-Object { $_ -like "$($FalenaToolchain.MsvcToolset).*" } | Sort-Object -Descending | Select-Object -First 1)[0]
+            Toolset  = $pinnedToolset
             Toolsets = $toolsets
             HasCMake = Test-Path $cmake
         }
