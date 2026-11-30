@@ -4,12 +4,13 @@
     finished steps are kept, so an interrupted setup carries on.
 
 .DESCRIPTION
-    1. Checks what the build needs: Git, Python 3.11+, and Visual Studio Build Tools 2026 with the C++
+    1. Checks what the build needs: Git, Python, and Visual Studio Build Tools 2026 with the C++
        tools, their CMake component and the MSVC toolset every build uses (tools\toolchain.ps1). It
        lists what is missing with its download size; -InstallPrerequisites installs it: Git as a
-       portable copy in .tools\mingit (used only by this script), the others with winget (Visual
-       Studio Build Tools is several GB; an existing 2026 install only gets the missing parts added).
-       Without it the script says what to install and stops.
+       portable copy in .tools\mingit when the PC has none, Python always as this project's own
+       portable copy in .tools\python (the pinned version; the PC's Python is not used), Visual
+       Studio with winget (Build Tools is several GB; an existing 2026 install only gets the missing
+       parts added). Without it the script says what to install and stops.
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
        the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
        recompiles the game's code from the shipped address lists (address-lists\) and builds
@@ -57,6 +58,13 @@ if ($memoryGb -gt 0) { $Jobs = [Math]::Min($Jobs, [Math]::Max(1, $memoryGb - 4))
 $Jobs = [Math]::Min($Jobs, 64)
 $root = $PSScriptRoot
 Set-Location $root
+# (PYTHONHOME/PYTHONPATH left by another program point every Python at the wrong standard library:
+# "Could not find platform independent libraries <prefix>"; this process and the build ignore them,
+# and the PC's per-user packages of the same Python version: DEVLOG "Portable Python")
+foreach ($name in @("PYTHONHOME", "PYTHONPATH")) {
+    if (Test-Path "Env:$name") { Write-Host "Ignoring $name for the build."; Remove-Item "Env:$name" }
+}
+$env:PYTHONNOUSERSITE = "1"
 . (Join-Path $root "tools\toolchain.ps1") # the pinned compiler and tool versions
 $statePath = Join-Path $root ".setup.json"
 $started = Get-Date
@@ -178,16 +186,61 @@ function Install-Winget {
         Fail "winget was installed but is not found yet. Sign out of Windows and in again, then try again."
     }
 }
-function Find-Python {
-    # A real Python 3.11+, not Windows' Store shortcut (WindowsApps\python.exe opens the Store).
-    foreach ($candidate in @(@("py", "-3"), @("python"))) {
-        $exe = Get-Command $candidate[0] -ErrorAction SilentlyContinue
-        if (-not $exe -or $exe.Source -like "*\WindowsApps\*") { continue }
-        $args = @($candidate | Select-Object -Skip 1) + @("-c", "import sys; print(sys.executable); print(sys.version_info >= (3, 11))")
-        $out = & $candidate[0] @args 2>$null
-        if ($LASTEXITCODE -eq 0 -and $out -and $out[-1] -eq "True") { return $out[0] }
+# Python: always this project's portable copy, CPython from python-build-standalone (no installer,
+# no administrator rights), unpacked into .tools\python; the build's packages go into it (pip), so
+# moving the game's folder keeps it working. The PC's own Python is never used: a broken one stopped
+# setup (DEVLOG "Setup stopped on a broken Python"). Pinned in tools\toolchain.ps1, SHA-256 checked.
+$portablePython = Join-Path $root ".tools\python"
+$portablePythonExe = Join-Path $portablePython "python.exe"
+$portablePythonTag = "$($FalenaToolchain.PythonVersion)+$($FalenaToolchain.PythonRelease)"
+function Test-PortablePython {
+    # Unpacked, the pinned release (its marker file), and it starts.
+    $marker = Join-Path $portablePython "falena-python.txt"
+    if (-not (Test-Path $portablePythonExe) -or -not (Test-Path $marker)) { return $false }
+    if ((Get-Content $marker -Raw).Trim() -ne $portablePythonTag) { return $false }
+    $oldPreference = $ErrorActionPreference
+    $ErrorActionPreference = "Continue" # (a native stderr line must not stop the check)
+    try {
+        $out = @(& $portablePythonExe -I -c "print('ok')" 2>$null)
+        return ($LASTEXITCODE -eq 0 -and $out -contains "ok")
+    } catch {
+        return $false
+    } finally {
+        $ErrorActionPreference = $oldPreference
     }
-    return $null
+}
+function Install-PortablePython {
+    $arch = if ($env:PROCESSOR_ARCHITECTURE -eq "ARM64") { "arm64" } else { "x64" }
+    $triple = if ($arch -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
+    $expected = $FalenaToolchain.PythonSha256[$arch]
+    $name = "cpython-$portablePythonTag-$triple-install_only_stripped.tar.gz"
+    $url = "https://github.com/astral-sh/python-build-standalone/releases/download/$($FalenaToolchain.PythonRelease)/" + [uri]::EscapeDataString($name)
+    $archive = Join-Path ([IO.Path]::GetTempPath()) $name
+    $unpacked = "$portablePython.partial"
+    $oldProgress = $ProgressPreference
+    $ProgressPreference = "SilentlyContinue" # (the progress bar makes Invoke-WebRequest very slow)
+    try {
+        Write-Host "Downloading $name"
+        Invoke-WebRequest $url -OutFile $archive -UseBasicParsing
+        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $expected.ToUpperInvariant()) {
+            Fail "The downloaded $name does not match its published checksum. Try again later."
+        }
+        Remove-Item $unpacked, $portablePython -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force $unpacked | Out-Null
+        # (Windows' own tar, in Windows 10 1803 and later; the archive holds one folder, python\)
+        & (Join-Path $env:SystemRoot "System32\tar.exe") -xzf $archive -C $unpacked
+        if ($LASTEXITCODE -ne 0) { throw "tar could not unpack it (exit code $LASTEXITCODE)." }
+        Move-Item (Join-Path $unpacked "python") $portablePython
+        Set-Content (Join-Path $portablePython "falena-python.txt") $portablePythonTag -Encoding ASCII
+    }
+    catch {
+        Fail "Python could not be downloaded: $($_.Exception.Message) Check the internet connection, then try again."
+    }
+    finally {
+        $ProgressPreference = $oldProgress
+        Remove-Item $archive -Force -ErrorAction SilentlyContinue
+        Remove-Item $unpacked -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 function Find-VisualStudio {
     # An instance with the C++ tools, CMake tools and the pinned MSVC toolset (tools\toolchain.ps1).
@@ -221,9 +274,8 @@ Update-Path
 if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
     $missing += [pscustomobject]@{ Name = "Git (portable, for the build only)"; Size = "about 40 MB"; Id = "portable-git"; Override = "" }
 }
-if (-not (Find-Python)) {
-    $missing += [pscustomobject]@{ Name = "Python $($FalenaToolchain.PythonVersion)"; Size = "about 100 MB"; Id = $FalenaToolchain.PythonId
-                                   Version = $FalenaToolchain.PythonVersion; Override = "" }
+if (-not (Test-PortablePython)) {
+    $missing += [pscustomobject]@{ Name = "Python $($FalenaToolchain.PythonVersion) (portable, for the build only)"; Size = "about 22 MB"; Id = "portable-python"; Override = "" }
 }
 if (-not (Find-VisualStudio)) {
     $partsOnly = Find-ModifiableVisualStudio
@@ -236,8 +288,8 @@ if (-not (Find-VisualStudio)) {
         Override = "--wait --passive " + ((Get-FalenaVsComponents | ForEach-Object { "--add $_" }) -join " ") + " --includeRecommended"
     }
 }
-# (winget installs Python and Visual Studio; listed only when they need it)
-if (($missing | Where-Object { $_.Id -ne "portable-git" -and $_.Id -ne "vs-modify" }) -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
+# (winget installs Visual Studio; listed only when it needs it)
+if (($missing | Where-Object { $_.Id -ne "portable-git" -and $_.Id -ne "portable-python" -and $_.Id -ne "vs-modify" }) -and -not (Get-Command winget -ErrorAction SilentlyContinue)) {
     $missing = @([pscustomobject]@{ Name = "Windows Package Manager (winget)"; Size = "about 320 MB"; Id = ""; Override = "" }) + $missing
 }
 if ($machine) { $missing | ForEach-Object { Write-Output ("@@MISSING {0}|{1}" -f $_.Name, $_.Size) } }
@@ -266,6 +318,11 @@ if ($missing) {
             Install-PortableGit
             continue
         }
+        if ($item.Id -eq "portable-python") {
+            Step "Installing Python (portable)" "install"
+            Install-PortablePython
+            continue
+        }
         Step "Installing $($item.Name)" "install"
         $wingetArgs = @("install", "--id", $item.Id, "--exact", "--source", "winget",
                         "--accept-package-agreements", "--accept-source-agreements")
@@ -275,12 +332,15 @@ if ($missing) {
         if ($LASTEXITCODE -ne 0) { Fail "winget could not install $($item.Name) (exit code $LASTEXITCODE)." }
     }
     Update-Path
-    if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Find-Python) -or -not (Find-VisualStudio)) {
+    if (-not (Test-PortablePython)) {
+        Fail "Python was unpacked into $portablePython but does not start. Delete that folder and try again."
+    }
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Find-VisualStudio)) {
         Fail "The tools were installed but are not found yet. Open a new PowerShell window and run setup.ps1 again."
     }
 }
-$python = Find-Python
-Write-Host "Python: $python"
+$python = $portablePythonExe
+Write-Host "Python: $python ($portablePythonTag)"
 Write-Host "Visual Studio: $(Find-VisualStudio) (MSVC $((Find-FalenaVisualStudio).Toolset))"
 Write-Host ("Build jobs: $Jobs" + $(if ($Jobs -ne $requestedJobs) { " (of $requestedJobs asked, $memoryGb GB of memory)" } else { "" }))
 
@@ -299,12 +359,9 @@ if ($drive.Free -lt 16GB) {
 }
 
 # --- 2. Build -----------------------------------------------------------------------------------------
-$venvPython = Join-Path $root ".venv\Scripts\python.exe"
-if (-not (Test-Path $venvPython)) {
-    Step "Preparing a Python environment for the build scripts" "venv"
-    Invoke-Checked { & $python -m venv (Join-Path $root ".venv") } "Creating the Python environment"
-}
-Invoke-Checked { & $venvPython -m pip install --quiet --disable-pip-version-check -r requirements.txt } "Installing the Python packages"
+# (the packages go into the portable Python itself; a .venv from earlier versions is no longer used)
+Step "Preparing Python for the build scripts" "venv"
+Invoke-Checked { & $python -m pip install --quiet --disable-pip-version-check --no-warn-script-location -r requirements.txt } "Installing the Python packages"
 
 # The recompiler's address lists (function ranges recovered from the game; no game code).
 $lists = Join-Path $root "address-lists"
@@ -316,7 +373,7 @@ Copy-Item (Join-Path $lists "instruction-ranges.csv") private\config\ -Force
 Copy-Item (Join-Path $lists "overlays\*.csv") private\overlays\ranges\ -Force
 
 Step "Fetching the recompiler and the GPU renderer" "fetch"
-Invoke-Checked { & $venvPython tools\project.py bootstrap } "Fetching the sources"
+Invoke-Checked { & $python tools\project.py bootstrap } "Fetching the sources"
 
 $tools = Join-Path $root "build\windows-tools"
 if (-not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
@@ -326,31 +383,31 @@ if (-not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
 
 if (-not (Test-Path private\game\disc-manifest.json)) {
     Step "Checking and extracting your disc" "disc"
-    Invoke-Checked { & $venvPython tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
+    Invoke-Checked { & $python tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
 }
 if ($ImportCard) {
     # Saves already on the game's card are kept (tools/ps2_memcard.py; DEVLOG "PCSX2 save import").
     Step "Importing your PCSX2 saves" "saves"
-    Invoke-Checked { & $venvPython tools\ps2_memcard.py import $ImportCard private\game\mc0 } "Importing the saves"
+    Invoke-Checked { & $python tools\ps2_memcard.py import $ImportCard private\game\mc0 } "Importing the saves"
 }
 if (-not (Test-Path private\overlays\batle.elf)) {
     Step "Unpacking the game's code overlays" "overlays"
-    Invoke-Checked { & $venvPython tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
+    Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
 }
 if (-not (Test-Path private\generated\provenance.json)) {
     if (Test-Path private\generated) { Remove-Item -Recurse -Force private\generated } # (an interrupted run)
     Step "Recompiling the game's code" "recompile"
-    Invoke-Checked { & $venvPython tools\project.py recompile --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Recompiling"
+    Invoke-Checked { & $python tools\project.py recompile --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Recompiling"
 }
 foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
     if (-not (Test-Path (Join-Path private\generated-ovl $csv.BaseName))) {
         Step "Recompiling overlay $($csv.BaseName)" "overlay"
-        Invoke-Checked { & $venvPython tools\project.py recompile-overlay $csv.BaseName --tools $tools } "Recompiling $($csv.BaseName)"
+        Invoke-Checked { & $python tools\project.py recompile-overlay $csv.BaseName --tools $tools } "Recompiling $($csv.BaseName)"
     }
 }
 if (-not (Test-Path private\iop\CDVDFSV.IRX)) {
     Step "Extracting the disc's CD driver" "cddriver"
-    Invoke-Checked { & $venvPython tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
+    Invoke-Checked { & $python tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
 }
 if ($HdPack) {
     # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
@@ -358,7 +415,7 @@ if ($HdPack) {
     $packDir = Join-Path $dataDir "textures\SLUS-21291\replacements"
     if (-not ((Test-Path $packDir) -and (Get-ChildItem $packDir -File | Select-Object -First 1))) {
         Step "Installing the HD texture pack" "hdpack"
-        Invoke-Checked { & $venvPython tools\hd_pack.py install $HdPack --dest $packDir } "Installing the HD texture pack"
+        Invoke-Checked { & $python tools\hd_pack.py install $HdPack --dest $packDir } "Installing the HD texture pack"
     }
 }
 if ($JapaneseIso) {
@@ -367,7 +424,7 @@ if ($JapaneseIso) {
     $voices = Join-Path $dataDir "voices\ja\GEN5_ADX.AFS"
     if (-not (Test-Path ([IO.Path]::ChangeExtension($voices, ".json")))) {
         Step "Building the Japanese voices" "voices"
-        Invoke-Checked { & $venvPython tools\jp_voices.py build --jp-iso $JapaneseIso --out $voices } "Building the Japanese voices"
+        Invoke-Checked { & $python tools\jp_voices.py build --jp-iso $JapaneseIso --out $voices } "Building the Japanese voices"
     }
 }
 Step "Building the game (first time: about 15 minutes)" "build"

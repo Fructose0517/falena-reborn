@@ -15,9 +15,16 @@ $FalenaToolchain = [pscustomobject]@{
     # channel's current release, so the toolset component above is what pins the compiler.
     BuildToolsId  = "Microsoft.VisualStudio.BuildTools"
     BuildToolsName = "Visual Studio Build Tools 2026"
-    # Python installed when none (3.11+) is found; an existing one is used as it is.
-    PythonId      = "Python.Python.3.12"
-    PythonVersion = "3.12.10"
+    # Python for the build scripts: a portable CPython from python-build-standalone (the build
+    # astral-sh publishes for uv), unpacked into .tools\python by setup.ps1; the PC's own Python is
+    # never used. To move: change the version, release and both SHA-256 (the release page lists them
+    # per file), run setup on a clean PC.
+    PythonVersion = "3.12.16"
+    PythonRelease = "20261124"
+    PythonSha256  = @{
+        "x64"   = "96694b50dcfde13d56e40346ddaa552a9cd650290e9b933cecf83c1d82226960"
+        "arm64" = "005f88ec67b0821df5e90406b561c7698a9fba8387c1e5298a862b6639ad65b9"
+    }
 }
 
 function Get-FalenaVsComponents {

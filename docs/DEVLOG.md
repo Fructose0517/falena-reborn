@@ -8321,3 +8321,49 @@ the unvoiced ones between them ("Mmm! You're looking well, my boy!", "H-Hey, tha
 "What, this? This is nothing..."), which the clip rule alone would have read. The boat movie ended
 (`program end code`, flip 11058) and no other movie followed on this route: a full-screen movie
 starting during a line is still not seen.
+
+## Portable Python (2026-11-30)
+
+Follow-up to "Setup stopped on a broken Python" (user decision: bring our own Python instead of
+relying on the PC's). Setup no longer looks for or installs a system Python.
+
+- **What.** CPython 3.12.16 from python-build-standalone (release `20261124`, the
+  `install_only_stripped` build, about 22 MB; x64 and ARM64), pinned with both SHA-256 in
+  `tools/toolchain.ps1` (`PythonVersion`, `PythonRelease`, `PythonSha256`). `setup.ps1` downloads
+  it from python-build-standalone's GitHub release, checks the hash, unpacks it with Windows' own `tar.exe`
+  into `.tools\python` next to `.tools\mingit`, and writes `falena-python.txt` with the version
+  tag: a different tag (a new pin) or a copy that does not start lists it as missing again. The
+  build's packages (`requirements.txt`) are installed into it with pip; the `.venv` of earlier
+  setups is left on disk and no longer used. python-build-standalone builds are relocatable:
+  moving the game's folder keeps it working (checked: pip install and imports after a move).
+- **Environment.** Setup removes `PYTHONHOME`/`PYTHONPATH` from its process and sets
+  `PYTHONNOUSERSITE=1` (a 3.12 elsewhere on the PC would otherwise add its per-user packages from
+  `%APPDATA%\Python\Python312`). The setup window's Japanese voices step runs
+  `.tools\python\python.exe -I` (falls back to `.venv\Scripts\python.exe` for older builds).
+- **Setup window / RecompLauncher.** The tools list says Python is a portable copy (install time
+  estimate 60 s instead of 300); winget is only needed for Visual Studio. `recomplauncher.json`'s
+  build-tools option names only Visual Studio Build Tools.
+- **Evidence** (`private/attempts/setup-portable-python-01/`, Windows PowerShell 5.1, a copy of
+  `setup.ps1` + `tools/toolchain.ps1` + `requirements.txt` in a temp folder, `PYTHONHOME` set to a
+  missing folder, setup-window mode): `-CheckOnly` lists `Python 3.12.16 (portable, for the build
+  only)|about 22 MB` (exit 2); `-InstallPrerequisites` with a dummy disc downloads and unpacks it,
+  prints "Ignoring PYTHONHOME", installs the packages and stops as expected at the missing address
+  lists; `-CheckOnly` again exits 0; pycdlib, py7zr and truststore import. The setup window
+  compiles (net6.0-windows).
+- **Clean PC** (Windows Sandbox, the harness of "Clean-PC build before v0.2.0":
+  `private/attempts/sandbox-portable-python-run13`, with `runner.ps1` and the `.wsb`; a setup exe
+  and source zip of this working tree; `PYTHONHOME=C:\nowhere` set before setup, as on the
+  reporter's PC). Setup exited 0 after 24:29: it printed "Ignoring PYTHONHOME for the build.",
+  listed winget, portable Git, `Python 3.12.16 (portable, for the build only)` (about 22 MB) and
+  Build Tools; Python took about a second to download and unpack (0:19-0:20), the packages 3 s
+  (4:14-4:17); then fetch, recompiler, disc, code and all 17 overlays recompiled, the HD pack
+  installed (py7zr) and the game built with MSVC 14.51.36231. Afterwards `.tools\python` holds
+  `3.12.16+20261124`, it runs and imports pycdlib, py7zr and truststore; no `.venv` was made; the
+  PC still has no Python of its own (only the Store shortcut). The game then stopped at the
+  sandbox's missing GPU (`Failed to create Vulkan instance`, the same crash and stack as run 12):
+  a sandbox limit. Not run: ARM64.
+- **Sandbox harness notes.** Start it with `WindowsSandbox.exe` and the `.wsb` as its argument,
+  never by opening the `.wsb` (that failed with "System.Exception" at initialisation, even after a
+  reboot); build its setup exe with `-p:IncludeNativeLibrariesForSelfExtract=true` (without it
+  the WPF DLLs stay beside the exe and it dies at start, 0xC000041D: run 13b). Do not hold
+  `runner.log` open from WSL (`tail -F`) while the runner appends to it.

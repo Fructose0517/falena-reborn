@@ -27,8 +27,8 @@
     "options": [
       {
         "id": "build_tools",
-        "label": "Build tools: Python and Visual Studio Build Tools",
-        "note": "The game is built on your PC. Missing tools are installed with Windows' winget (several GB); Git comes as a portable copy in the game's folder.",
+        "label": "Build tools: Visual Studio Build Tools",
+        "note": "The game is built on your PC. Visual Studio Build Tools are installed with Windows' winget when missing (several GB); Python and Git come as portable copies in the game's folder.",
         "os": ["windows"],
         "required": true,
         "args": ["--build-tools"],
