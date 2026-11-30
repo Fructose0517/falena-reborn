@@ -8707,3 +8707,31 @@ Left for the move: the GS area (12 CPU renderer patches and our band-parallel wo
 own threaded renderer), the IOP save states (fields upstream dropped, private access), then the
 player smoke test (needs states), the EE regression and a play session.
 
+## Upstream move: GS (2026-11-30, in progress)
+
+The GS area of the move, on branch `upstream-move`. The CPU GS renderer only draws with
+`SUIKODEN_PGS=cpu` (troubleshooting) and in our analysis tools: in players' default mode (`gpu`)
+our GS worker drops every CPU draw (`runtime/suikoden5_gs_async.cpp`) and paraLLEl-GS draws.
+
+Upstream `ccc1655` rewrote that renderer (4,354 lines, ours pinned 1,980): band workers of its own
+(`RasterWorkers`, contiguous row ranges taken on demand, `PS2X_GS_THREADS`), its own command queue
+and thread (`SetAsync`), chunked texture sampling. Our 12 patches on it:
+- **Kept: sprites sampled at integer pixel positions** (DEVLOG "Grey line across portraits and dialogue boxes", dlg-line-331):
+  upstream still maps sprite texels at `x + 0.5`, re-anchored (two lines).
+- **Dropped:** our band-parallel rasterisation, per-thread texture cache and palette, band
+  early-out, edge stepping and rounding speed-ups. Our GS worker still moves drawing off the game
+  thread but draws with one band (upstream's workers split each draw); the band globals moved into
+  it and `SUIKODEN_GS_BANDS` is removed; the band code itself is left for a later cleanup.
+
+With that, the dry run reports every patch applying to upstream, and the whole game builds without
+the test flag.
+
+Check with the CPU renderer from boot into the boat dialogue (`SUIKODEN_PGS=cpu`; pinned
+cpu-pinned-2214, upstream cpu-upstream-2215): the same scenes, 59.93 / 59.67 VBlanks and 39.1 / 39.7
+flips per second. **But upstream draws thin grey horizontal lines across the dialogue boxes**
+(through a text row, across the portrait) that the pinned build does not. Not the band split: they
+remain with `PS2X_GS_THREADS=1` (cpu-upstream-1thread-2216). Not the sprite fix: it is in the
+compiled copy, and the sprite setup is the same as the pinned one. Not yet found: next, record a
+frame's GS stream (`--gs-record`) and replay it through both renderers with `suikoden_gs_replay` to
+find the primitive that differs. Players' GPU renderer is not affected.
+
