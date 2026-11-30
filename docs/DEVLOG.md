@@ -8865,3 +8865,20 @@ pinned build still passes its own set with the changed script (smoke-*-2242..224
 ends sooner than the old one and its capture is the results screen, so its frame rate (29.97, the
 menus' rate) is not comparable with the old battle's 59.94.
 
+## Text-to-speech: lines over a movie (2026-11-30)
+
+The user heard text-to-speech read the boat scene at the start of the game. That scene's dialogue
+boxes are shown over a movie background whose soundtrack carries the voices; the event script
+(`ev000_0_800_01.rom`) has no voice markers and the disc reads no voice clips there, so both voice
+tests said "unvoiced" and the four lines were read (pinned speech-boat-pinned-2247, upstream build
+speech-boat-upstream-2248: the same decisions). `runtime/suikoden5_speech.cpp` now leaves a line to
+the movie when a movie is playing at its decision (`suikodenMpegPlaying`), in both modes, and a
+movie starting stops the line being read at any time (it used to go on when the movie started within
+1 s of the line, which is the boat's first line, ~0.2 s before its movie).
+
+Checks with `SUIKODEN_SPEECH=1`, `SUIKODEN_SPEECH_LOG=1`:
+- boat scene from `pre-boat` (speech-boat-movie-2249): all four lines "over a movie (its soundtrack
+  is voiced), not read", the first one included;
+- the harbour after it (speech-harbour-after-2250, from `harbour60`): its six unvoiced lines are
+  read as before (speech-harbour60-2179).
+

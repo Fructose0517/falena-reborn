@@ -47,7 +47,6 @@ namespace
     // line still counts (kBeforeMs), but not the previous line's when the player advances quickly.
     constexpr int64_t kSettleMs = 400;
     constexpr int64_t kBeforeMs = 300;
-    constexpr int64_t kMovieAfterMs = 1000;
 
     struct Line
     {
@@ -199,24 +198,21 @@ namespace
         std::unique_lock<std::mutex> lock(g_mutex);
         for (;;)
         {
-            // Waits for the next line; meanwhile a movie that starts more than kMovieAfterMs after
-            // the line being read stops it: that line belonged to the scene before the movie. A
-            // line shown with the movie (the boat's first line, as its movie background starts)
-            // and lines shown over a movie background are read as usual.
+            // Waits for the next line; meanwhile a movie that starts stops the line being read. A
+            // movie's own soundtrack carries the voices of the lines shown over it (the boat scene's
+            // dialogue is voiced in its movie background, user report 2026-11-30), so a line shown
+            // just before its movie starts (the boat's first line, ~0.2 s) is not read either.
             while (g_line.id == done)
             {
                 g_wake.wait_for(lock, std::chrono::milliseconds(100));
                 const bool movie = suikodenMpegPlaying();
-                if (movie && !inMovie && nowMs() - g_line.at > kMovieAfterMs)
+                if (movie && !inMovie)
                 {
                     voice->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
                     if (logging())
                         std::fprintf(stderr, "[SPEECH] a movie started %lld ms after the line: reading stopped\n",
                                      (long long)(nowMs() - g_line.at));
                 }
-                else if (movie && !inMovie && logging())
-                    std::fprintf(stderr, "[SPEECH] a movie started with the line (%lld ms): reading goes on\n",
-                                 (long long)(nowMs() - g_line.at));
                 inMovie = movie;
             }
             // A new line: stop the one being read at once.
@@ -235,15 +231,17 @@ namespace
             lock.unlock();
             const uint64_t clips = suikoden::discVoiceClipCount().load();
             const int64_t clipAt = suikoden::discVoiceClipMs().load();
-            const bool voiced = line.script >= 0 ? line.script == 1
-                                                 : clips != line.clips || (clips != 0u && clipAt >= line.at - kBeforeMs);
+            // A line shown over a movie is voiced by the movie's soundtrack (see above).
+            const bool overMovie = suikodenMpegPlaying();
+            const bool voiced = overMovie || (line.script >= 0 ? line.script == 1
+                                                               : clips != line.clips || (clips != 0u && clipAt >= line.at - kBeforeMs));
             const int scene = g_sceneVoiced.load();
             const bool voicedScene = !voiced && (scene == 1 || (scene < 0 && clips != g_sceneClips.load()));
             const int mode = g_enabled.load();
             const bool read = !voiced && mode != 0 && (mode == 2 || !voicedScene);
             if (logging())
                 std::fprintf(stderr, "[SPEECH] %s (%s; last clip %lld ms from the line): \"%s\"\n",
-                             voiced ? "voiced, not read" : voicedScene && mode != 2 ? "unvoiced in a voiced scene, not read" : "read",
+                             overMovie ? "over a movie (its soundtrack is voiced), not read" : voiced ? "voiced, not read" : voicedScene && mode != 2 ? "unvoiced in a voiced scene, not read" : "read",
                              line.script >= 0 ? (scene >= 0 ? "script" : "script line, scene from clips") : scene >= 0 ? "script scene, line from clips" : "clips",
                              clips ? (long long)(clipAt - line.at) : 0LL, line.shown.c_str());
             if (read)
