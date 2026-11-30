@@ -33,13 +33,13 @@ namespace ps2x::iop::detail
             out.podVector(m.m_scratch);
             out.podMap(m.m_hardware);
             out.podVector(m.m_allocations);
-            out.u32(m.m_heapCursor);
             out.u32(m.m_interruptStatus);
             out.u32(m.m_interruptMask);
             out.u32(m.m_interruptControl);
-            out.boolean(m.m_dmaStart.has_value());
-            if (m.m_dmaStart)
-                out.pod(*m.m_dmaStart);
+            out.podVector(std::vector<IopMemory::DmaStart>(m.m_dmaStarts.begin(), m.m_dmaStarts.end()));
+            // Not saved (upstream PS2Recomp ccc1655; DEVLOG "Upstream move: IOP save states"): the SIO2
+            // controller (m_sio2: the game reaches the memory card and pad through the EE-side HLE, so it
+            // stays idle) and upstream's own SPU2 (m_spu2: idle while ours runs, tools/cmake/spu2.cmake).
         }
         static void load(IopMemory &m, ps2x::StateReader &in)
         {
@@ -48,17 +48,12 @@ namespace ps2x::iop::detail
             in.podVector(m.m_scratch);
             in.podMap(m.m_hardware);
             in.podVector(m.m_allocations);
-            m.m_heapCursor = in.u32();
             m.m_interruptStatus = in.u32();
             m.m_interruptMask = in.u32();
             m.m_interruptControl = in.u32();
-            m.m_dmaStart.reset();
-            if (in.boolean())
-            {
-                IopMemory::DmaStart start{};
-                in.pod(start);
-                m.m_dmaStart = start;
-            }
+            std::vector<IopMemory::DmaStart> starts;
+            in.podVector(starts);
+            m.m_dmaStarts.assign(starts.begin(), starts.end());
         }
 
         // ------------------------------------------------------------- kernel
@@ -71,6 +66,7 @@ namespace ps2x::iop::detail
             out.u32(k.m_nextSemaphoreId);
             out.u32(k.m_nextEventFlagId);
             out.i32(k.m_currentThread ? k.m_currentThread->id : 0);
+            out.boolean(k.m_maybeDeadThreads);
         }
         static void load(IopKernel &k, ps2x::StateReader &in)
         {
@@ -83,6 +79,7 @@ namespace ps2x::iop::detail
             const int current = in.i32();
             const auto it = k.m_threads.find(current);
             k.m_currentThread = it == k.m_threads.end() ? nullptr : &it->second;
+            k.m_maybeDeadThreads = in.boolean();
         }
 
         // ------------------------------------------------------------- RPC bridge
@@ -164,6 +161,7 @@ namespace ps2x::iop::detail
         }
         static void load(IopImportRegistry &r, ps2x::StateReader &in)
         {
+            r.m_decodedStubs.clear(); // (a cache of import stubs decoded from RAM: stale after a load)
             r.m_libraries.clear();
             const size_t count = in.count(18u);
             for (size_t i = 0; i < count && in.ok(); ++i)

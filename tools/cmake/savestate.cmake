@@ -102,6 +102,20 @@ function(suikoden_setup_savestate runtime_root iop_root)
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${declarations}")
     message(STATUS "Save-state code fingerprint: ${count} function starts, 0x${digest}")
 
+    # Private members readable in every file of the IOP library, not only in the files that carry
+    # an appendix (DEVLOG "Upstream move: IOP save states"): MSVC puts the access level into a member
+    # function's symbol name, and upstream's inline fast paths (IopMemory::read8 calling the private
+    # read8Slow, ...) are compiled in every file, so a file opened alone asked for "public"
+    # symbols the others define as "private" and failed to link. With all of them opened, every file
+    # of the library agrees; code outside it only calls the IOP's public interface.
+    get_filename_component(open_access "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/savestate/open_access.h" ABSOLUTE)
+    if(MSVC)
+        file(TO_NATIVE_PATH "${open_access}" open_access_native)
+        target_compile_options(ps2_iop PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/FI${open_access_native}>")
+    else()
+        target_compile_options(ps2_iop PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include ${open_access}>")
+    endif()
+
     # State that lives inside .cpp files: serialized by appendices in the same TU.
     set(appendix "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/savestate")
     suikoden_ss_append(ps2_iop "(^|/)(suikoden_[a-z0-9_]*)?iop_emulator\\.cpp$" "${appendix}/iop_emulator.inc" OPEN)

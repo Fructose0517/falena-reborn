@@ -8,7 +8,6 @@ namespace ps2x::iop::detail
     void suikodenIopCdvdSave(IopCdvd &cdvd, ps2x::StateWriter &out);
     void suikodenIopCdvdLoad(IopCdvd &cdvd, ps2x::StateReader &in);
 
-    constexpr uint32_t kRpcPriorityMarker = 0x50435052u; // "RPCP"
 
     void suikodenIopEmulatorSave(IopEmulator &emulator, ps2x::StateWriter &out)
     {
@@ -33,6 +32,7 @@ namespace ps2x::iop::detail
             out.u32(module.entry);
             out.u32(module.gp);
             out.boolean(module.resident);
+            out.boolean(module.reserved); // image in the IOP heap (freed when the module stops)
         }
         out.podMap(e.pendingDmaInterrupts);
         out.podVector(std::vector<int>(e.suspendedBlockedThreads.begin(), e.suspendedBlockedThreads.end()));
@@ -55,7 +55,6 @@ namespace ps2x::iop::detail
             out.pod(callback);
         }
         out.u32(e.nextModuleId);
-        out.u32(e.moduleCursor);
         out.u64(e.totalCycles);
         out.u64(e.totalInstructions);
         out.u64(e.eeCycleCarry);
@@ -75,9 +74,9 @@ namespace ps2x::iop::detail
             e.spu2.saveReverbState(out);
             out.u64(e.spu2Due);
         }
-        // RPC server priorities (DEVLOG "Palace freeze: RPC server priority").
-        out.u32(kRpcPriorityMarker);
-        out.podMap(e.rpcServerPriority);
+        // Upstream PS2Recomp ccc1655's SPU2 clock (its own SPU2 stays idle while ours runs; RPC server
+        // priorities are in its RpcServer records now, saved with the bridge).
+        out.u64(e.spu2Cycle);
     }
 
     void suikodenIopEmulatorLoad(IopEmulator &emulator, ps2x::StateReader &in)
@@ -105,6 +104,7 @@ namespace ps2x::iop::detail
             module.entry = in.u32();
             module.gp = in.u32();
             module.resident = in.boolean();
+            module.reserved = in.boolean();
         }
         in.podMap(e.pendingDmaInterrupts);
         std::vector<int> suspended;
@@ -134,7 +134,6 @@ namespace ps2x::iop::detail
             e.pendingGuestCallbacks.emplace(cycle, callback);
         }
         e.nextModuleId = in.u32();
-        e.moduleCursor = in.u32();
         e.totalCycles = in.u64();
         e.totalInstructions = in.u64();
         e.eeCycleCarry = in.u64();
@@ -201,37 +200,11 @@ namespace ps2x::iop::detail
             std::fprintf(stderr, "[STATE] state made without the SPU2 model: game mixer settings restored, "
                                  "SPU2 memory starts empty (sounds return as the game reloads them)\n");
         }
-        e.rpcServerPriority.clear();
-        if (in.remaining() >= 4u && in.u32() == kRpcPriorityMarker)
-            in.podMap(e.rpcServerPriority);
-        else
-        {
-            // Older states: each server's thread is the one asleep right after its
-            // sceSifRpcLoop call (sifcmd 22), in the module of the server function.
-            const auto &threads = SuikodenIopStateAccess::threads(e.kernel);
-            for (const auto &[sid, server] : SuikodenIopStateAccess::servers(e.rpc))
-            {
-                const uint32_t function = IopMemory::physicalAddress(server.function);
-                for (const auto &[id, module] : e.modules)
-                {
-                    if (function < module.base || function >= module.base + module.size)
-                        continue;
-                    for (const auto &[tid, thread] : threads)
-                    {
-                        const uint32_t pc = IopMemory::physicalAddress(thread.cpu.pc);
-                        if (thread.state != IopThreadState::Sleep || pc < module.base + 8u || pc >= module.base + module.size)
-                            continue;
-                        const uint32_t call = e.memory.read32(pc - 8u);
-                        if ((call >> 26) != 3u)
-                            continue;
-                        const uint32_t stub = ((pc - 8u) & 0xF0000000u) | ((call & 0x03FFFFFFu) << 2);
-                        if (e.memory.read32(stub) == 0x03E00008u && e.memory.read32(stub + 4u) == 0x24000016u)
-                            e.rpcServerPriority[sid] = thread.priority;
-                    }
-                }
-            }
-        }
-        for (const auto &[sid, priority] : e.rpcServerPriority)
-            std::fprintf(stderr, "[STATE] RPC server sid 0x%x thread priority %u\n", sid, priority);
+        e.spu2Cycle = in.u64();
+        e.spu2Output.clear();
+        // (upstream's per-instruction check reads the earliest pending DMA interrupt)
+        e.earliestDmaInterrupt = UINT64_MAX;
+        for (const auto &[irq, cycle] : e.pendingDmaInterrupts)
+            e.earliestDmaInterrupt = std::min(e.earliestDmaInterrupt, cycle);
     }
 }
