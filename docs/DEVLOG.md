@@ -8549,3 +8549,15 @@ Question: does the field menu's Play Time depend on the frame rate? It does not.
   1152 between EE RAM dumps at 10 s and 70 s in both runs (`playtime-*-2199/2200`,
   `ee-ram-10.0.bin` / `ee-ram-70.0.bin`), so it is something else. The real play-time counter was
   not looked for (probably VBlank- or timer-driven).
+
+## v0.2.1 released (2026-11-30)
+
+The setup fix from "Portable Python" (main \`cfeb85d\`) shipped as v0.2.1, a hotfix on a new branch
+\`release/0.2\` made from the v0.2.0 tag, as v0.1.1 was: commit \`63ef745\` (the fix plus its release
+note; README, ROADMAP and DEVLOG reduced to what that branch needs), tag \`v0.2.1\`, published by the
+user the same day with \`FalenaRebornSetup.exe\` and \`FalenaReborn-v0.2.1-Windows-x64.zip\`. Its
+setup code (\`setup.ps1\`, \`tools/toolchain.ps1\`, the setup window, \`recomplauncher.json\`) is
+byte for byte the code of the clean-PC run with a broken \`PYTHONHOME\`
+(sandbox-portable-python-run13); the game code is v0.2.0's (clean-PC run 12). The 54 Python tests
+pass on the branch.
+
