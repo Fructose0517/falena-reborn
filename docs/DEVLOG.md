@@ -8749,3 +8749,40 @@ behind the box differs with run timing); 39.7 flips per second as before. A GS r
 needed: our packet log has no starting VRAM, so `suikoden_gs_replay`, which takes PCSX2 dumps, cannot
 use it as it is. Players' GPU renderer was never affected.
 
+## Upstream move: IOP save states (2026-11-30)
+
+The last area of the move, on branch `upstream-move`; the temporary hybrid save-state stub is gone.
+
+**Private access without the MSVC link trap.** The IOP appendices compile upstream's files with
+`private` made public (`runtime/savestate/open_access.h`); MSVC puts the access level into member
+function symbols, and upstream's inline fast paths (`IopMemory::read8` calling the private
+`read8Slow`, ...) are compiled in every file, so files opened alone failed to link against the
+rest. `tools/cmake/savestate.cmake` now force-includes `open_access.h` into every file of the IOP
+library, so they all agree; code outside it only uses the IOP's public interface (and the
+save-state file, opened too).
+
+**The serializer on upstream's layout** (`runtime/savestate/iop_access.h`, `iop_emulator.inc`),
+member lists compared class by class against the pinned revision:
+- gone: the IOP heap cursor and the single DMA start slot (memory; now a queue of DMA starts,
+  saved), the module arena cursor, our RPC server priority map (upstream keeps each server's
+  priority in its record, saved with the RPC bridge);
+- added: each module's `reserved` flag (its image in the IOP heap), the kernel's
+  `m_maybeDeadThreads`, upstream's SPU2 clock; the earliest pending DMA interrupt is recomputed on
+  load and the import stub cache cleared; the new per-thread critical-section flags travel inside
+  the thread records;
+- not saved: upstream's SIO2 controller (the game reaches the memory card and pad through our
+  EE-side HLE, so it stays idle) and upstream's own SPU2 (idle while ours runs).
+
+Checks on the whole-game upstream build (real save states, no stubs):
+- a state saved at the name entry (upstream-ss-save-2221, 44 MB, 0.7 s) loads in a fresh run
+  (upstream-ss-load-2222, 2.4 s) and the route goes on into the boat dialogue with the right
+  lines, 59.3 VBlanks and 39.4 flips per second, no missing target, IOP or CRI error;
+- sound continues from the first second after the load at the name-entry level, -22.4 to -23.5
+  dBFS over 20 s (upstream-ss-load-audio-2223);
+- the EE kernel regression (`suikoden_priority_test`) passes on upstream.
+
+**States made by today's builds do not load into the upstream build** (the IOP thread and memory
+records changed size), including the smoke test's (`user-lordlake-savepoint`, `user-battle`,
+`pre-boat`, ...). They have to be re-made on the new build (for the field scenes, from the
+memory-card saves in `private/game/mc0`) before `tools/smoke.sh` can run on it.
+

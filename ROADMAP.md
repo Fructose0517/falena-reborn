@@ -238,6 +238,8 @@ merge of two forks, done area by area in a separate checkout (`private/upstream/
 area: adopt upstream where it covers ours (fewer patches), keep ours where ours is verified, then
 EE regression, IOP tests, `tools/smoke.sh`, and the area's own check.
 
+**State (2026-11-30): every area is done on branch `upstream-move`** (DEVLOG "Upstream move: ..." sections). The whole game builds and runs on upstream `ccc1655` with real save states; EE regression and IOP tests pass. Left before the pin moves: re-make the smoke test's save states on the new build (old states do not load), run `tools/smoke.sh`, a play session by the user, then move `ps2recomp-revision.txt` and merge the branch.
+
 | Area | Ours today | Approach | Check | Status |
 | --- | --- | --- | --- | --- |
 | Patch series | `0001` CDVDFSV search file | Re-applied (`--3way`, one test-header conflict) | IOP tests | done in the checkout |
