@@ -8561,3 +8561,31 @@ byte for byte the code of the clean-PC run with a broken \`PYTHONHOME\`
 (sandbox-portable-python-run13); the game code is v0.2.0's (clean-PC run 12). The 54 Python tests
 pass on the branch.
 
+## Upstream move: SPU2 comparison (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+Which SPU2 to keep: ours (the transformers-armada-recomp model, \`tools/cmake/spu2.cmake\`, checked
+against PCSX2) or upstream \`ccc1655\`'s own \`IopSpu2\`, now built into \`IopMemory\`. The hybrid
+build (previous section) runs upstream's; a temporary adapter in its source copy forwards upstream's
+\`IopHost::audioOutput\` to our audio output (\`g_suikodenAudioSink\`), so both can be recorded.
+
+The same route (boot, name entry, the boat scene to the harbour; \`route-lordlake.steps\` up to
+\`cap:w20\` plus 30 presses, about 640 s) at real speed, raw output with \`SUIKODEN_AUDIO_DUMP\`:
+spu2cmp-ours-2206 (our dev build) and spu2cmp-upstream-2207 (hybrid); numbers in
+\`spu2cmp-upstream-2207/compare.txt\`.
+- Level -21.2 / -21.4 dBFS, peak -4.2 / -4.7 dBFS, no clipping, left/right -0.64 / -0.66 dB.
+- Spectrum within 0.4 dB in every band up to 12 kHz; above 12 kHz upstream's is about 2 dB lower.
+- The same six silences of a second or more, at the same places (one 1.1 s longer upstream).
+- Loudness envelopes track closely while the two runs are in step (minutes 0-6, correlation
+  0.86-0.98); later the runs drift in game timing. The automatic alignment with the PCSX2 recording
+  failed (correlation 0.29/0.48), so no claim against PCSX2 here.
+- Blind listening by the user, four 30 s pairs (title, boat start, boat dialogue, later boat
+  scene; \`listen/\`, key in \`listen-key.txt\`): could not tell them apart.
+
+**Decision: keep ours, as planned.** Upstream's model leaves out reverb (its header: "Reverb is not
+emulated: the effect return is left out of the mix"), the hardware's Gaussian interpolation and the
+noise generator, all of which ours emulates; the game configures reverb at boot (DEVLOG "Sound:
+SPU2 model"). The route above is dialogue and music where that hardly shows. For the move: leave
+upstream's \`IopSpu2\` out of the build (or rename one of the two), route ours on upstream's memory
+paths, keep our AutoDMA pacing (\`iop_spu2_dma_test\`), and send the samples out through
+\`suikoden5_audio.cpp\` as now. Upstream's SPU2 can be offered our model later.
+
