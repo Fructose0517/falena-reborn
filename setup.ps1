@@ -37,11 +37,24 @@ param(
     [string]$ImportCard = "",       # a PCSX2 / PS2 memory card image (.ps2): its Suikoden V saves go into the game's card
     [string]$HdPack = "",           # the HD texture pack: an archive, a URL, or "default" (hd-pack.json)
     [string]$JapaneseIso = "",      # the Japanese disc image: its voices replace the English ones
-    [ValidateRange(1, 64)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
+    # parallel compile jobs; capped below by the PC's memory (issue #5: 30 on a 32-thread CPU
+    # stopped the v0.1.0 build, whose build script took at most 16)
+    [ValidateRange(1, 1024)][int]$Jobs = [Math]::Max(1, [Environment]::ProcessorCount - 2)
 )
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+# A compile job of the generated code takes about 0.7 GB on average and up to 2.2 GB (one file),
+# the link 2 GB (DEVLOG "Build jobs"): at most one job per GB of memory beyond 4 GB, and 64.
+try {
+    $memoryGb = [int][Math]::Floor((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+} catch {
+    $memoryGb = 0
+}
+$requestedJobs = $Jobs
+if ($memoryGb -gt 0) { $Jobs = [Math]::Min($Jobs, [Math]::Max(1, $memoryGb - 4)) }
+$Jobs = [Math]::Min($Jobs, 64)
 $root = $PSScriptRoot
 Set-Location $root
 . (Join-Path $root "tools\toolchain.ps1") # the pinned compiler and tool versions
@@ -269,6 +282,7 @@ if ($missing) {
 $python = Find-Python
 Write-Host "Python: $python"
 Write-Host "Visual Studio: $(Find-VisualStudio) (MSVC $((Find-FalenaVisualStudio).Toolset))"
+Write-Host ("Build jobs: $Jobs" + $(if ($Jobs -ne $requestedJobs) { " (of $requestedJobs asked, $memoryGb GB of memory)" } else { "" }))
 
 # --- The disc: given now, or remembered from an earlier run ---------------------------------------
 $state = if (Test-Path $statePath) { Get-Content $statePath -Raw | ConvertFrom-Json } else { [pscustomobject]@{ iso = "" } }

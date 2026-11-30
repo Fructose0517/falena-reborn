@@ -1,7 +1,7 @@
 param(
     [ValidateSet("Tools", "Runtime")]
     [string]$Stage = "Runtime",
-    [ValidateRange(1, 16)]
+    [ValidateRange(1, 256)]
     [int]$Jobs = 2,
     [string]$BuildRoot = "",
     # Development build: hotkeys (F1, F4/Space, F5/F9, F6, F7) and debug switches (FALENA_DEV,

@@ -8263,3 +8263,26 @@ from states inside scenes).
   that line and another 28 ms after it: the clip timing alone would have counted it too.
 - Forest before the battle (`speech-forest-before-battle-2180`) and a battle (`speech-user-battle-2181`),
   X every 3 s for 45 s: no dialogue line reached (battle texts are not captured).
+
+## Build jobs: v0.1.0 failed on PCs with more than 18 threads (2026-11-30, GitHub issue #5)
+
+Player report (issue #5, Windows 10, Ryzen 9 7950X3D = 32 threads; RecompLauncher): "fails on
+building the recompiler error code 1". The attached setup log (`private/attempts/build-jobs-30/
+issue5-setup.log`) ends with `build-windows.ps1 : Cannot validate argument on parameter 'Jobs'. The
+30 argument is greater than the maximum allowed range of 16`. The setup window and RecompLauncher
+(`--prepare`) pass `-Jobs` = threads - 2; `setup.ps1` accepted up to 64 and passed it on, but
+`tools/build-windows.ps1` has taken only `[ValidateRange(1, 16)]` since the first commit: every PC
+with 19 or more threads stopped there, before compiling anything. The setup window's "Go easy on
+my PC" (half the jobs) avoids it up to 34 threads; RecompLauncher has no such option.
+
+Fix: `build-windows.ps1` and `rebuild-windows.ps1` take 1-256 jobs, `setup.ps1` 1-1024, and setup
+caps the count at 64 and at one job per GB of memory beyond 4 GB (`Build jobs: N` in its log, with
+the asked number when capped). Memory per job, from the clean-PC run with 14 jobs on 32 GB
+(`private/attempts/sandbox-toolchain-run11/memory.log`): free memory never below 22 GB (about
+0.7 GB per job), single compiles up to 2.2 GB (`cl`), the link 2 GB. Checked: the parameter ranges
+as PowerShell reads them, the cap for 30 jobs at 64/32/16 GB (30/28/12) and 126 at 256 GB (64), and
+`build-windows.ps1 -Stage Tools -Jobs 30` into a temporary build folder: the recompiler built
+(132 steps, exit 0) on this 16-thread PC. Not checked on a PC with more than 16 threads.
+
+The v0.1.0 setup exe downloads the source of its own tag (`SourceDownload.Ref`), so players get the
+fix only from a new release.

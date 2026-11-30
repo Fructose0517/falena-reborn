@@ -1,6 +1,6 @@
 param(
     [string[]]$Target = @("ps2EntryRunner", "suikoden_priority_test"),
-    [ValidateRange(1, 32)][int]$Jobs = 12,
+    [ValidateRange(1, 256)][int]$Jobs = 12,
     [string]$BuildRoot = ""
 )
 
