@@ -376,9 +376,20 @@ Step "Fetching the recompiler and the GPU renderer" "fetch"
 Invoke-Checked { & $python tools\project.py bootstrap } "Fetching the sources"
 
 $tools = Join-Path $root "build\windows-tools"
-if (-not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
+# A folder set up by a version pinned to another PS2Recomp revision (ps2recomp-revision.txt; bootstrap
+# has just moved the checkout): its recompiler and recompiled code are from the old revision, and
+# the game build refuses that code. Rebuild the recompiler, then recompile below.
+$pin = (Get-Content ps2recomp-revision.txt -Raw).Trim()
+$oldCode = $false
+if (Test-Path private\generated\provenance.json) {
+    $oldCode = (Get-Content private\generated\provenance.json -Raw | ConvertFrom-Json).upstream -ne $pin
+}
+if ($oldCode -or -not (Test-Path (Join-Path $tools "ps2xRecomp\ps2_recomp.exe"))) {
     Step "Building the recompiler" "recompiler"
     Invoke-Checked { powershell -NoProfile -ExecutionPolicy Bypass -File tools\build-windows.ps1 -Stage Tools -Jobs $Jobs } "Building the recompiler"
+}
+if ($oldCode) {
+    Remove-Item -Recurse -Force private\generated, private\generated-ovl -ErrorAction SilentlyContinue
 }
 
 if (-not (Test-Path private\game\disc-manifest.json)) {

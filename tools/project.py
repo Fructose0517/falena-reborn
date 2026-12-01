@@ -511,6 +511,13 @@ GUEST_SEMANTICS = frozenset({
     # game's own code sends its commands to the IOP; without it
     # runtime/suikoden5_overrides.cpp puts the HLE stubs back.
     "sceSdRemoteInit", "sceSdTransToIOP", "sceSdRemote",
+    # Stubs new in PS2Recomp ccc1655 (its analyzer now matches them): the game's
+    # own code stays translated, as tested on the upstream-move branch (disc
+    # searches go through our CDVDFSV RPC, pads through our pad path; ROADMAP
+    # "New upstream subsystems": keep libpad2 and the rest unused for now).
+    "sceCdLayerSearchFile", "sceSifSearchModuleByAddress", "sceVibSetActParam",
+    "scePad2Init", "scePad2End", "scePad2CreateSocket", "scePad2DeleteSocket",
+    "scePad2Read", "scePad2GetButtonProfile", "scePad2GetState",
 })
 
 

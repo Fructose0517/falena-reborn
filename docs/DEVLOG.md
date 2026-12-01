@@ -9240,3 +9240,40 @@ pinned build):
   flickered for the user.
 
 Default stays x4. User decision (2026-12-01): x16 stays a debug switch, not a player option.
+
+## Upstream move: the pin moves to ccc1655 (2026-12-01)
+
+After the user's second play session on the branch build (from the boat to the palace after
+Lordlake; the floor reflection and the guards' room frame rate they reported are, as far as they
+recall, the same on the pinned build: ROADMAP Known issues), `ps2recomp-revision.txt` moved from
+`e563698` to `ccc1655` and branch `upstream-move` was merged into `main`.
+
+- **Merge of main into the branch:** four conflicts, all small: the paraLLEl-GS mid-target stubs
+  (main's line added), `ee-cd-image.cmake` (the branch's four disc-read calls kept). The merged
+  `docs/SWITCHES.md` had a stale count; regenerated.
+- **Patch series:** `0001` had only been re-applied by hand in the work checkout. Against a fresh
+  `ccc1655` clone, `tools/check-upstream.ps1 -Ref ccc1655` listed three failures, all from it (the
+  test-header hunk, then the two build-copy patches that match its text). Re-exported from the work
+  checkout: the dry run passes, and with `-Compile` the runtime and IOP libraries compile and link.
+- **Existing checkouts and player folders:** `project.py bootstrap` only cloned a missing checkout
+  and stopped with "revision mismatch" on an old one. It now moves it (`move_upstream`: restore the
+  series' files, check out the pin, apply the series). `external/PS2Recomp` here moved that way.
+  `setup.ps1` rebuilds the recompiler and deletes `private/generated` and `generated-ovl` when
+  `provenance.json` names another revision, so they are recompiled (the game build refuses code
+  from another revision).
+- **New stubs:** a fresh recompile ran upstream's analyzer, which now matches ten more library
+  functions and replaced the game's code with runtime stubs: `scePad2Init/End/CreateSocket/
+  DeleteSocket/Read/GetButtonProfile/GetState`, `sceCdLayerSearchFile`,
+  `sceSifSearchModuleByAddress`, `sceVibSetActParam` (187 stubs against 177). The branch had been
+  tested with them translated (its code came from the earlier analyzer config), so they were added
+  to `GUEST_SEMANTICS`: the fresh output is then identical to the tested tree
+  (`private/upstream/full/generated`, main code and all overlays), 177 stubs. `audit_fpu.py` clean.
+- **Checks on main:** full development build; Python tests 54 OK, IOP ctest 3/3,
+  `suikoden_priority_test` passed; `tools/smoke.sh` passed (title 59.93, street, battle, movie,
+  memory card 29.97 flips/s: `smoke-title-2357` .. `smoke-memcard-2361`), with the states and
+  references made on the branch build, now `private/states/` and `private/reference/smoke/`. A
+  start as `tools/play.ps1` does (disc image, CD service, no settings file) shows the opening movie
+  after 45 s.
+- **Kept:** the pinned build's generated code, its 26 save states and its smoke references are in
+  `private/pinned-e563698/`; those states do not load on the new build. Useful states now:
+  `pre-boat`, `field-savepoint`, `user-battle`, and the user's `user-palace-floor`, `user-palace-2`.

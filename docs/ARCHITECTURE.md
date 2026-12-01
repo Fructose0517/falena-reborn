@@ -58,8 +58,13 @@ file, replaces exact text with `suikoden_replace_once` (which fails when upstrea
 compiles the copy (`tools/cmake/*.cmake`, entry point `runtime-integration.cmake`, included through
 `CMAKE_PROJECT_PS2RetroX_INCLUDE`). `tools/check-upstream.ps1` tries all of them against a newer
 upstream revision without touching the checkout (`-Compile` also links). Upstream main has since
-re-implemented several of these areas itself (its own SPU2, threaded GS backend, IOP scheduling), so
-moving the pin is a planned merge (ROADMAP section 5, "PS2Recomp upstream move").
+re-implemented several of these areas itself (its own SPU2, threaded GS backend, IOP scheduling); the
+pin moved from `e563698` to `ccc1655` on 2026-12-01 as a merge, area by area (ROADMAP section 5,
+"PS2Recomp upstream move"; DEVLOG "Upstream move: the pin moves to ccc1655"). `project.py bootstrap`
+moves an existing checkout to a new pin, and `setup.ps1` then rebuilds the recompiler and
+recompiles when `private/generated/provenance.json` names another revision. Library functions
+upstream's analyzer newly replaces with its own stubs stay translated unless chosen otherwise
+(`GUEST_SEMANTICS` in `tools/project.py`).
 
 ## Settings and switches
 

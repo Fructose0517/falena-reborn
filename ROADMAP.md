@@ -220,13 +220,13 @@ section stays open for items 5 and 9.
 | 2 | Player smoke test | One command before each release: start `FalenaReborn.exe` as players do (no `probe.sh` defaults), from states at the title, Lordlake street, a battle, a movie end and a memory card save/load; check sound (RMS), frame rate, no missing targets, pictures close to stored references (flip clock + `untilf:`) | done (`tools/smoke.sh`, DEVLOG "Player smoke test") |
 | 3 | Save states tied to their build | States carry format version 1 only; add a build fingerprint and refuse a mismatch with a clear message (resume.state, F5 states, `private/states/` after recompiles) | done (CODE section; DEVLOG "Save states tied to their build") |
 | 4 | Settings that survive renames | Old names per registry entry, so renamed keys in a player's settings.ini keep working | done (`aliases` in the registry; DEVLOG "Settings that survive renames") |
-| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`); moving to upstream main deferred and planned below (user decision 2026-11-29: stay pinned); upstreaming not started |
+| 5 | Less fragile PS2Recomp changes | Monthly or pre-pin-update dry run of the build-copy patches (`suikoden_replace_once`) and `patches/ps2recomp/` against the newest upstream; offer generic translation fixes (VIF, FPU, MMI) upstream | dry run done (`tools/check-upstream.ps1`); moved to upstream `ccc1655` on 2026-12-01 (planned below); upstreaming: candidates listed below ("Fixes to offer upstream"), none offered yet |
 | 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | done (DEVLOG "Crash dumps") |
 | 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`; CLAUDE.md 431 -> 182 lines, DEVLOG "Architecture overview") |
 | 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | done: Dependabot; MSVC 14.51 + Build Tools 2026 + Python 3.12.10 in `tools/toolchain.ps1`, clean-PC sandbox build used them (DEVLOG "Pinned toolchain"); the patch level still follows Visual Studio updates |
 | 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only) |
 
-### PS2Recomp upstream move (plan, user decision 2026-11-29: stay pinned until it is done)
+### PS2Recomp upstream move (done 2026-12-01; plan, user decision 2026-11-29: stay pinned until it was done)
 
 Upstream main `ccc1655` (one commit, #359, 91 changes) re-implements much of what we patch: its own
 SPU2 (`IopSpu2` in `iop_spu2.cpp`, the same names as the transformers model we add, so both cannot
@@ -238,17 +238,38 @@ merge of two forks, done area by area in a separate checkout (`private/upstream/
 area: adopt upstream where it covers ours (fewer patches), keep ours where ours is verified, then
 EE regression, IOP tests, `tools/smoke.sh`, and the area's own check.
 
-**State (2026-11-30): every area is done on branch `upstream-move`** (DEVLOG "Upstream move: ..." sections). The whole game builds and runs on upstream `ccc1655` with real save states; EE regression and IOP tests pass. The smoke test's states were re-made on the new build and `tools/smoke.sh --states private/states/upstream --refs private/reference/smoke-upstream` passes on it (DEVLOG "Upstream move: smoke states"). The user's first play session found cutscenes slower on the upstream build: upstream's run() had replaced our GS worker, fixed on the branch (DEVLOG "Upstream move: GS renderer replaced at start"; the story route now 58.2 against 57.8 flips/s pinned). Left before the pin moves: a second play session by the user, then move `ps2recomp-revision.txt` and merge the branch.
+**Done 2026-12-01: the pin is `ccc1655`** (DEVLOG "Upstream move: the pin moves to ccc1655"). After the user's second play session (to the palace after Lordlake; nothing specific to the upstream build), `main` was merged into the branch, `patches/ps2recomp/0001` re-exported, `ps2recomp-revision.txt` moved and the branch merged into `main`. A fresh recompile matches the code the branch was tested with; full build, Python/IOP/EE tests and `tools/smoke.sh` pass on `main`. The pinned build's states, references and generated code are kept in `private/pinned-e563698/`.
 
 | Area | Ours today | Approach | Check | Status |
 | --- | --- | --- | --- | --- |
-| Patch series | `0001` CDVDFSV search file | Re-applied (`--3way`, one test-header conflict) | IOP tests | done in the checkout |
+| Patch series | `0001` CDVDFSV search file | Re-applied (`--3way`, one test-header conflict) | IOP tests | done: re-exported against `ccc1655` (2026-12-01), applies to a fresh clone |
 | Recompiler | `project.py` rewrites: SQRT.S, sign branches, MOVZ/MOVN, PHMADH | Drop the rewrites upstream now does; recompile into a separate generated folder and diff | generated code identical where both fix the same thing; `audit_fpu.py` | checked 2026-11-30 (DEVLOG "Upstream move: the recompiler"): SQRT.S and sign-branch rewrites are no-ops on upstream's output (keep them as checks), MOVZ/MOVN and PHMADH still needed; the only other change is 14,964 resume points; smoke test passed on upstream's code. State fingerprint moved to function starts so states survive the extra resume points (DEVLOG "Save-state fingerprint on function starts") |
 | IOP kernel and RPC | critical sections, RPC server priority, timer period, DelayThread latency, arena leak (`iop-cd-buffer`, `iop-memory`, `iop-sif-get-other-data`) | Compare each with upstream's; keep the DelayThread latency and timer fix unless upstream matches them | palace freeze repro (`palace-iopcs`), sound timing at track changes | patches done on branch `upstream-move` 2026-11-30 (DEVLOG "Upstream move: IOP kernel and RPC"): interrupt gate, blocked-thread state, timer, DelayThread and batching kept; RPC priority, first-fit heap, module arena and sceSifGetOtherData taken from upstream; IOP tests pass. Hybrid build (pinned runtime + upstream IOP): palace repro passed 3/3 (hybrid-palace-2203..2205). Open: sound timing and smoke test (full build), save-state appendices (private access, dropped fields) |
 | SPU2 | transformers model (`spu2.cmake`), checked against PCSX2 | Keep ours (confirmed 2026-11-30): leave upstream's out of the build (or rename), re-anchor our DMA/register hooks on upstream's new memory paths; evaluate upstream's later. Upstream's SPU2 is now a member of `IopMemory` and paces AutoDMA itself. Compared 2026-11-30 (DEVLOG "Upstream move: SPU2 comparison"): same level and spectrum, the user could not tell them apart blind, but upstream's has no reverb, Gaussian interpolation or noise: keep ours (decided), with our AutoDMA pacing (`iop_spu2_dma_test`) | title music vs the ADX decode, PCSX2 recording comparison | compared, ours kept (decision 2026-11-30); integrated on branch `upstream-move` (renamed build copy, upstream's m_spu2 calls routed to ours): route sound matches the pinned build, palace repro passed (DEVLOG "Our SPU2 on upstream's IOP"). Open: a listening session, save states |
 | CPU GS backend | band rasteriser, GS worker, pixel-centre fix, partial barriers (`gs-parallel-raster`, `gs_async`) | Prefer upstream's threaded backend; keep only correctness fixes; it is the fallback renderer (`--cpu`) and the `--present-dump` shadow | `suikoden_gs_replay` against stored VRAM; `--cpu` street fps | done on branch `upstream-move` 2026-11-30 (DEVLOG "Upstream move: GS"): top-left coverage and sprite fixes kept, band parallelism and speed-ups dropped for upstream's own; every patch applies; dialogue boxes on the CPU renderer identical to the pinned build |
 | EE stubs and pacing | `ee-gs-image` (StoreImage address), vblank 59.94 Hz, host pacing, `ee-cd-image` (disc reads: upstream's `CD.cpp` no longer has three `readCdSectors` calls) | Check upstream's libgraph/GS image/vblank re-anchor against our overrides | deterministic route pictures identical; harbour/street fps | done on branch `upstream-move` 2026-11-30 (DEVLOG "Upstream move: EE runtime, and the whole game on upstream"): 4 patches now upstream's, 6 re-anchored; the whole game builds and runs on upstream (CPU renderer patches skipped), frame rate as pinned on a 10-minute route |
-| New upstream subsystems | MPEG HLE, memory card HLE, raylib pad | Keep IPU, SIO2 card and libpad2 unused unless they replace ours cleanly | movie endings, memory card save/load (smoke) | todo |
+| New upstream subsystems | MPEG HLE, memory card HLE, raylib pad | Keep IPU, SIO2 card and libpad2 unused unless they replace ours cleanly | movie endings, memory card save/load (smoke) | kept unused (2026-12-01): upstream's analyzer newly stubs libpad2, `sceCdLayerSearchFile`, `sceSifSearchModuleByAddress` and `sceVibSetActParam`; they stay translated (`GUEST_SEMANTICS`), as tested; smoke movie and memory card pass. Evaluating them is later work |
+
+### Fixes to offer upstream (user decision 2026-12-01: PRs to PS2Recomp for changes it does not have)
+
+Each fix upstream takes is one we stop carrying; `ccc1655` re-implemented areas in parallel with us,
+which made the move a merge of two forks. Offered only for generic fixes (not game-specific
+behaviour), one pull request each, written against upstream's current main with a standalone test
+where possible. Each is opened from the user's GitHub account, after the user approves it.
+
+| Order | Fix | Ours today | Status |
+| --- | --- | --- | --- |
+| 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | todo |
+| 2 | PHMADH translation | `project.py` rewrite (still needed on `ccc1655`) | todo |
+| 3 | GS triangle coverage by the top-left rule, sprite edge fixes | `gs-parallel-raster.cmake` (DEVLOG "Upstream move: GS"; the grey lines) | todo |
+| 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | todo |
+| 5 | IOP DelayThread latency and timer period | `iop-cd-buffer.cmake` (DEVLOG "Upstream move: IOP kernel and RPC") | todo |
+| 6 | CDVDFSV search-file RPC (`sceCdSearchFile` on the IOP) | `patches/ps2recomp/0001` | todo |
+| - | COP1 operand checks (`audit_fpu.py`) | a check, not a fix: offer as a recompiler test if upstream wants one | later |
+
+Not offered: game-specific code (overrides, HD movies, voices, text-to-speech, the Suikoden V
+stubs list) and our SPU2 model (upstream has its own under the same names; ours kept, decision
+2026-11-30).
 
 ### Switch registry stages
 
