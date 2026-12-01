@@ -42,6 +42,7 @@ bool suikodenPgsMidReady(int index);
 void suikodenPgsMidStaticCells(uint64_t *out); // runtime/suikoden5_pgs.cpp
 int suikodenPgsMidSpan();
 uint64_t suikodenPgsTakenTick();
+void suikodenPgsSetMidTarget(uint32_t width, uint32_t height);
 
 namespace
 {
@@ -979,6 +980,10 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
             const double gameHz = oldPacing() ? 1.0 / std::max(1.0 / 240.0, g_fg.interval)
                                              : 1.0 / g_fg.period; // nominal: steady while the game slows
             suikodenPgsSetInterpolationCount(hz > 0 ? int(std::lround(hz / gameHz)) - 1 : 1);
+            // The size the whole picture is drawn at: 4x in-between pictures are shrunk to it.
+            if (std::fabs(srcRect.width) > 0.0f && std::fabs(srcRect.height) > 0.0f)
+                suikodenPgsSetMidTarget(uint32_t(std::lround(dstRect.width * float(cur.width) / std::fabs(srcRect.width))),
+                                        uint32_t(std::lround(dstRect.height * float(cur.height) / std::fabs(srcRect.height))));
         }
         const double now = nowSeconds();
         if (now < g_fg.holdUntil && g_fg.midTex.id != 0)

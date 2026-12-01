@@ -69,6 +69,7 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64
 uint64_t suikodenPgsTakenFlip() { return 0u; }
 int suikodenPgsMidSpan() { return 0; }
 uint64_t suikodenPgsTakenTick() { return 0u; }
+void suikodenPgsSetMidTarget(uint32_t, uint32_t) {}
 bool suikodenHdReplacedTex(uint64_t) { return false; }
 void suikodenGsDispfbWrite(uint64_t) {}
 

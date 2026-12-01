@@ -9113,3 +9113,62 @@ fly-over, with synchronous disc reads seen in its profile, DEVLOG "Upstream move
 replaced at start") and the confidence fallback that switches in-between pictures off in scenes
 with large re-cut scenery (the fly-over, the bridge), which is the user's "interpolation not
 working (shown and drawn fps the same)".
+
+## Frame interpolation: blinking grass (2026-12-01, user report)
+
+The user (upstream build, 60 fps mode, frame interpolation on, 244 Hz monitor, window 1922x1112):
+in the Withered Forest, grass tufts flicker ("disappearing and reappearing quickly"). The
+flickering stops with interpolation off. They sent a clip (30 fps recording, 0:11-0:14) and a
+screenshot with a tuft circled.
+
+**Cause.** The real frames come out of the main instance at the 4x output (2560x1792, x16
+supersampling) and the window shrinks them. The in-between pictures come out of the second instance
+at x4 supersampling, a 2x picture (1280x896), which the window enlarges (FSR 1 by default). Thin,
+see-through grass blades are crisp in the real frames and smeared in the in-between pictures, and
+at 240 Hz the window alternates between the two several times per game frame.
+
+**Evidence** (shown-picture dumps, `SUIKODEN_SHOW_DUMP_AS_SHOWN=1`, forest state `user-1124-q2`,
+pinned build):
+- Fine detail (high-pass deviation) over a tuft: real frames 2.60-2.67, in-between pictures 1.46-1.47
+  (`herbs-show-2327`). Over the whole picture, in-between pictures keep 0.38-0.59 of the real
+  frames' detail, everywhere alike, not only on the grass.
+- Same with HD textures off (1.84-1.88 against 1.06, `herbs-nohd-2328`) and with
+  `SUIKODEN_INTERP_SS=8` (2.59-2.68 against 1.14-1.30, `herbs-ss8-2329`): both still give a 2x
+  picture.
+- The real frames keep a steady level of detail from frame to frame, so the game does not alternate
+  how it draws the grass.
+- My first check misled me: `SUIKODEN_INTERP_TEST` compares in-between and real pictures drawn by
+  the same second instance (both 2x), so the tufts looked only slightly lighter there
+  (`herbs-q2-2324`, `tuft-nolayers-2335`).
+
+**Change (option, default unchanged).**
+- `SUIKODEN_INTERP_SS=16` now gives in-between pictures at the 4x output. The 4x scanout program is
+  kept per Vulkan device (`tools/cmake/parallel-gs.cmake`); before, only the main instance's device
+  had it, and x16 in the second instance fell back to a 2x picture.
+- A 4x in-between picture larger than the window draws it is shrunk on the GPU (bilinear, like the
+  window shrinks the real frames) to the size the window draws the whole picture at
+  (`suikodenPgsSetMidTarget`), before the copy. The window copies, fixes the alpha of and uploads
+  every in-between picture on its own thread, and 2560x1792 pictures (18 MB) held it near 100 fps.
+
+**Results with x16.**
+- Detail of in-between pictures equals the real frames: tuft 2.80 against 2.77
+  (`herbs-ss16-2337`), whole-picture ratio 0.97-1.02 in every tile. At the user's window size the
+  in-between pictures arrive at 1920x1080 (widescreen) and look like the real frames
+  (`big2-ss16-2356`).
+- Cost (Lordlake town, real time, window 1922x1112, RTX 5070 Ti):
+
+| In-between pictures | Game flips/s | Window fps | In-between pictures per frame (moving) | Interpolation thread busy | Attempt |
+|---|---|---|---|---|---|
+| x4 (default) | 59.9 | 225-240 | 1.45-1.64 | 47-64% | `c4-ss4-2354` |
+| x16 | 59.4-59.9 | 87-111 (165 the first second) | 0.54-0.67 | 60-99% | `c4-ss16-2355` |
+
+  The second instance draws every game frame (it keeps its own copy of the GS state), so x16 costs a
+  full x16 frame per game frame even where no in-between picture is shown (the scanout step went
+  from 7.1 to 15.0 ms per frame). The window then shares the GPU with two x16 instances.
+- Measurements in the forest (`c3-*`, `cost-*`, attempts 2338-2352) were not usable: other load on
+  the PC (state loads of 8-30 s instead of 3 s), catch-up bursts of 85-114 flips/s, random
+  encounters.
+- Not tried: FSR is already the default upscaler of the in-between pictures, and the grass still
+  flickered for the user.
+
+Default stays x4. User decision (2026-12-01): x16 stays a debug switch, not a player option.

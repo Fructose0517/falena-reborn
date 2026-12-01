@@ -717,9 +717,13 @@ namespace
         std::vector<uint8_t> cpuCheck;          // SUIKODEN_INTERP_MIRROR_CHECK: CPU VRAM at this frame end
     };
 
+    // The size the window draws the whole game picture at (suikodenPgsSetMidTarget), 0 unknown.
+    std::atomic<uint32_t> g_midTargetW{0}, g_midTargetH{0};
+
     struct MidSlot
     {
         Vulkan::BufferHandle buffer;
+        Vulkan::ImageHandle shrunk; // the picture shrunk to the window's drawn size (g_midTarget*)
         uint32_t width = 0, height = 0;
         uint64_t frame = 0; // the in-between pictures before this frame (after frame - 1)
         int index = 0, count = 1; // picture index of count, at (index + 1) / (count + 1) of the way
@@ -820,13 +824,15 @@ namespace
         if (!g_interp.iface2)
         {
             g_interp.iface2 = std::make_unique<ParallelGS::GSInterface>();
-            // SUIKODEN_INTERP_SS: supersampling of the in-between pictures (default x4: a 2x
-            // picture, scaled up by the window; x16 like the main instance costs a full frame).
+            // SUIKODEN_INTERP_SS: supersampling of the in-between pictures. x4 gives a 2x picture
+            // (1280x896) that the window scales up; x16 like the main instance gives the 4x output
+            // (2560x1792, the scanout program per device in tools/cmake/parallel-gs.cmake), so thin
+            // detail matches the real frames (DEVLOG "Frame interpolation: blinking grass").
             ParallelGS::GSOptions options2 = p.options;
             int factor = 4;
             if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
                 factor = std::atoi(v);
-            if (factor == 1 || factor == 2 || factor == 4 || factor == 8) // x16 would need the 4x scanout shader
+            if (factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16)
                 options2.super_sampling = ParallelGS::SuperSampling(factor);
             g_interp.highResolution = int(options2.super_sampling) >= 4;
             if (!g_interp.iface2->init(g_interp.device2.get(), options2))
@@ -859,11 +865,46 @@ namespace
         Vulkan::Device &device = *g_interp.device2;
         MidSlot &slot = g_interp.mids[g_interp.midNext];
         g_interp.midNext = (g_interp.midNext + 1u) % 24u;
-        const uint32_t w = mid->get_width(), h = mid->get_height();
         {
             std::lock_guard<std::mutex> frameLock(g_frameMutex);
             slot.ready = false;
         }
+        // A 4x in-between picture (SUIKODEN_INTERP_SS=16) larger than the window draws it is shrunk
+        // here, bilinearly like the window shrinks the real frames: the window copies and uploads
+        // each picture on its own thread, and 2560x1792 pictures (18 MB) at three per frame held it
+        // at ~100-150 fps (DEVLOG "Frame interpolation: blinking grass").
+        auto cmd = device.request_command_buffer();
+        const Vulkan::Image *src = mid.get();
+        {
+            const uint32_t tw = g_midTargetW.load(std::memory_order_relaxed), th = g_midTargetH.load(std::memory_order_relaxed);
+            const uint32_t mw = mid->get_width(), mh = mid->get_height();
+            if (tw > 0u && th > 0u && tw < mw && th < mh && mw > 1280u)
+            {
+                if (!slot.shrunk || slot.shrunk->get_width() != tw || slot.shrunk->get_height() != th)
+                {
+                    Vulkan::ImageCreateInfo info = {};
+                    info.width = tw;
+                    info.height = th;
+                    info.format = mid->get_format();
+                    info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+                    info.initial_layout = VK_IMAGE_LAYOUT_UNDEFINED;
+                    slot.shrunk = device.create_image(info);
+                }
+                if (slot.shrunk)
+                {
+                    cmd->image_barrier(*slot.shrunk, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                       VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_BLIT_BIT, 0,
+                                       VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+                    cmd->blit_image(*slot.shrunk, *mid, {0, 0, 0}, {int32_t(tw), int32_t(th), 1}, {0, 0, 0},
+                                    {int32_t(mw), int32_t(mh), 1}, 0, 0, 0, 0, 1, VK_FILTER_LINEAR);
+                    cmd->image_barrier(*slot.shrunk, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                       VK_PIPELINE_STAGE_2_BLIT_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                       VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+                    src = slot.shrunk.get();
+                }
+            }
+        }
+        const uint32_t w = src->get_width(), h = src->get_height();
         if (!slot.buffer || slot.width != w || slot.height != h)
         {
             Vulkan::BufferCreateInfo binfo = {};
@@ -874,8 +915,7 @@ namespace
             slot.width = w;
             slot.height = h;
         }
-        auto cmd = device.request_command_buffer();
-        cmd->copy_image_to_buffer(*slot.buffer, *mid, 0, {}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
+        cmd->copy_image_to_buffer(*slot.buffer, *src, 0, {}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
         cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
                      VK_ACCESS_HOST_READ_BIT);
         Vulkan::Fence fence;
@@ -1612,6 +1652,14 @@ bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &h
             return true;
         }
     return false;
+}
+
+// The size the window draws the whole game picture at: larger in-between pictures are shrunk to
+// it on the GPU before the copy (interpPublish).
+void suikodenPgsSetMidTarget(uint32_t width, uint32_t height)
+{
+    g_midTargetW.store(width, std::memory_order_relaxed);
+    g_midTargetH.store(height, std::memory_order_relaxed);
 }
 
 // Whether in-between picture index of the frame after the taken one is read back (log only).

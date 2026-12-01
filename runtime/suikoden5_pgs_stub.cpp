@@ -15,6 +15,7 @@ void suikodenPgsCopyVram(uint8_t *, size_t) {}
 uint64_t suikodenPgsTakenFlip() { return 0; }
 int suikodenPgsMidSpan() { return 0; }
 uint64_t suikodenPgsTakenTick() { return 0; }
+void suikodenPgsSetMidTarget(uint32_t, uint32_t) {}
 bool suikodenPgsTakeMid(std::vector<uint8_t> &, uint32_t &, uint32_t &, int, int &) { return false; }
 void suikodenPgsSetInterpolationCount(int) {}
 void suikodenPgsSetInterpolation(bool) {}
