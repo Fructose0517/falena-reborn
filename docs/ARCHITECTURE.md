@@ -73,8 +73,9 @@ startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
 
 ## Development builds and debugging
 
-- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...)
-  and debug switches. Player builds have neither.
+- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
+  debug switches and PS2Recomp's ImGui "Runtime Debugger" window (`PS2X_ENABLE_DEBUG_UI`, shown at
+  start, F1 hides it). Player builds have none of them.
 - `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and
   archives everything in `private/attempts/<name>-<NN>/` (the evidence the DEVLOG cites). Start from
   save states (`--load`), use the flip clock for reproducible runs, and the game's own debug room
