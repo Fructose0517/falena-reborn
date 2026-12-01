@@ -113,6 +113,12 @@ for scene in "${scenes[@]}"; do
             rm -rf "$backup"; mkdir -p "$backup"; cp -a "$card/." "$backup/"
             # Put the card back even if the run is interrupted.
             trap 'rm -rf "${card:?}"/*; cp -a "$backup/." "$card/" && rm -rf "$backup"' EXIT
+            # The scene saves into the second save slot, so the card must be the one the references
+            # were made with (the forest save only): private/reference/smoke-card when it exists (a
+            # player save in slot 02 made the game ask to overwrite, answered No: no write).
+            if [[ -d "$root/private/reference/smoke-card" ]]; then
+                rm -rf "${card:?}"/*; cp -a "$root/private/reference/smoke-card/." "$card/"
+            fi
             export SUIKODEN_MC_LOG=1; export WSLENV="SUIKODEN_MC_LOG:$WSLENV"
             run_scene memcard --game 120 --load "$field" \
                 -s "waitload,key:X:#8,wait:3,key:X:#8,wait:4,key:DOWN:#4,wait:1,key:X:#8,wait:3,key:X:#8,wait:8,cap:memcard,key:X:#8,wait:4,quit"

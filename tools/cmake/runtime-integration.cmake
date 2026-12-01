@@ -67,6 +67,15 @@ function(suikoden_attach_generated_code)
     # C++ call chain with guest frames still live. Do not mistake that resume PC
     # for an implicit stub return when the guest stack or return address changed.
     file(READ "${patched_source}" runtime)
+    # Upstream PS2Recomp ccc1655's run() installs its own CPU GS renderer with its own queue thread
+    # (SetAsync), replacing ours: our GS worker (runtime/suikoden5_gs_async.cpp, installed by the
+    # frontend patch in tools/cmake/gs-packet-record.cmake) drops every CPU draw in GPU mode, where
+    # paraLLEl-GS draws. Without it, upstream's renderer rasterised every frame a second time on the
+    # CPU, its band workers taking cores from the game thread: cutscenes ran at 53 instead of 58 flips
+    # per second in 60 fps mode (DEVLOG "Upstream move: GS renderer replaced at start"). Ours stays.
+    suikoden_replace_once(runtime
+        "        const char *asyncSetting = std::getenv(\"PS2X_GS_ASYNC\");\n        if (!asyncSetting || asyncSetting[0] != '0')\n"
+        "        const char *asyncSetting = \"0\"; // Falena Reborn: keep our GS worker (tools/cmake/runtime-integration.cmake)\n        if (!asyncSetting || asyncSetting[0] != '0')\n")
     # Battle speed (runtime/suikoden5_turbo.cpp, DEVLOG "Battle speed"): the IOP (sound drivers,
     # SPU2, music streaming) runs at real time while the game runs 2-3x faster, so music, effects
     # and voices keep their normal speed: it gets EE cycles divided by the speed actually reached
