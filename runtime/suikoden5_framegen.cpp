@@ -40,6 +40,8 @@ void suikodenPgsSetInterpolation(bool on);
 void suikodenPgsSetInterpolationCount(int count);
 bool suikodenPgsMidReady(int index);
 void suikodenPgsMidStaticCells(uint64_t *out); // runtime/suikoden5_pgs.cpp
+int suikodenPgsMidSpan();
+uint64_t suikodenPgsTakenTick();
 
 namespace
 {
@@ -258,12 +260,30 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         bool midValid = false;
         int midIndex = -1, midCount = 1; // the in-between picture in midTex, of midCount per frame
         double holdUntil = 0.0;          // keep showing midTex (the previous frame's last) until then
+        // Pacing (DEVLOG "Frame interpolation: even pacing below 60 fps"): the game's nominal frame
+        // time, from the shortest recent frame times in whole VBlanks, so a frame that runs long
+        // does not stretch the schedule of the next ones.
+        double period = 1.0 / 60.0;
+        double recent[16] = {};
+        int recentCount = 0, recentAt = 0;
+        bool realShown = false; // the new frame has had its refresh
+        // VBlank at which the frame was first shown, and the VBlanks of game time the in-between
+        // pictures after it cover (the game moves by elapsed VBlanks); the previous frame's too.
+        uint64_t arriveTick = 0, prevArriveTick = 0;
+        int span = 0, prevSpan = 0, prevCount = 1;
         std::vector<uint8_t> midPixels;
         uint64_t midCells[18] = {}; // static 2D cells of the in-between picture in midTex
         double arrivalSum = 0.0;
         int arrivals = 0, arrivalLate = 0, frames = 0;
     };
     FrameGen g_fg;
+    void showTimes(int kind, double now, double value); // SUIKODEN_SHOW_TIMES, below
+    // SUIKODEN_INTERP_PACING=old: the schedule before 2026-12-01 (smoothed frame time), for comparison.
+    bool oldPacing()
+    {
+        static const bool v = [] { const char *s = suikodenSwitch(suikoden_switch::INTERP_PACING); return s && std::strcmp(s, "old") == 0; }();
+        return v;
+    }
     // Delay of the in-between schedule, in frames, when there are several per frame (they are
     // made one after another, about 0.3/0.57/0.84 of the frame for three: multi-menu-1302).
     const double kMultiDelay = [] {
@@ -470,6 +490,11 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
     }();
     if (!g_fg.enabled && !testOn)
     {
+        if (flip != g_fg.lastFlip)
+        {
+            g_fg.arriveTick = suikodenPgsTakenTick();
+            showTimes(1, nowSeconds(), double(flip));
+        }
         g_fg.lastFlip = flip;
         g_fg.havePrev = false;
         return;
@@ -483,13 +508,29 @@ void suikodenFramegenBeforeUpdate(Texture2D cur, uint64_t flip)
         {
             const double d = std::clamp(t - g_fg.arrive, 1.0 / 240.0, 1.0 / 10.0);
             g_fg.interval = 0.8 * g_fg.interval + 0.2 * d;
+            g_fg.recent[g_fg.recentAt] = std::clamp(t - g_fg.arrive, 1.0 / 240.0, 0.5);
+            g_fg.recentAt = (g_fg.recentAt + 1) % 16;
+            g_fg.recentCount = std::min(g_fg.recentCount + 1, 16);
+            double sorted[16];
+            std::copy(g_fg.recent, g_fg.recent + g_fg.recentCount, sorted);
+            std::sort(sorted, sorted + g_fg.recentCount);
+            constexpr double kVBlank = 1001.0 / 60000.0;
+            const double shortest = sorted[g_fg.recentCount / 4]; // 25th percentile
+            g_fg.period = std::max(1.0, std::round(shortest / kVBlank)) * kVBlank;
         }
+        g_fg.realShown = false;
+        g_fg.prevArriveTick = g_fg.arriveTick;
+        g_fg.prevSpan = g_fg.span;
+        g_fg.prevCount = g_fg.midCount;
+        g_fg.arriveTick = suikodenPgsTakenTick();
+        g_fg.span = 0;
         // With several in-between pictures the schedule is delayed by a fraction of the frame
         // (they are made one after another): the last one of the previous frame stays until then.
         g_fg.holdUntil = 0.0;
         if (g_fg.midValid && g_fg.midCount > 1 && g_fg.midIndex == g_fg.midCount - 1)
             g_fg.holdUntil = t + kMultiDelay * g_fg.interval;
         g_fg.arrive = t;
+        showTimes(1, t, double(flip));
         g_fg.newFlip = true;
         g_fg.midValid = false;
         g_fg.midIndex = -1;
@@ -735,7 +776,55 @@ namespace
             g_dump.pics.push_back(std::move(pic));
     }
 
-    void countShown(uint64_t id)
+    // SUIKODEN_SHOW_TIMES=START,SECONDS (host seconds after the first window picture; needs
+    // SUIKODEN_VRAM_DUMP_DIR): show-times.txt, one line per picture change ("S time_ms content"; content
+    // = the VBlank at which its game frame was first shown, plus an in-between picture's share of
+    // the VBlanks to the next frame) and per game frame arrival ("A time_ms flip"). Text only, kept in memory and written after the span: measures pacing without the
+    // cost of SUIKODEN_SHOW_DUMP's pictures (tools/analysis/show_pacing.py).
+    struct ShowTimes
+    {
+        bool tried = false, on = false, done = false;
+        double start = 0.0, span = 0.0, origin = 0.0;
+        std::string dir;
+        std::vector<std::array<double, 3>> rows; // kind (0 shown, 1 arrival), time, value
+    } g_times;
+    void showTimes(int kind, double now, double value)
+    {
+        if (!g_times.tried)
+        {
+            g_times.tried = true;
+            const char *v = suikodenSwitch(suikoden_switch::SHOW_TIMES);
+            const char *d = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+            if (v && v[0] && d && d[0])
+            {
+                g_times.on = std::sscanf(v, "%lf,%lf", &g_times.start, &g_times.span) == 2;
+                g_times.dir = d;
+                g_times.origin = now;
+            }
+        }
+        if (!g_times.on || g_times.done)
+            return;
+        const double at = now - g_times.origin;
+        if (at < g_times.start)
+            return;
+        if (at > g_times.start + g_times.span)
+        {
+            g_times.done = true;
+            if (std::FILE *f = std::fopen((g_times.dir + "/show-times.txt").c_str(), "w"))
+            {
+                for (const auto &r : g_times.rows)
+                    std::fprintf(f, r[0] == 0.0 ? "S %.3f %.4f\n" : "A %.3f %.0f\n", (r[1] - g_times.origin - g_times.start) * 1000.0, r[2]);
+                std::fclose(f);
+            }
+            std::fprintf(stderr, "[SHOWTIMES] %zu rows written\n", g_times.rows.size());
+            g_times.rows.clear();
+            return;
+        }
+        g_times.rows.push_back({double(kind), now, value});
+    }
+
+    // content: the picture's game time in VBlanks (SUIKODEN_SHOW_TIMES; -1: the current frame's).
+    void countShown(uint64_t id, double content = -1.0)
     {
         const double now = nowSeconds();
         if (g_shownSince == 0.0)
@@ -743,6 +832,8 @@ namespace
         if (id != g_shownLast)
         {
             dumpShown(id, now);
+            if ((id >> 63) == 0)
+                showTimes(0, now, content >= 0.0 ? content : double(g_fg.arriveTick));
             g_shownLast = id;
             ++g_shownCount;
             // Spacing between picture changes (log): even spacing is what looks smooth.
@@ -885,13 +976,14 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         {
             const int monitor = GetCurrentMonitor();
             const int hz = monitor >= 0 ? GetMonitorRefreshRate(monitor) : 0;
-            const double gameHz = 1.0 / std::max(1.0 / 240.0, g_fg.interval);
+            const double gameHz = oldPacing() ? 1.0 / std::max(1.0 / 240.0, g_fg.interval)
+                                             : 1.0 / g_fg.period; // nominal: steady while the game slows
             suikodenPgsSetInterpolationCount(hz > 0 ? int(std::lround(hz / gameHz)) - 1 : 1);
         }
         const double now = nowSeconds();
         if (now < g_fg.holdUntil && g_fg.midTex.id != 0)
         {
-            countShown((g_fg.lastFlip << 2) | 3u); // the previous frame's last in-between picture
+            countShown((g_fg.lastFlip << 2) | 3u, double(g_fg.prevArriveTick) + double(g_fg.prevSpan) * g_fg.prevCount / (g_fg.prevCount + 1)); // the previous frame's last in-between picture
             const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;
             const float ky = cur.height > 0 ? float(g_fg.midTex.height) / float(cur.height) : 1.0f;
             const Rectangle midRect{srcRect.x * kx, srcRect.y * ky + midShiftY(), srcRect.width * kx, srcRect.height * ky};
@@ -930,16 +1022,27 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
                     }
             }
         }
+        // The game moves by elapsed VBlanks, so the pictures between this frame and the next
+        // cover the VBlanks between their frame ends (suikodenPgsMidSpan): in-between picture k of
+        // n belongs (k + 1) / (n + 1) of that time after the frame arrived, and each refresh shows
+        // the picture whose time is nearest. The schedule used to follow the smoothed frame time,
+        // which put pictures late in short frames and early in long ones (forest-walk-*-2291/2292).
+        // The real frame always gets a refresh of its own, and an in-between picture read back
+        // after its time is skipped rather than shown late.
+        if (g_fg.span == 0)
+            g_fg.span = suikodenPgsMidSpan();
+        constexpr double kVBlank = 1001.0 / 60000.0;
+        const double frameTime = oldPacing() ? g_fg.interval : g_fg.span > 0 ? g_fg.span * kVBlank : g_fg.period;
         const double delay = g_fg.midCount > 1 ? kMultiDelay : 0.0;
-        const double frac = since / g_fg.interval - delay;
-        if (since < 1.5 * g_fg.interval)
+        const double frac = since / frameTime - delay;
+        if (oldPacing() ? since < 1.5 * frameTime : g_fg.realShown && g_fg.span > 0 && since < 2.0 * frameTime)
         {
             int count = g_fg.midCount;
             // Nearest slot: refreshes fall on the slot boundaries (240 Hz at 60 fps: 0, 1/4, 1/2,
             // 3/4), so truncating put about half of them one refresh late or skipped them
             // (multi-menu-1315: all three read back at 0.05 of the frame, 170 shown per second).
             const int want = std::min(count - 1, int(std::floor(frac * (count + 1) + 0.5)) - 1);
-            if (want >= 0 && want != g_fg.midIndex)
+            if (oldPacing() ? want >= 0 && want != g_fg.midIndex : want > g_fg.midIndex)
             {
                 if (takeMid(want, count))
                 {
@@ -956,13 +1059,16 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
                 g_fg.midCount = std::clamp(count, 1, 3);
             }
         }
-        if (!g_fg.midValid || g_fg.midIndex < 0 || int(std::floor(frac * (g_fg.midCount + 1) + 0.5)) - 1 < g_fg.midIndex ||
-            since > (2.0 + delay) * g_fg.interval)
+        // Long after the frame (loading, a pause) the real frame again: nothing moves then.
+        if (oldPacing() ? !g_fg.midValid || g_fg.midIndex < 0 || int(std::floor(frac * (g_fg.midCount + 1) + 0.5)) - 1 < g_fg.midIndex ||
+                             since > (2.0 + delay) * frameTime
+                       : !g_fg.realShown || !g_fg.midValid || g_fg.midIndex < 0 || since > (6.0 + delay) * frameTime)
         {
             countShown(g_fg.lastFlip << 2);
+            g_fg.realShown = true;
             return false;
         }
-        countShown((g_fg.lastFlip << 2) | uint64_t(g_fg.midIndex + 1));
+        countShown((g_fg.lastFlip << 2) | uint64_t(g_fg.midIndex + 1), double(g_fg.arriveTick) + double(g_fg.span) * (g_fg.midIndex + 1) / (g_fg.midCount + 1));
         ++statGenerated;
         // The in-between picture may be smaller (SUIKODEN_INTERP_SS): same region, scaled.
         const float kx = cur.width > 0 ? float(g_fg.midTex.width) / float(cur.width) : 1.0f;

@@ -86,6 +86,7 @@ inline constexpr Switch INTERP_MIN_MOTION{"SUIKODEN_INTERP_MIN_MOTION", Tier::De
 inline constexpr Switch INTERP_MIRROR_CHECK{"SUIKODEN_INTERP_MIRROR_CHECK", Tier::Debug};
 inline constexpr Switch INTERP_MOTION_LOG{"SUIKODEN_INTERP_MOTION_LOG", Tier::Debug};
 inline constexpr Switch INTERP_MOVIE{"SUIKODEN_INTERP_MOVIE", Tier::Debug};
+inline constexpr Switch INTERP_PACING{"SUIKODEN_INTERP_PACING", Tier::Debug};
 inline constexpr Switch INTERP_PARTIAL{"SUIKODEN_INTERP_PARTIAL", Tier::Debug};
 inline constexpr Switch INTERP_REDRAW{"SUIKODEN_INTERP_REDRAW", Tier::Debug};
 inline constexpr Switch INTERP_RISK_HOLD{"SUIKODEN_INTERP_RISK_HOLD", Tier::Debug};
@@ -153,6 +154,7 @@ inline constexpr Switch SHOW_DUMP{"SUIKODEN_SHOW_DUMP", Tier::Debug};
 inline constexpr Switch SHOW_DUMP_AS_SHOWN{"SUIKODEN_SHOW_DUMP_AS_SHOWN", Tier::Debug};
 inline constexpr Switch SHOW_DUMP_CROP{"SUIKODEN_SHOW_DUMP_CROP", Tier::Debug};
 inline constexpr Switch SHOW_FPS{"SUIKODEN_SHOW_FPS", Tier::Player};
+inline constexpr Switch SHOW_TIMES{"SUIKODEN_SHOW_TIMES", Tier::Debug};
 inline constexpr Switch SKIP{"SUIKODEN_SKIP", Tier::Experimental};
 inline constexpr Switch SKIP_HOLD_MS{"SUIKODEN_SKIP_HOLD_MS", Tier::Experimental};
 inline constexpr Switch SKIP_LOG{"SUIKODEN_SKIP_LOG", Tier::Debug};
