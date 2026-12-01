@@ -81,6 +81,7 @@ namespace
             uint32_t width = 0, height = 0;
             uint64_t flip = 0; // game frame (g_suikodenFlipCount) at this VBlank
             uint64_t frame = 0; // frame shown (frame interpolation's count of DISPFB1 writes)
+            uint64_t tick = 0;  // VBlank of this readback
         };
         Readback ring[4];
         uint32_t ringIndex = 0;
@@ -115,6 +116,13 @@ namespace
     // Frame interpolation: the interpolation frame count of the latest published picture and of
     // the one the window took (the in-between picture after it is looked up by that count).
     uint64_t g_frameInterpFrame = 0, g_takenInterpFrame = 0;
+    // VBlank at which the latest published game frame was first shown, and the one taken
+    // (frame interpolation's pacing and SUIKODEN_SHOW_TIMES; under g_frameMutex).
+    uint64_t g_frameFirstTick = 0, g_takenFirstTick = 0, g_frameFirstFlip = ~0ull;
+    // VBlank of each frame end (the game's DISPFB1 write, in GS stream order) by interpolation frame
+    // count: the game moves by elapsed VBlanks, so an in-between picture covers this many of them.
+    constexpr size_t kFrameTicks = 64;
+    std::atomic<uint64_t> g_frameEndId[kFrameTicks] = {}, g_frameEndTick[kFrameTicks] = {};
     // Frame interpolation wanted (window toggle) or forced by SUIKODEN_INTERP_TEST.
     std::atomic<bool> g_interpWanted{false};
     std::atomic<int> g_interpWantedMids{1}; // in-between pictures per frame the window can show
@@ -1170,6 +1178,8 @@ namespace
         if (suikodenInterpPending() == 0u)
             return;
         ++p.frameId;
+        g_frameEndTick[p.frameId % kFrameTicks].store(p.lastTick, std::memory_order_relaxed);
+        g_frameEndId[p.frameId % kFrameTicks].store(p.frameId, std::memory_order_release);
         // Does this frame read the buffer shown while it was drawn (the previous swap)? Then the
         // real frames are redrawn after the in-between ones; kept on for 30 frames after.
         {
@@ -1426,6 +1436,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                      VK_ACCESS_HOST_READ_BIT);
         slot.fence.reset();
         slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
+        slot.tick = tick;
         p->device.submit(cmd, &slot.fence);
         slot.frame = p->frameId;
         const uint32_t readyIndex = (p->ringIndex + 2u) % 4u;
@@ -1441,6 +1452,11 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 g_frameWidth = ready.width;
                 g_frameHeight = ready.height;
                 g_frameFlip = ready.flip;
+                if (ready.flip != g_frameFirstFlip)
+                {
+                    g_frameFirstFlip = ready.flip;
+                    g_frameFirstTick = ready.tick;
+                }
                 ++g_frameSerial;
                 g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
@@ -1521,6 +1537,7 @@ bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t 
     serial = g_frameSerial;
     g_takenSerial = g_frameSerial;
     g_takenInterpFrame = g_frameInterpFrame;
+    g_takenFirstTick = g_frameFirstTick;
     g_takenFlip.store(g_frameFlip, std::memory_order_relaxed);
     return true;
 }
@@ -1607,6 +1624,36 @@ bool suikodenPgsMidReady(int index)
         if (m.ready && m.frame == g_takenInterpFrame + 1u && m.index == index)
             return !m.fence || m.fence->wait_timeout(0);
     return false;
+}
+
+// VBlanks between the frame the window took and the next one (both frame ends, GS stream order):
+// the span of game time the in-between pictures after it cover. 0 while unknown.
+int suikodenPgsMidSpan()
+{
+    uint64_t taken;
+    {
+        std::lock_guard<std::mutex> frameLock(g_frameMutex);
+        taken = g_takenInterpFrame;
+    }
+    if (taken == 0u)
+        return 0;
+    const auto tickOf = [](uint64_t id, uint64_t &tick) {
+        if (g_frameEndId[id % kFrameTicks].load(std::memory_order_acquire) != id)
+            return false;
+        tick = g_frameEndTick[id % kFrameTicks].load(std::memory_order_relaxed);
+        return g_frameEndId[id % kFrameTicks].load(std::memory_order_acquire) == id;
+    };
+    uint64_t a = 0, b = 0;
+    if (!tickOf(taken, a) || !tickOf(taken + 1u, b) || b <= a || b - a > 60u)
+        return 0;
+    return int(b - a);
+}
+
+// VBlank at which the game frame the window took was first shown (SUIKODEN_SHOW_TIMES).
+uint64_t suikodenPgsTakenTick()
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    return g_takenFirstTick;
 }
 
 // Window toggle of frame interpolation (runtime/suikoden5_framegen.cpp).

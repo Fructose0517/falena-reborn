@@ -8985,3 +8985,131 @@ bench-w20-nointerp-upstream-2282) the fly-over dip is shorter: one two-second sa
 per second, then 56, against three at 34-45 with it on; interpolation adds to the dip but does not
 cause it.
 
+
+## Upstream move: second play session (2026-12-01, user report)
+
+The user played the fixed upstream build from the Lordlake save to the Sun Palace save point (60 fps
+mode, frame interpolation on) and reported: text-to-speech reading the boat movie's lines, the
+screen shaking at low or high frame rates (not at a steady 60), herbs in the Withered Forest
+disappearing and reappearing, in-between pictures sometimes missing (shown = drawn frames per
+second), and a grey line across Ferid's face in the scene where he appears behind the Queen.
+
+**Text-to-speech over the movie: the branch lacked the fix.** "Text-to-speech: lines over a movie"
+(main `2127150`) was made after the branch; its code change (`runtime/suikoden5_speech.cpp`) is now
+on the branch and the upstream build was rebuilt: from its `pre-boat` state all four boat lines are
+"over a movie (its soundtrack is voiced), not read", as on the pinned build
+(speech-boat-upstream-2297, pinned speech-boat-movie-2249; `[SPEECH]` lines need
+`SUIKODEN_SPEECH_LOG=1`, runs 2293-2296 without it printed none).
+
+**Shaking: the in-between picture schedule when the game is below 60 fps (both builds).** Every
+shown picture recorded with `SUIKODEN_SHOW_DUMP` over a forest walk that ran into a battle, from the
+smoke test's forest save (forest-walk-upstream-2291, forest-walk-pinned-2292; the card swapped in
+and restored). At a steady 60 game frames per second the window alternates a real frame and one
+in-between picture about 8 ms apart. As soon as frames take longer than one VBlank, the number of
+in-between pictures follows the smoothed frame interval (`round(refresh / game rate) - 1`, up to
+3): indexes 1, 2 and 3 are mixed, gaps between shown pictures range from 3 to 16 ms, and some real
+frames are never shown (3770 in 2291). Over 14 s: 95 real frames never shown on upstream, 104 on
+pinned; gaps under 5 ms 16 / 34, 14 ms or more 217 / 152. Picture content advances unevenly in
+time, which matches "shaking at low or high frame rates, not at a steady 60". The same on both
+builds: the schedule is ours (`runtime/suikoden5_framegen.cpp`, geometry mode). Fixed afterwards: DEVLOG "Frame interpolation: even pacing below 60 fps". The battle start
+runs 108-127 game frames per real second on both builds with every other one shown and no
+in-between pictures; the VBlank pacing does not burst (it restarts from the current time once more
+than a period late), so that is the game's own transition.
+
+**In-between pictures missing.** Known behaviour, the same code on both builds: none while the
+interpolation thread has a backlog or the confidence fallback holds (ROADMAP Known issues), and none
+during the battle transition above.
+
+**Herbs.** Not reproduced: 14 s at and around the forest save point on both builds, real frames
+that differ from both neighbours where those agree: at most 9 pixels; in-between pictures that
+differ from both real frames where those agree: at most 165 pixels (the save point's glow)
+(2291/2292, frames 3495-3790; `midblink.py`/`realblink.py` in the session scratchpad). The walk
+barely moved the camera; the place the user saw it is needed.
+
+**Ferid's grey line.** The scene is after Lordlake; no state there. Ferid's close-ups in the palace
+before the audience (w20 states, ferid-pinned-2284, ferid-upstream-2285, find-ferid-upstream-2283)
+show no line on either build. Faint thin lines on in-between pictures are a known interpolation
+artefact (ROADMAP Known issues); whether this one is needs the scene with interpolation off.
+
+**Upstream build tools.** The frame dump (`--present-dump`) and shadow mode start on emulated time,
+which follows the host's clock: the upstream run reached the same game frames about 25 s earlier
+(forest-dump-upstream-2289, nothing dumped at 70 s), not a fault.
+
+## Frame interpolation: even pacing below 60 fps (2026-12-01, user report)
+
+The user's "screen shaking at low or high frame rates, not at a steady 60" (DEVLOG "Upstream move:
+second play session"), with frame interpolation on. Same code on the pinned and upstream builds.
+
+**Measuring pacing.** `SUIKODEN_SHOW_TIMES=START,SECONDS` (debug) writes `show-times.txt`: every
+picture change with its host time and its game time, and every frame arrival, text only.
+`tools/analysis/show_pacing.py` fits content against display time over +-100 ms around each picture
+and reports the RMS error in ms of game time ("unevenness"; 0 is perfectly even at any frame rate),
+its 95th percentile, and pictures that go back in content ("back"). Game time is in VBlanks: the game
+moves by elapsed VBlanks (cutscene timing matched at 30 and 60 fps even when the host made 31-38
+frames per second, DEVLOG "60 fps mode: game speed checked"), so a frame's content time is the VBlank
+at which it was first shown, and an in-between picture's is its share of the VBlanks to the next
+frame. (The word at gp+0x3EC8 the game writes each frame holds 0.009-0.017, measured work in seconds,
+not the step: frametime-flyover-2300.)
+
+**Cause.** The old schedule (`SUIKODEN_INTERP_PACING=old` keeps it, for comparison):
+- placed in-between pictures by the smoothed frame time, so in frames of alternating length they came
+  late in short frames and early in long ones;
+- when no new frame had come after twice the smoothed frame time (about 34 ms at 60 fps), it went
+  back from the in-between picture to the real frame: content went back one step and then forward
+  two when the next frame came (pace-load12-old-pinned-2316: 22702, 22703, 22702, 22704). Every frame
+  that ran long made the picture move back and forth;
+- chose the number of in-between pictures from the smoothed frame rate, so it changed during dips.
+
+**Change** (`runtime/suikoden5_framegen.cpp`, `runtime/suikoden5_pgs.cpp`):
+- each frame end (the game's DISPFB1 write, GS stream order) records its VBlank; the window asks
+  `suikodenPgsMidSpan()` for the VBlanks between the frame it shows and the next, and in-between
+  picture k of n is shown (k + 1) / (n + 1) of that time after the frame arrived (nearest refresh);
+- an in-between picture read back after its time is skipped, never shown late; the real frame
+  always gets a refresh of its own;
+- the last in-between picture stays until the next frame (up to six frame times, then the real
+  frame: loading or a pause, nothing moves);
+- the number of in-between pictures follows the game's nominal frame time (the 25th percentile of
+  the last 16 frame times, in whole VBlanks) instead of the smoothed one.
+
+**Results** (w20 state, frame clock, user's settings; `SUIKODEN_INTERP_RISK_MAX=100000` so that the
+confidence fallback does not switch in-between pictures off in the fly-over; 240 Hz monitor):
+
+| Run | Game 60 fps | Game 45-56 fps | Back |
+| --- | --- | --- | --- |
+| three per frame, old (pace-fly-old-pinned-2311) | 2.91 ms, 115 pictures/s | 5.40 ms | 0 |
+| three per frame, new (pace-fly-new-pinned-2312) | 1.80 ms, 149 pictures/s | 5.16 ms | 0 |
+| interpolation off (pace-fly-off-pinned-2310) | 0.72 ms, 60 pictures/s | 6.02 ms | 0 |
+| one per frame, old (pace-fly1-old-pinned-2313) | 1.22 ms | 3.63 ms (3 s) | 0 |
+| one per frame, new (pace-fly1-new-pinned-2314) | 1.25 ms | 5.88 ms (3 s) | 0 |
+
+The fly-over's own dip is short and full of emulator hitches (198 ms without a frame, then 3
+VBlanks in 80 ms and 6 in 71 ms catching up, interpolation off: pace-fly-off-pinned-2310), so a
+sustained dip was made by loading the CPU with 12-13 `yes` processes in WSL during the run
+(one in-between picture per frame, `SUIKODEN_INTERP_MAX=1`, as at 120/144 Hz):
+
+| Run | Game 45-56 fps | Game 60 fps | Back |
+| --- | --- | --- | --- |
+| 12 loaded, old (pace-load12-old-pinned-2316) | 4.34 ms, 25 s | 2.06 ms | 12 |
+| 12 loaded, new (pace-load12-new-pinned-2315) | 3.93 ms, 25 s | 1.86 ms | 0 |
+| 12 loaded, off (pace-load12-off-pinned-2317) | 4.27 ms, 18 s | 1.19 ms | 0 |
+| 13 loaded, old (pace-load13-old-pinned-2318) | 4.37 ms, 24 s | 1.70 ms | 8 |
+| 13 loaded, new (pace-load13-new-pinned-2319) | 3.74 ms, 24 s | 1.63 ms | 0 |
+| upstream build, 12 loaded, old (pace-load12-old-upstream-2320) | 4.43 ms, 25 s | 1.78 ms | 9 |
+| upstream build, 12 loaded, new (pace-load12-new-upstream-2321) | 4.64 ms, 24 s | 1.81 ms | 0 |
+
+The clear result: no more backward steps (8-12 per 40 s before, 0 after, both builds). Unevenness
+at 60 fps improves with three in-between pictures per frame (2.91 to 1.80 ms) and is unchanged with
+one. Below 60 the two schedules are close and vary from run to run: the new one is more even in
+three pairs (2311/2312, 2315/2316, 2318/2319) and less in two (2313/2314 over 3 s, 2320/2321), by
+at most 2.3 ms, and both are near interpolation off. Game speed is unchanged (59.1-59.3 flips per second in 2298 and
+2310-2312). Forest walk without load (forest-paceold-pinned-2303, -pacenew-pinned-2304, three per
+frame, risk fallback as players have it): field seconds 2.0-2.8 ms old, 1.6-2.5 ms new.
+Player check: the dev build started as `tools/play.ps1` does with a temporary settings file (60 fps
+mode, interpolation on), 45 s on the title: runs, no in-between pictures over the intro movie as
+designed ("frames without: 60, behind or movie").
+
+Not changed: the hitches themselves (the emulator falling behind real time for 80-200 ms in the
+fly-over, with synchronous disc reads seen in its profile, DEVLOG "Upstream move: GS renderer
+replaced at start") and the confidence fallback that switches in-between pictures off in scenes
+with large re-cut scenery (the fly-over, the bridge), which is the user's "interpolation not
+working (shown and drawn fps the same)".

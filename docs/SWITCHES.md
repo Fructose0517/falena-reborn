@@ -59,7 +59,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (167): developer diagnostics and workarounds
+## Debug (169): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -130,6 +130,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_MIRROR_CHECK` | SUIKODEN_INTERP_MIRROR_CHECK: CPU VRAM at this frame end (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_INTERP_MOTION_LOG` | SUIKODEN_INTERP_MOTION_LOG: frames counted (runtime/suikoden5_interp.cpp) |
 | `SUIKODEN_INTERP_MOVIE` | SUIKODEN_INTERP_MOVIE=1 keeps in-between pictures over original movies. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_PACING` | SUIKODEN_INTERP_PACING=old: the in-between picture schedule before 2026-12-01 (smoothed frame time instead of the VBlanks each frame covers), for comparison (DEVLOG "Frame interpolation: even pacing below 60 fps"; runtime/suikoden5_framegen.cpp). |
 | `SUIKODEN_INTERP_PARTIAL` | SUIKODEN_INTERP_PARTIAL=1. The clipped vertices kept at B left thin dark slivers in most near-bridge pictures (showdump-b3-partial-1383) (runtime/suikoden5_interp.cpp) |
 | `SUIKODEN_INTERP_REDRAW` | SUIKODEN_INTERP_REDRAW=1: redraw the real frame after the in-between one when frames read the previous picture. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_INTERP_RISK_HOLD` | Frames skipped after a risky one (hysteresis of SUIKODEN_INTERP_RISK_MAX, default 30) (runtime/suikoden5_interp.cpp). |
@@ -190,6 +191,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_SHOW_DUMP` | SUIKODEN_SHOW_DUMP=START,SECONDS (host seconds after the first window picture (runtime/suikoden5_framegen.cpp) |
 | `SUIKODEN_SHOW_DUMP_AS_SHOWN` | SUIKODEN_SHOW_DUMP_AS_SHOWN=1: in-between pictures as the window draws them (half-line shift, real frame over the static 2D cells), at their own resolution. (runtime/suikoden5_framegen.cpp) |
 | `SUIKODEN_SHOW_DUMP_CROP` | SUIKODEN_SHOW_DUMP_CROP=X,Y,W,H (fractions of the picture): keep that region at full resolution instead of the 640-wide picture (thin lines vanish when shrunk). (runtime/suikoden5_framegen.cpp) |
+| `SUIKODEN_SHOW_TIMES` | SUIKODEN_SHOW_TIMES=START,SECONDS (host seconds after the first window picture; with SUIKODEN_VRAM_DUMP_DIR): show-times.txt with every picture change (time, game time in VBlanks) and game frame arrival, text only, for tools/analysis/show_pacing.py (runtime/suikoden5_framegen.cpp). |
 | `SUIKODEN_SKIP_LOG` | 1: log of the hold-Start cutscene skip presses (runtime/suikoden5_turbo.cpp). |
 | `SUIKODEN_SKIP_TEST` | SUIKODEN_SKIP_TEST=FIRST,COUNT (probes): Start held from filter call FIRST for COUNT calls (the filter runs ~6 times per game pad read). (runtime/suikoden5_turbo.cpp) |
 | `SUIKODEN_SPEECH_LOG` | 1 prints each voice clip read and each text-to-speech decision ([SPEECH], runtime/suikoden5_speech.cpp); 2 also every event script command ([EVOP], runtime/suikoden5_text.cpp). |

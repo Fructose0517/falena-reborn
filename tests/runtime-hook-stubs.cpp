@@ -67,6 +67,8 @@ void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, u
 void suikodenPgsRegister(uint8_t, uint64_t) {}
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
 uint64_t suikodenPgsTakenFlip() { return 0u; }
+int suikodenPgsMidSpan() { return 0; }
+uint64_t suikodenPgsTakenTick() { return 0u; }
 bool suikodenHdReplacedTex(uint64_t) { return false; }
 void suikodenGsDispfbWrite(uint64_t) {}
 
