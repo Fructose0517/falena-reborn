@@ -365,11 +365,19 @@ def patches_applied() -> bool:
             if shown.returncode == 0:  # (a file the series creates has no pristine version)
                 (work / path).parent.mkdir(parents=True, exist_ok=True)
                 (work / path).write_bytes(shown.stdout)
+        # Like tools/build-windows.ps1: apply LF copies of the series (a core.autocrlf=true checkout
+        # has CRLF ones, which do not apply to the LF pristine files), keep git from reading the
+        # temp folder as part of an enclosing repository, and compare ignoring CR.
+        env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent))
         for patch in patch_files():
-            if subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=work,
+            lf = work / f".patch-{patch.name}"
+            lf.write_bytes(patch.read_bytes().replace(b"\r", b""))
+            if subprocess.run(["git", "apply", "--whitespace=nowarn", str(lf)], cwd=work, env=env,
                               capture_output=True).returncode != 0:
                 return False
-        return all((UPSTREAM / path).is_file() and (UPSTREAM / path).read_bytes() == (work / path).read_bytes()
+            lf.unlink()
+        return all((UPSTREAM / path).is_file()
+                   and (UPSTREAM / path).read_bytes().replace(b"\r", b"") == (work / path).read_bytes().replace(b"\r", b"")
                    for path in patched_paths())
 
 

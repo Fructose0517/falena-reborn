@@ -8922,6 +8922,11 @@ Not covered: on the player's PC the Build Tools installer said "Restart your PC 
 installation"; in the sandbox it reported a plain success, so a build right after an install that
 asks for a restart was not tested.
 
+
+GitHub issue #7 (2026-12-01, v0.2.3, Windows 10 22H2, Ryzen 9 7950X3D, RX 7900 XTX; the reporter of
+issue #5): "error code 1" at the tools check. The reply on the issue (2026-12-01) found this `Cannot convert ...
+to type "System.Version"` error in every tools check of its logs and pointed to v0.2.4; not yet
+confirmed (the log zips were not re-read for this entry).
 ## Upstream move: GS renderer replaced at start (2026-11-30)
 
 The user's play session on the upstream build (60 fps mode with frame interpolation) dipped below
@@ -9113,6 +9118,69 @@ fly-over, with synchronous disc reads seen in its profile, DEVLOG "Upstream move
 replaced at start") and the confidence fallback that switches in-between pictures off in scenes
 with large re-cut scenery (the fly-over, the bridge), which is the user's "interpolation not
 working (shown and drawn fps the same)".
+
+## Setup stopped at the patch check (2026-12-01)
+
+A RecompLauncher report (v0.2.4, Windows 11 Pro 26H2, Ryzen 7 7800X3D, RTX 5070 Ti): the tools
+check, Python and the fetch step passed, then "Building the game" stopped at once with
+`Remove-Item : Cannot remove the item at '...\.recomplauncher-tmp\ps2recomp-patched-<guid>' because
+it is in use` at `build-windows.ps1:82` (the launcher points TEMP at `.recomplauncher-tmp`).
+
+**Cause.** `Test-PatchSeries` (the byte-for-byte check that `external/PS2Recomp` is the pinned
+revision plus `patches/ps2recomp`, DEVLOG "PS2Recomp patch series") did `Push-Location $work`,
+`git apply ... 2>$null`, `Pop-Location`. In Windows PowerShell 5.1 a native command's stderr,
+redirected, becomes error records, and under `$ErrorActionPreference = "Stop"` the first one is a
+terminating error: whenever `git apply` printed anything, `Pop-Location` was skipped, the shell
+stayed in `$work`, and the `finally` clean-up failed because the folder was its own working
+directory. So the reported error hides the real one, which was Git's message.
+
+What Git said on the player's PC is not known. Two causes reproduce the exact report or a related
+failure (build-patchcheck-cwd-01, `result.txt`, the old and fixed function run by `harness.ps1`):
+- the series with CRLF line endings, as a clone made with `core.autocrlf=true` (Git for Windows'
+  default) has it: `git apply` refuses CRLF hunks on the LF files `git show` writes → the reported
+  error. The most likely cause here; the same happens with any patch that does not apply;
+- TEMP inside another Git work tree: `git apply` reads `$work` as a subfolder of that repository and
+  skips the paths, so the check returned False ("PS2Recomp does not match patches/ps2recomp").
+
+**Fix** (`tools/build-windows.ps1`, `tools/project.py`): `git -C $work apply` (the shell never
+enters `$work`), with `ErrorActionPreference` `Continue` around it, its output captured and
+printed when it fails; the series is applied from an LF copy (the comparison already ignored CR);
+`GIT_CEILING_DIRECTORIES` is the temp folder's parent; a failed clean-up only warns.
+`project.py patches_applied()` (used by `bootstrap`/`apply-patches` in setup's fetch step) gets the
+same LF copy, ceiling and CR-blind comparison, so a CRLF checkout is no longer re-patched (which
+would fail) on the next setup run.
+
+**Evidence** (build-patchcheck-cwd-01): old function: real series True; CRLF series and a broken
+series both end in the reported `Remove-Item` error; temp inside a repository False. Fixed: True,
+True, False with Git's `error: patch failed: ps2xIOP/CMakeLists.txt:1` shown, True; the working
+directory never changes and no temp folder is left. `patches_applied()` True for both the LF and a
+CRLF copy of the series. Python tests pass (54). Not yet checked: a full clean-PC setup from a
+`core.autocrlf=true` clone; the reporter's confirmation.
+
+## Runtime Debugger window in player builds (2026-12-01, user report)
+
+The user, playing a build made through RecompLauncher (v0.2.4): the game opens with a "Runtime
+debugger" window over the picture, which F1 hides.
+
+**Cause.** It is PS2Recomp's ImGui debug panel (`ps2xRuntime/src/lib/ps2_debug_panel.cpp`, window
+"Runtime Debugger"), wired up in upstream's `main.cpp`. The CMake option `PS2X_ENABLE_DEBUG_UI` is
+ON by default at the pinned revision (unchanged since v0.1.0), the panel starts with
+`m_visible = true`, and F1 toggles it. `build-windows.ps1` never set the option, so every build,
+player and development, had it. In development builds F1 also opens our debug menu
+(`runtime/suikoden5_menu.cpp`), so the two toggle together.
+
+**Fix.** `tools/build-windows.ps1` passes `-DPS2X_ENABLE_DEBUG_UI=OFF` unless `-Dev`, like
+`FALENA_DEV`. With it OFF, PS2Recomp's CMake leaves out `ps2_debug_panel.cpp`, rlImGui and ImGui,
+and the build no longer downloads ImGui. A development build keeps the panel. An existing player
+build changes when setup builds again (the option is passed at every configure).
+
+**Evidence** (player-no-debugui-01): a player build (no `-Dev`) from scratch in a temporary folder
+built (exit 0) with `FALENA_DEV` and `PS2X_ENABLE_DEBUG_UI` OFF and no ImGui in `_deps`. The string
+"Runtime Debugger" is in the development exe and not in the player exe. Started as
+`tools/play.ps1` does (disc image env, empty temporary settings): running after 25 s, window title
+"Falena Reborn". The tree also held another session's uncommitted changes at that time
+(`suikoden5_pgs.cpp`, `parallel-gs.cmake`, frame interpolation). Not checked: a screenshot of the
+player window (the capture took the window behind it), a clean-PC setup.
 
 ## Frame interpolation: blinking grass (2026-12-01, user report)
 
