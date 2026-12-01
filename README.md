@@ -2,7 +2,9 @@
 
 **Suikoden V, rebuilt as a native Windows game from your own disc.**
 
-<a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
+<p align="center">
+  <a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
+</p>
 
 Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
 SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows x64 on your PC.
@@ -133,8 +135,9 @@ wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 **Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings), dialogue the game does not voice
 is read with an English Windows voice, the speaker's name first when it changes. *Unvoiced scenes*
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
-between voiced ones in cutscenes. Voiced lines are left to the game's voices; the next line, or a
-movie starting, stops the one being read. Windows in another language may need an English voice
+between voiced ones in cutscenes. Voiced lines are left to the game's voices, and so are lines shown
+over a movie (the boat scene: its voices are in the movie's soundtrack); the next line, or a movie
+starting, stops the one being read. Windows in another language may need an English voice
 added: Settings > Time & language > Speech > Add voices, English.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,

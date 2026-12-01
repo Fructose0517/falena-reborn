@@ -206,7 +206,9 @@ if ((skip_intro)); then
 fi
 iso="${SUIKODEN_PROBE_ISO:-$(ls "$root"/private/disc/*.iso | head -1)}" # SUIKODEN_PROBE_ISO: e.g. a copy on a Windows disk (reads over \\wsl.localhost are slower)
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
-exe="$local_app\\Falena-Reborn\\build\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe"
+# SUIKODEN_PROBE_EXE: another build's FalenaReborn.exe (a Windows path; e.g. a test build of an
+# upstream PS2Recomp, DEVLOG "Upstream move: IOP kernel and RPC"); use it with -B
+exe="${SUIKODEN_PROBE_EXE:-$local_app\\Falena-Reborn\\build\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe}"
 win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"
 cd "$win_tmp" # cmd.exe and the linker cannot run from a UNC working directory
 

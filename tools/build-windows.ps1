@@ -61,11 +61,33 @@ function Test-PatchSeries {
             if ($LASTEXITCODE -ne 0) { Remove-Item -Force $target }
         }
         foreach ($patch in $patches) {
-            Push-Location $work
-            & git apply --whitespace=nowarn $patch.FullName 2>$null
-            $ok = $LASTEXITCODE -eq 0
-            Pop-Location
-            if (-not $ok) { return $false }
+            # The series has LF line endings, like the pristine files above; a checkout made with
+            # core.autocrlf=true has a CRLF copy, which git apply would refuse: apply an LF copy.
+            $lf = Join-Path $work (".patch-" + $patch.Name)
+            [IO.File]::WriteAllBytes($lf, [byte[]]@([IO.File]::ReadAllBytes($patch.FullName) | Where-Object { $_ -ne 13 }))
+            # git -C, not Push-Location: this shell must never stand in $work, or the cleanup below
+            # fails "because it is in use" and hides the real error (RecompLauncher report,
+            # 2026-12-01). Windows PowerShell turns git's stderr into a terminating error under
+            # "Stop": capture it instead and show it.
+            $previous = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            # GIT_CEILING_DIRECTORIES: a temp folder inside some other repository must not be read
+            # as part of it (git apply would then skip the paths "outside" the subfolder).
+            $ceiling = $env:GIT_CEILING_DIRECTORIES
+            $env:GIT_CEILING_DIRECTORIES = Split-Path $work
+            try {
+                $output = & git -C $work apply --whitespace=nowarn $lf 2>&1 | ForEach-Object { "$_" }
+                $ok = $LASTEXITCODE -eq 0
+            } finally {
+                $env:GIT_CEILING_DIRECTORIES = $ceiling
+                $ErrorActionPreference = $previous
+            }
+            Remove-Item -Force $lf
+            if (-not $ok) {
+                Write-Host "git apply $($patch.Name) failed on the pinned PS2Recomp files:"
+                $output | ForEach-Object { Write-Host "  $_" }
+                return $false
+            }
         }
         foreach ($path in $patched) {
             $mine = Join-Path $source $path
@@ -79,7 +101,8 @@ function Test-PatchSeries {
         }
         return $true
     } finally {
-        Remove-Item -Recurse -Force $work
+        # A leftover temp folder must not fail the build (an antivirus scan can hold a file).
+        try { Remove-Item -Recurse -Force $work } catch { Write-Warning "Could not remove $work ($_)." }
     }
 }
 if ($Stage -eq "Runtime" -or @($dirty | Where-Object { $patched -contains $_.Substring(3) }).Count -gt 0) {
@@ -142,6 +165,9 @@ if ($Stage -eq "Tools") {
         "-DPS2X_ENABLE_SCCACHE=OFF",
         "-DFALENA_DEV=$(if ($Dev -or $DebugKeys) { 'ON' } else { 'OFF' })",
         "-DFALENA_DEBUG_KEYS=OFF", # (the old option name would otherwise keep a configured build in development mode)
+        # PS2Recomp's ImGui "Runtime Debugger" window (on by default upstream, shown at start, F1):
+        # development builds only (DEVLOG "Runtime Debugger window in player builds").
+        "-DPS2X_ENABLE_DEBUG_UI=$(if ($Dev -or $DebugKeys) { 'ON' } else { 'OFF' })",
         "-DSUIKODEN_RUNTIME_LTO=$(if ($Lto) { 'ON' } else { 'OFF' })",
         "-DSUIKODEN_PGO=$Pgo"
     )

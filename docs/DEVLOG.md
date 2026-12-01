@@ -8466,3 +8466,777 @@ relying on the PC's). Setup no longer looks for or installs a system Python.
   reboot); build its setup exe with `-p:IncludeNativeLibrariesForSelfExtract=true` (without it
   the WPF DLLs stay beside the exe and it dies at start, 0xC000041D: run 13b). Do not hold
   `runner.log` open from WSL (`tail -F`) while the runner appends to it.
+
+## Upstream move: IOP kernel and RPC (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+Second area of the move to upstream main `ccc1655`. The work is on a branch, `upstream-move`
+(worktree `private/upstream/falena-move`, whose `external/PS2Recomp` points at the upstream work
+checkout), so `main` and the dev build stay on the pinned revision. Evidence: upstream-iop-2199
+(dry runs before and after, configure log, IOP test output, the branch diff).
+
+Our IOP patches, one by one against upstream's code:
+
+| Our patch | Upstream `ccc1655` | On the branch |
+| --- | --- | --- |
+| `cdvd.reset()` before `memory.reset()` (frees the FSV buffer first) | reset gained `attachMemoryCard()` | re-anchored |
+| No HLE interrupt handler or callback while a thread has interrupts suspended (DEVLOG "Palace freeze: IOP critical sections") | still services them after any instruction (condition now `earliestDmaInterrupt`) | re-anchored, kept |
+| The suspended thread keeps running until it re-enables interrupts or blocks; one that blocks keeps its state | a thread whose slice ended with interrupts off runs first; nothing for one that blocks | kept (both together) |
+| RPC server runs at its thread's priority (DEVLOG "Palace freeze: RPC server priority") | `handleRpc` waits while a ready thread of the server's priority or higher, or a thread inside CpuSuspendIntr, could run (budget 1 s of IOP time) | dropped, upstream's used; switch `SUIKODEN_IOP_RPC_PRIORITY` removed |
+| First-fit IOP heap (freed CRI buffers reused) | first-fit from the heap base | dropped; our test passes on upstream's allocator |
+| Module arena cursor lowered when a module stops (foam-snap-296) | modules load into the IOP heap and are freed on stop | dropped |
+| `sceSifGetOtherData` copies EE to IOP | implemented, same checks | dropped |
+| SPU2 AutoDMA completion after words * 4 * 192 cycles | its own SPU2 paces AutoDMA at block boundaries | left to the SPU2 area |
+| Timer period kept across interrupt latency; DelayThread latency; EE-side batching of IOP runs (512 IOP cycles) | unchanged code (its 2,048-cycle slices are only RPC waits) | kept, apply as before |
+
+Checks on the branch: the IOP tests build against upstream on Linux and pass (CD buffer, disc
+search, IOP memory first-fit); the SPU2 AutoDMA timing, split into its own test
+(`iop_spu2_dma_test`), fails until the SPU2 area decides. The dry run from the branch leaves only
+the 12 GS rasteriser patches and one EE CD stub check (`ee-cd-image.cmake`: upstream's `CD.cpp`
+no longer has exactly three `readCdSectors` calls; EE stubs area).
+
+**The dry run hid that last error.** `tools/check-upstream.ps1` reported "Everything applies" when
+the configure stopped at a CMake error before the patches it skips: the deferred summary line still
+printed. It now counts such errors as failures, so the first dry run's count (17) was really 18.
+It also takes `-Private DIR` (generated code and game files from another checkout), since Windows
+cannot follow WSL symbolic links into a worktree.
+
+**In game, on a hybrid build (2026-11-30).** To test the IOP behaviour before the GS and SPU2 areas
+are done: today's pinned runtime and renderer with only `ps2xIOP` from upstream plus the branch's IOP
+patches (source copy `private/upstream/hybrid-src`, build folder
+`%LOCALAPPDATA%\Falena-Reborn\build-hybrid`, development build). Temporary, behind a CMake flag
+`SUIKODEN_HYBRID` in the branch worktree only: our SPU2 model left out (upstream's runs, no sound
+reaches the speakers: upstream sends it through a new `IopHost::audioOutput` our runtime does not
+implement) and no IOP state in save states (the repro plays from boot). `tools/probe.sh` takes
+`SUIKODEN_PROBE_EXE` to run another build's executable.
+
+The palace repro (`private/config/route-lordlake.steps`: new game, name entry, boat, palace, into
+Lordlake; `--speed 4 --game 1700 --fast-until 1250`, as in DEVLOG "First free movement") passed
+3 runs out of 3 (hybrid-palace-2203 to 2205): each reached the Lordlake field ("Exit Lordlake"),
+its last five captures all different, no "interrupts suspended" guard warning, no CRI error, no
+missing target or unhandled RPC. The dark captures mid-route (d90, w20, r40) are dark in the pinned
+runs too (lordlake-rand-400, lordlake-tint-398). The one IOP warning, `unhandled import modload:22`,
+is in the pinned runs as well. As in DEVLOG "Palace freeze: IOP critical sections", three passes
+of a freeze that hit about half the runs is suggestive, not proof.
+
+Found on the way, for the real move:
+- **Save states and private access.** The IOP appendices compile upstream's files with `private`
+  made public (`open_access.h`); upstream's new inline fast paths in `iop_memory.h` call private
+  `read8Slow`/`read32Slow`/`write32Slow`, and MSVC mangles access into the name, so those files
+  fail to link (the hybrid uses stubs instead). The appendices also save fields upstream dropped
+  (`moduleCursor`, the RPC priority data).
+- **Sound.** Whichever SPU2 stays, its samples must reach `suikoden5_audio.cpp` (upstream:
+  `IopHost::audioOutput`).
+- The stub built without paraLLEl-GS (`runtime/suikoden5_pgs_stub.cpp`) lacks three functions; a
+  separate task.
+
+Not checked: sound timing at track changes (no sound in the hybrid) and the smoke test (its states
+need the IOP state).
+
+
+## Play time and the frame rate (2026-11-30, user question)
+
+Question: does the field menu's Play Time depend on the frame rate? It does not.
+- **Runs.** From `user-lordlake-savepoint`, the field menu was opened (Select), closed, and opened
+  again ~66 emulated seconds later, once at 30 fps and once with `SUIKODEN_FPS60=1`
+  (`playtime2-30-2201`, `playtime2-60-2202`). Both read 0:31:05, then 0:32:10 (+65 s). An earlier
+  pair opening the menu once at ~78 s read 0:32:19 in both modes (`playtime-30-2199`,
+  `playtime-60-2200`).
+- **So** the clock follows emulated time, not game updates: 60 fps mode and frame interpolation
+  leave it unchanged. When the host falls behind, emulated time and the clock slow down together,
+  as on a slow PS2; it is not wall-clock time.
+- **Not the counter.** A static guess was the word `0x9214E0`: `0x277BB0` adds 1 to it per update,
+  `0x287160` divides it by 30, and the save code copies it to save offset `+0x44FC`. It stayed at
+  1152 between EE RAM dumps at 10 s and 70 s in both runs (`playtime-*-2199/2200`,
+  `ee-ram-10.0.bin` / `ee-ram-70.0.bin`), so it is something else. The real play-time counter was
+  not looked for (probably VBlank- or timer-driven).
+
+## v0.2.1 released (2026-11-30)
+
+The setup fix from "Portable Python" (main `cfeb85d`) shipped as v0.2.1, a hotfix on a new branch
+`release/0.2` made from the v0.2.0 tag, as v0.1.1 was: commit `63ef745` (the fix plus its release
+note; README, ROADMAP and DEVLOG reduced to what that branch needs), tag `v0.2.1`, published by the
+user the same day with `FalenaRebornSetup.exe` and `FalenaReborn-v0.2.1-Windows-x64.zip`. Its
+setup code (`setup.ps1`, `tools/toolchain.ps1`, the setup window, `recomplauncher.json`) is
+byte for byte the code of the clean-PC run with a broken `PYTHONHOME`
+(sandbox-portable-python-run13); the game code is v0.2.0's (clean-PC run 12). The 54 Python tests
+pass on the branch.
+
+## Upstream move: SPU2 comparison (2026-11-30, ROADMAP section 5 "PS2Recomp upstream move")
+
+Which SPU2 to keep: ours (the transformers-armada-recomp model, `tools/cmake/spu2.cmake`, checked
+against PCSX2) or upstream `ccc1655`'s own `IopSpu2`, now built into `IopMemory`. The hybrid
+build (previous section) runs upstream's; a temporary adapter in its source copy forwards upstream's
+`IopHost::audioOutput` to our audio output (`g_suikodenAudioSink`), so both can be recorded.
+
+The same route (boot, name entry, the boat scene to the harbour; `route-lordlake.steps` up to
+`cap:w20` plus 30 presses, about 640 s) at real speed, raw output with `SUIKODEN_AUDIO_DUMP`:
+spu2cmp-ours-2206 (our dev build) and spu2cmp-upstream-2207 (hybrid); numbers in
+`spu2cmp-upstream-2207/compare.txt`.
+- Level -21.2 / -21.4 dBFS, peak -4.2 / -4.7 dBFS, no clipping, left/right -0.64 / -0.66 dB.
+- Spectrum within 0.4 dB in every band up to 12 kHz; above 12 kHz upstream's is about 2 dB lower.
+- The same six silences of a second or more, at the same places (one 1.1 s longer upstream).
+- Loudness envelopes track closely while the two runs are in step (minutes 0-6, correlation
+  0.86-0.98); later the runs drift in game timing. The automatic alignment with the PCSX2 recording
+  failed (correlation 0.29/0.48), so no claim against PCSX2 here.
+- Blind listening by the user, four 30 s pairs (title, boat start, boat dialogue, later boat
+  scene; `listen/`, key in `listen-key.txt`): could not tell them apart.
+
+**Decision: keep ours, as planned.** Upstream's model leaves out reverb (its header: "Reverb is not
+emulated: the effect return is left out of the mix"), the hardware's Gaussian interpolation and the
+noise generator, all of which ours emulates; the game configures reverb at boot (DEVLOG "Sound:
+SPU2 model"). The route above is dialogue and music where that hardly shows. For the move: leave
+upstream's `IopSpu2` out of the build (or rename one of the two), route ours on upstream's memory
+paths, keep our AutoDMA pacing (`iop_spu2_dma_test`), and send the samples out through
+`suikoden5_audio.cpp` as now. Upstream's SPU2 can be offered our model later.
+
+
+## RecompLauncher: checked against the current guide (2026-11-30)
+
+The launcher's `docs/ADD-SUPPORT.md` and `docs/DEVELOPERS.md` were read again (copies with the
+schema in `private/attempts/recomplauncher-spec-01/`) and `recomplauncher.json` and the release
+compared with them, point by point.
+
+- **Changed: `dumps` for both discs.** The US disc (input `game`) lists Redump's "USA" dump
+  (disc 3803: 4,504,649,728 bytes, CRC32 `33fc7df5`), the optional Japanese disc (`dlc1`) Redump's
+  "Japan" dump (disc 25163, SLPM-66286 and the Best reprint SLPM-74238: 4,398,710,784 bytes,
+  `84fbb940`). Both were also computed from the discs on this PC and match (`crc32.txt`). The
+  launcher reads a picked image whole only when it has `dumps` and then shows "Matches the verified
+  ... disc"; this is the "Verified Copies" part of its Launcher Support box, which was missing. A
+  copy that does not match still sets up, as before.
+- **Changed: README badge** uses the guide's exact `<picture>` markup (light badge on GitHub's dark
+  theme). The catalog id `falena-reborn` was checked in `pc-catalog-web.json` (repo
+  `Fructose0517/falena-reborn`).
+- **Already as the guide says:** schema check 0 errors (draft-07 schema fetched today); inputs as
+  named `inputs` (no deprecated top-level `game`), the Japanese disc with role `dlc`, `optional` and
+  its flag and file in one argument; `start` and `prepare` name the one shipped program; `prepare`
+  prints `progress` lines, its reason last, `progress 1 Already built` for an unchanged build, and
+  writes `done` (`{data}\game\.prepared`) last; the required build-tools tick carries Microsoft's
+  licence; everything is written under `{data}` (`RECOMPLAUNCHER_DATA`); the step's temp folder only
+  holds downloads unpacked in the same run (MinGit, Python, winget); the release zip has
+  `recomplauncher.json` at its top beside the exe (`setup-exe.yml`). No self-update anywhere: the
+  setup exe fetches only the source of its own tag (`SourceDownload.Ref`), never a newer one.
+- **Not met yet (Recomp Standards), left for later:** CHD disc images are not accepted (ISO only;
+  setup's disc extraction and the runtime's disc-image reader would both need it); no Linux build
+  (the Windows release under Proton cannot install MSVC, issue #3); the game does not read
+  `RECOMPLAUNCHER_MODE` (full screen in Big Picture) or `RECOMPLAUNCHER_PAD` (button prompts); no
+  Recomp Achievements.
+
+### Our SPU2 on upstream's IOP (2026-11-30, branch `upstream-move`)
+
+`tools/cmake/spu2.cmake` rewritten for upstream `ccc1655` on the branch:
+- **Both models link.** Our model is compiled as a build copy renamed `SuikodenSpu2` /
+  `suikoden_spu2.h` (its `ps2x/state_stream.h` forward recreated with an absolute path), and its
+  members made public in that copy, which the SPU2 statistics log and the save states read.
+  Upstream's `IopSpu2` stays in the build, idle. `runtime/suikoden5_spu2_glue.cpp` and the IOP
+  save-state appendix use the new name.
+- **Memory.** Upstream sends every SPU2 register access through `m_spu2`: its eight call sites now
+  go through `suikodenSpu2Read16`/`suikodenSpu2Write16`, which use ours when it is on. Our earlier
+  per-access hooks sat after upstream's SPU2 branch and would never run, so they were dropped. Our
+  DMA hook goes before upstream's SPU2 DMA path and ends a transfer through upstream's interrupt
+  queue (`queueInterrupt`).
+- **Emulator.** Our `serviceSpu2` runs before upstream's `advanceSpu2`, which returns at once when
+  ours is on (no second mix, no samples from the idle model). A finished stream ends its DMA through
+  the public `IopMemory::read32`/`write32` instead of private members, and its interrupts update
+  upstream's `earliestDmaInterrupt` so the per-instruction check sees them.
+- The SPU2 AutoDMA timing test (`iop_spu2_dma_test`) is retired: with our model on, its DMA hook
+  paces AutoDMA; with `SUIKODEN_SPU2=0`, upstream's model does. The IOP tests pass (3 of 3).
+- The dry run hid these: `ee-cd-image.cmake`'s call count and `spu2.cmake`'s own anchor check
+  stopped the configure in check mode, so nothing after them was checked. Both now report and go on
+  (on `main` too); the summary counted list items split at `;` (56 for 25 patches) and is fixed.
+  The full list for upstream is 25 patches: 12 GS rasteriser, 1 CD stub, 9 EE runtime (GS image 2,
+  EE memory DMA and timers 2, thread syscalls 2, scheduler 3) and 3 SPU2 (now done); the IOP
+  save-state appendices also need reworking (fields upstream dropped, private access).
+
+Checks on the hybrid build, now with our model:
+- The 640 s boot-to-harbour route at real speed (spu2cmp-ours-on-upstream-2208) against our pinned
+  build (spu2cmp-ours-2206): level -21.3 / -21.2 dBFS, spectrum within 0.4 dB up to 12 kHz, the
+  loudness envelopes correlated 0.83-0.99 in minutes 0-5 (later the runs drift in game timing), no
+  missing target or IOP warning. The silence after the title is split differently (2.4 s + 1.6 s
+  instead of 5.5 s + 1.4 s), as it was with upstream's model: upstream's IOP timing, not the SPU2.
+- The palace repro with our model (hybrid-palace-2209): reached the Lordlake field, last captures
+  all different, no guard warning or CRI error. With hybrid-palace-2203..2205: 4 of 4 runs.
+
+Not checked: listening by the user to our model on upstream's IOP; sound timing at track changes in
+a long real-time run; save states (the IOP appendix still needs reworking).
+
+## Upstream move: EE runtime, and the whole game on upstream (2026-11-30)
+
+The EE runtime area of the move (ROADMAP section 5 "PS2Recomp upstream move"), on branch
+`upstream-move`. Its ten patches against upstream `ccc1655`:
+
+| Patch | Upstream | On the branch |
+| --- | --- | --- |
+| sceGsExecLoadImage/StoreImage take a block address (`ee-gs-image.cmake`, DEVLOG "Battle transition: StoreImage address") | fixed the same way | dropped |
+| ChangeThreadPriority returns the old priority; ResumeThread returns the thread ID (CRI ADX) | fixed the same way | dropped |
+| SPR DMA log (`dma-chain-log.cmake`) | adds scratchpad chain mode (to-SPR mode 1) | re-anchored |
+| Batched EE timers (DEVLOG "60 fps: batched EE timers") | `advanceEeTimers` now also steps its IPU | re-anchored; the IPU steps outside the batch, `serviceIpuDma` only with IPU output waiting (a map lookup per call otherwise; the game's movies use our MPEG HLE) |
+| VBlank host pacing and EE cycle charge (scheduler, 3) | `accountCycles` split into `advanceGuestCycles` + IOP flush; the next VBlank is timed from now when the host is more than a frame late | re-anchored on the new names |
+| Every disc read through our wrapper (`ee-cd-image.cmake`) | a fourth read, `sceCdReadIOPm` (into IOP memory) | covered, count 4 |
+
+The dry run now lists only the 12 CPU GS renderer patches (GS area).
+
+**Upstream does not compile with MSVC.** Its `gs_cpu_backend.cpp` and `ps2_gs_memory.cpp` mark
+helpers `__attribute__((always_inline))` with no MSVC fallback (its headers guard the same thing
+with `_MSC_VER`). A force-included `tools/cmake/msvc-gcc-attributes.h` defines it away under MSVC
+(neither CMake's COMPILE_DEFINITIONS nor cl's `/D` take a function-style macro). Worth reporting
+upstream.
+
+**The whole game on upstream.** A test build (`%LOCALAPPDATA%\Falena-Reborn\build-upstream`, script
+in upstream-iop-2199) from the upstream checkout with the branch's patches, upstream's translated
+code with our fixes (`private/upstream/full/`), our SPU2 model, and two temporary flags:
+`SUIKODEN_SKIP_GS_RASTER` (the CPU renderer patches; their band globals stubbed, run with
+`SUIKODEN_GS_BANDS=1`; the game draws with paraLLEl-GS) and `SUIKODEN_HYBRID` (no IOP save state).
+- Boot to the name entry (upstream-title-2210): the same screen as the pinned smoke reference, sound
+  playing, no missing target.
+- The 640 s boot-to-harbour route at real speed with the frame-rate log, pinned against upstream
+  (pinned-route-fps-2212; upstream-route-2211, then 2213 with a warm disk cache):
+
+  | Run | VBlanks/s | Flips/s | VBlank samples < 55 | Flip samples < 25 (loads) |
+  | --- | --- | --- | --- | --- |
+  | pinned 2212 | 59.94 | 32.76 | 0 | 9 |
+  | upstream 2211 (first run) | 59.68 | 32.70 | 3 | 10 |
+  | upstream 2213 (warm cache) | 59.77 | 32.77 | 1 (first 2 s of boot) | 10 |
+
+  The drops in 2211 came with a burst of HD texture loads at a scene change; with a warm cache they
+  are gone. Sound (2211 against spu2cmp-ours-2206): -21.5 / -21.2 dBFS, spectrum within 0.3 dB up to
+  12 kHz (0.7 dB at 12-16 kHz, 1.2 dB above 16 kHz), no clipping; the run drifts from the pinned one in game timing from minute 1 (the
+  scripted presses land at other moments), so moment-by-moment comparison stops there. No missing
+  target, unhandled RPC, IOP guard warning or CRI error in any run.
+
+Left for the move: the GS area (12 CPU renderer patches and our band-parallel worker on upstream's
+own threaded renderer), the IOP save states (fields upstream dropped, private access), then the
+player smoke test (needs states), the EE regression and a play session.
+
+## Upstream move: GS (2026-11-30)
+
+The GS area of the move, on branch `upstream-move`. The CPU GS renderer only draws with
+`SUIKODEN_PGS=cpu` (troubleshooting) and in our analysis tools: in players' default mode (`gpu`)
+our GS worker drops every CPU draw (`runtime/suikoden5_gs_async.cpp`) and paraLLEl-GS draws.
+
+Upstream `ccc1655` rewrote that renderer (4,354 lines, ours pinned 1,980): band workers of its own
+(`RasterWorkers`, contiguous row ranges taken on demand, `PS2X_GS_THREADS`), its own command queue
+and thread (`SetAsync`), chunked texture sampling. Our 12 patches on it:
+- **Kept: triangle coverage by the top-left rule in fixed point** (see below).
+- **Kept: sprites sampled at integer pixel positions** (DEVLOG "Grey line across portraits and dialogue boxes", dlg-line-331):
+  upstream still maps sprite texels at `x + 0.5`, re-anchored (two lines).
+- **Dropped:** our band-parallel rasterisation, per-thread texture cache and palette, band
+  early-out, edge stepping and rounding speed-ups. Our GS worker still moves drawing off the game
+  thread but draws with one band (upstream's workers split each draw); the band globals moved into
+  it and `SUIKODEN_GS_BANDS` is removed; the band code itself is left for a later cleanup.
+
+With that, the dry run reports every patch applying to upstream, and the whole game builds without
+the test flag.
+
+Check with the CPU renderer from boot into the boat dialogue (`SUIKODEN_PGS=cpu`; pinned
+cpu-pinned-2214, upstream cpu-upstream-2215): the same scenes, 59.93 / 59.67 VBlanks and 39.1 / 39.7
+flips per second. **But upstream draws thin grey horizontal lines across the dialogue boxes**
+(through a text row, across the portrait) that the pinned build does not. Not the band split: they
+remain with `PS2X_GS_THREADS=1` (cpu-upstream-1thread-2216). Not the sprite fix: it is in the
+compiled copy, and the sprite setup is the same as the pinned one. Not our GS worker either: they
+remain with `SUIKODEN_GS_ASYNC=0` (cpu-upstream-noasync-2218).
+
+**Cause: a correctness fix dropped by mistake.** Two of the pinned renderer's patches, which I had
+counted with the band parallelism, replaced its triangle coverage: vertices in 1/16-pixel fixed
+point, pixel centres tested exactly with the top-left rule (a pixel on an edge two triangles share
+belongs to one of them), attributes interpolated at integer pixel positions. Upstream still tests
+float weights with a tolerance (`w >= -1e-4`), so both triangles of a seam draw it, and the
+semi-transparent dialogue boxes and portraits were blended twice along their seams. Ported to
+upstream's restructured loop (`tools/cmake/gs-parallel-raster.cmake`: the fixed-point setup, the
+chunked and the per-pixel paths; upstream's row clipping stays, it only narrows the columns
+tested). Result (cpu-upstream-topleft-2219): no line; the d10 dialogue box crop is bit-identical
+to the pinned build's (PSNR infinite, 19.7 dB before), d30 29.7 dB (17.9 before; the background
+behind the box differs with run timing); 39.7 flips per second as before. A GS replay was not
+needed: our packet log has no starting VRAM, so `suikoden_gs_replay`, which takes PCSX2 dumps, cannot
+use it as it is. Players' GPU renderer was never affected.
+
+## Upstream move: IOP save states (2026-11-30)
+
+The last area of the move, on branch `upstream-move`; the temporary hybrid save-state stub is gone.
+
+**Private access without the MSVC link trap.** The IOP appendices compile upstream's files with
+`private` made public (`runtime/savestate/open_access.h`); MSVC puts the access level into member
+function symbols, and upstream's inline fast paths (`IopMemory::read8` calling the private
+`read8Slow`, ...) are compiled in every file, so files opened alone failed to link against the
+rest. `tools/cmake/savestate.cmake` now force-includes `open_access.h` into every file of the IOP
+library, so they all agree; code outside it only uses the IOP's public interface (and the
+save-state file, opened too).
+
+**The serializer on upstream's layout** (`runtime/savestate/iop_access.h`, `iop_emulator.inc`),
+member lists compared class by class against the pinned revision:
+- gone: the IOP heap cursor and the single DMA start slot (memory; now a queue of DMA starts,
+  saved), the module arena cursor, our RPC server priority map (upstream keeps each server's
+  priority in its record, saved with the RPC bridge);
+- added: each module's `reserved` flag (its image in the IOP heap), the kernel's
+  `m_maybeDeadThreads`, upstream's SPU2 clock; the earliest pending DMA interrupt is recomputed on
+  load and the import stub cache cleared; the new per-thread critical-section flags travel inside
+  the thread records;
+- not saved: upstream's SIO2 controller (the game reaches the memory card and pad through our
+  EE-side HLE, so it stays idle) and upstream's own SPU2 (idle while ours runs).
+
+Checks on the whole-game upstream build (real save states, no stubs):
+- a state saved at the name entry (upstream-ss-save-2221, 44 MB, 0.7 s) loads in a fresh run
+  (upstream-ss-load-2222, 2.4 s) and the route goes on into the boat dialogue with the right
+  lines, 59.3 VBlanks and 39.4 flips per second, no missing target, IOP or CRI error;
+- sound continues from the first second after the load at the name-entry level, -22.4 to -23.5
+  dBFS over 20 s (upstream-ss-load-audio-2223);
+- the EE kernel regression (`suikoden_priority_test`) passes on upstream.
+
+**States made by today's builds do not load into the upstream build** (the IOP thread and memory
+records changed size), including the smoke test's (`user-lordlake-savepoint`, `user-battle`,
+`pre-boat`, ...). They have to be re-made on the new build (for the field scenes, from the
+memory-card saves in `private/game/mc0`) before `tools/smoke.sh` can run on it.
+
+
+## Setup stopped on a Visual Studio without the pinned toolset (2026-11-30)
+
+Player report through RecompLauncher (Windows 11, Intel Arc B390, v0.2.x): setup stopped at its
+first step, `@@STEP tools-check`, with `ForEach-Object : Index was outside the bounds of the
+array` at `toolchain.ps1:35 char:110`, exit code 1. Every release since the toolchain pin (v0.2.0,
+v0.2.1) has it.
+
+**Cause.** `Get-FalenaVsInstances` picked each instance's pinned toolset with
+`@(... | Select-Object -First 1)[0]`. Without a match that indexes an empty array, which returns
+`$null` normally but throws under `Set-StrictMode -Version Latest`, set by `setup.ps1` and the build
+scripts. The development PC and the clean-PC sandbox runs never saw it: there either the instance
+has MSVC 14.51 or no Visual Studio exists (vswhere absent, the function returns early). Any PC with
+a Visual Studio whose `VC\Tools\MSVC` holds no `14.51.*` (Visual Studio 2022, or a 2026 install
+not updated) failed before setup could offer to install the pinned tools. The error is reported at
+the `ForEach-Object` of the pipeline, not at the `[0]`.
+
+**Fix.** `tools/toolchain.ps1` takes `Select-Object -First 1` without indexing (`$null` when none).
+No other `)[0]` on a possibly empty array in the PowerShell scripts.
+
+**Evidence** (setup-toolchain-strictmode-01): a test script fakes one Visual Studio 2022 instance
+(the vswhere path aliased to a function returning its JSON, a `VC\Tools\MSVC\<toolset>` folder)
+under StrictMode Latest. The old file with only 14.44 fails with the reported error at the same
+column (char 110); the fixed file gives an empty toolset (setup then lists Build Tools 2026 as
+missing); both find 14.51 when present. With the fix, `Find-FalenaVisualStudio` on the development
+PC still returns Build Tools 18 with 14.51.36231. A full setup on a PC with only Visual Studio 2022
+was not run (the sandbox has no Visual Studio).
+
+## Setup window hid a failed tools check (2026-11-30)
+
+GitHub issue #6 ("New Version, same bug"; setup 0.2.1, Windows 26H2, RTX 3060 Ti): a screenshot of
+the Build tools page with Git, Python and Visual Studio all "Installed", "To download: nothing",
+and Continue greyed out, with no message. The attached log zip held only `system.txt`
+(setup-tools-check-failure-01 keeps both).
+
+**Cause.** The page runs `setup.ps1 -CheckOnly` and marks a tool missing only when the script
+prints `@@MISSING <tool>`; Continue is enabled for exit codes 0 and 2. When the check itself
+crashes, it prints no `@@MISSING` line and exits 1, so every row read "Installed" while Continue
+stayed off, and the error went nowhere: only the build step wrote `logs\setup-<date>.log`. On
+setup 0.2.1 the crash is almost certainly the one in "Setup stopped on a Visual Studio without the
+pinned toolset" (`-CheckOnly` calls `Find-VisualStudio` before it exits), fixed in v0.2.2; the
+reporter's PC was not seen, so that is not confirmed.
+
+**Fix (v0.2.3 and main, `launcher/FalenaSetup/MainWindow.xaml.cs`, `.xaml`).** Every check writes its output to
+`logs\tools-check-<date>.log` (collected by "Report a problem" / "Collect logs"). Any exit code other
+than 0 or 2 is a failed check: tools not reported missing read "Not checked", the download total
+"?", the note shows the exit code and the first `@@FAIL` or error line in amber, a "Report a
+problem" link appears next to "Check again", and Continue stays off.
+
+**Evidence** (setup-tools-check-failure-01): the window (.NET 6 publish of the main sources) run in
+auto mode against a stand-in `setup.ps1` for three cases, screenshots `shots-*/2-tools.png`:
+`fail` (the same StrictMode `IndexOutOfRangeException`, exit 1) shows the error page above;
+`ok` (exit 0) and `missing` (exit 2, Build Tools missing, "Install and continue") look as before.
+The three `logs/tools-check-*.log` hold the full output, including the PowerShell error.
+
+## Upstream move: smoke states (2026-11-30)
+
+States from today's builds do not load into the upstream build (DEVLOG "Upstream move: IOP save
+states"), so the player smoke test's states were re-made on it, in `private/states/upstream/`:
+- `pre-boat.state`: the game's Options screen with "Start game" highlighted, from boot along
+  `route-lordlake.steps` (upstream-mk-preboat-2226), the same moment as the old one.
+- `field-savepoint.state`: the memory card's save loaded from the title (Continue, slot 1, the save,
+  Yes, dismiss "Load successful"; upstream-mk-forest-2230). The card's save is now at the Withered
+  Forest save point, not Lordlake (the old `user-lordlake-savepoint` was made from an earlier save),
+  so the field scene is the forest. Pressing Cross at the save point opens its save menu; a run
+  that kept pressing reached the overwrite prompt and answered No (upstream-mcload-steps-2228; the
+  card's files were checked unchanged after every run).
+- `user-battle.state`: walking left and right from the forest save point, a state saved every 4 s;
+  the fifth is at the command menu of a "Mad Dog" battle (upstream-mk-battle-2231).
+
+`tools/smoke.sh` takes `--states DIR` and `--refs DIR` (and the field state `field-savepoint.state`
+when the folder has one); with `SUIKODEN_PROBE_EXE` it runs another build. On the upstream build:
+`--update` stored the references in `private/reference/smoke-upstream/` (smoke-*-2232..2236, all
+passed); a second run passed against them (smoke-*-2237..2241: title 59.94, street 29.97, battle
+29.97, movie 29.97, memory card 29.97 flips/s, sound in each, captures within the references). The
+pinned build still passes its own set with the changed script (smoke-*-2242..2246). The new battle
+ends sooner than the old one and its capture is the results screen, so its frame rate (29.97, the
+menus' rate) is not comparable with the old battle's 59.94.
+
+## Text-to-speech: lines over a movie (2026-11-30)
+
+The user heard text-to-speech read the boat scene at the start of the game. That scene's dialogue
+boxes are shown over a movie background whose soundtrack carries the voices; the event script
+(`ev000_0_800_01.rom`) has no voice markers and the disc reads no voice clips there, so both voice
+tests said "unvoiced" and the four lines were read (pinned speech-boat-pinned-2247, upstream build
+speech-boat-upstream-2248: the same decisions). `runtime/suikoden5_speech.cpp` now leaves a line to
+the movie when a movie is playing at its decision (`suikodenMpegPlaying`), in both modes, and a
+movie starting stops the line being read at any time (it used to go on when the movie started within
+1 s of the line, which is the boat's first line, ~0.2 s before its movie).
+
+Checks with `SUIKODEN_SPEECH=1`, `SUIKODEN_SPEECH_LOG=1`:
+- boat scene from `pre-boat` (speech-boat-movie-2249): all four lines "over a movie (its soundtrack
+  is voiced), not read", the first one included;
+- the harbour after it (speech-harbour-after-2250, from `harbour60`): its six unvoiced lines are
+  read as before (speech-harbour60-2179).
+
+
+## Setup stopped on two Visual Studio installs (2026-11-30)
+
+The player of "Setup stopped on a Visual Studio without the pinned toolset" replied through
+RecompLauncher with v0.2.2/v0.2.3: setup now listed Git, Python and Visual Studio Build Tools 2026
+as missing, installed all three (winget: Build Tools 18.12.1, "Restart your PC to finish
+installation"), then stopped with `Sort-Object : Cannot convert the "System.Object[]" value of type
+"System.Object[]" to type "System.Version"` at `toolchain.ps1:42 char:48`, and again on the next
+check. So the first fix worked, and this is the next step of the same path.
+
+**Cause.** `Get-FalenaVsInstances` parsed vswhere's JSON array with
+`@($json | Out-String | ConvertFrom-Json)`. Windows PowerShell 5.1's `ConvertFrom-Json` writes a
+JSON array as one object, and `@()` keeps it whole, so the pipeline saw a single item, the array,
+and `$_.installationVersion` was the list of all versions. With one instance `[version]` of a
+one-item list converts, so the development PC and the sandbox never showed it; with two (the
+player's older Visual Studio and the new Build Tools 2026) the cast fails.
+
+**Fix.** The parsed value goes into a variable that is then piped, which enumerates the array.
+
+**Evidence** (setup-toolchain-two-instances-01, `result.txt`): a test script fakes 1 to 3 instances
+(vswhere aliased to a function returning their JSON, each with a `VC\Tools\MSVC\<toolset>` folder
+and CMake) under StrictMode Latest. The v0.2.2 file fails with the reported error at char 48 for
+every case with 2 or 3 instances; the fixed file lists them all, newest first, and picks the 2026
+instance holding 14.51 (or none when no instance has it). One-instance cases are unchanged, and the
+development PC's real Build Tools 18 is still found with 14.51.36231.
+
+**Clean-PC run with the player's starting point** (sandbox-two-vs-run14: `runner.ps1`, `.wsb`, logs;
+setup exe built from `release/0.2`, source zip of `release/0.2` with this fix, the harness of
+"Portable Python" run 13). Phase A installs Visual Studio 2022 Build Tools with the C++ workload
+(Microsoft's bootstrapper, the sandbox has no winget): `vswhere-before.json` lists one instance,
+17.14, with no 14.51. The setup window's check then lists winget, Git, Python and Build Tools 2026 as
+missing (exit 2), setup installs them, and from the re-check on there are two instances (17.14 and
+18.12, `vswhere.json`): the re-check, the summary line (`Visual Studio: ...\18\BuildTools (MSVC
+14.51.36231)`) and both build stages pass, both CMake caches use the 2026 instance's
+`14.51.36231\bin\Hostx64\x64\cl.exe`, and setup exits 0 after 30 minutes ("Done"). The game then
+stops on the sandbox's missing GPU (`Failed to create Vulkan instance`, as in runs 11-13).
+Not covered: on the player's PC the Build Tools installer said "Restart your PC to finish
+installation"; in the sandbox it reported a plain success, so a build right after an install that
+asks for a restart was not tested.
+
+
+GitHub issue #7 (2026-12-01, v0.2.3, Windows 10 22H2, Ryzen 9 7950X3D, RX 7900 XTX; the reporter of
+issue #5): "error code 1" at the tools check. The reply on the issue (2026-12-01) found this `Cannot convert ...
+to type "System.Version"` error in every tools check of its logs and pointed to v0.2.4; not yet
+confirmed (the log zips were not re-read for this entry).
+## Upstream move: GS renderer replaced at start (2026-11-30)
+
+The user's play session on the upstream build (60 fps mode with frame interpolation) dipped below
+30 frames per second in cutscenes (the bridge, the audience's hovering camera) and in Lordlake.
+Measured with the user's settings (a copy: `SUIKODEN_FPS60=1`, `SUIKODEN_FRAMEGEN=geometry`, ...):
+- the story route at real speed from the boat on (perf-route-pinned-2256, perf-route-upstream-2257):
+  after second 430, 57.8 against 53.0 flips per second on average, 37 against 137 two-second
+  samples below 55, 1 against 7 below 29; worst over seconds 450-850 (the bridge and the palace);
+- walking in Lordlake from the user's new memory card save (perf-lordlake-*-2254/2255): 59.9 on
+  both; the profiles of the game thread (prof-route-*-2259/2260) were flat and could not be compared
+  (different moments).
+
+**Matched states.** The route on the frame clock (`SUIKODEN_SCRIPT_CLOCK=flips`) with a state at w20
+and r10-r80 on each build (states-route-pinned-2261, states-route-upstream-2262): the states fall on
+the same game frames within 5, so a segment replayed from a build's own state is the same scene on
+both.
+
+**Cause.** Upstream's `PS2Runtime::run` installs its own CPU GS renderer, with its own queue thread
+(`SetAsync(true)`), in place of ours. Ours (`runtime/suikoden5_gs_async.cpp`) drops every CPU draw
+in GPU mode, where paraLLEl-GS draws; upstream's rasterised every frame a second time on the CPU,
+its band workers taking cores from the game and GPU threads (the profile showed its `UploadImageNow`
+thread busy). `tools/cmake/runtime-integration.cmake` (branch) now keeps ours (`PS2X_GS_ASYNC`
+treated as 0).
+
+From the w20 state, 240 s of the bridge-to-palace segment (frame clock, user's settings):
+
+| Build | Mean flips/s | Min | Samples < 55 | < 30 |
+| --- | --- | --- | --- | --- |
+| pinned (bench-w20fix-pinned-2263) | 59.4 | 40.0 | 3 | 0 |
+| upstream, fixed (bench-w20fix-upstream-2264) | 59.4 | 36.8 | 2 | 0 |
+| upstream, without the fix (bench-w20nofix-upstream-2265) | 55.8 | 29.9 | 43 | 1 |
+
+Palace segments (fixed upstream): r10-r30 56.9 / 56.9 (bench-r10-*-2266/2267), r50-r70 58.1 / 58.3
+(bench-r50-*-2268/2269), the same dips on both builds; the deepest (about 20, the audience's camera
+move) is the known one of the pinned build (ROADMAP Known issues).
+The whole route again at real speed on the fixed upstream build (perf-route-upstream-fixed-2270):
+after second 430, 58.2 flips per second on average, 26 samples below 55 and 1 below 29, against
+57.8 / 37 / 1 for the pinned build (2256) and 53.0 / 137 / 7 before the fix (2257).
+
+Checks on the fixed upstream build: the CPU renderer (`SUIKODEN_PGS=cpu`) now runs behind our worker
+at 39.71 flips per second, as before (cpu-upstream-gsfix-2273; pinned 39.14); the smoke test
+passes title, street, battle and movie (smoke-*-2274..2277). Its memory card scene failed
+(smoke-memcard-2278: no write, capture differs): the user's new save in the card's slot 02 made the
+game ask to overwrite, answered No. Not the build: `tools/smoke.sh` now puts a fixed card
+(`private/reference/smoke-card`, the forest save the references were made with) in place for that
+scene, inside its backup and restore; then it passes on both builds (smoke-memcard-2279 upstream,
+-2280 pinned) and the user's card comes back unchanged.
+
+**The audience fly-over (known issue, both builds).** On the frame clock from the w20 states, the
+dip falls at frames 20,800-21,000 on both builds (bench-w20fix-*-2263/2264: two-second samples at
+37-53 flips per second). Profiled on the fixed upstream build over it (prof-flyover-upstream-2281,
+`SUIKODEN_VU1_STATS=1`): VU1 work about 3.8 times the usual (389 M VU1 cycles in 2 s against about
+103 M); the game thread 88% busy, spread over the game's task switcher, the scheduler and its own
+code, with some synchronous disc reads (`NtReadFile`); the renderer thread 14% in the frame
+interpolation's mirroring and 12% waiting for the GPU. No single cost stands out; the pinned build
+has the same dip (prof-flyover-pinned-2272). Left as a known issue. A shorter dip at a scene change
+in the palace (frames 27,900-28,200, about 20 flips per second, both builds) is the game's own
+loading: it stays with HD textures off (bench-r10-nohd-pinned-2271).
+With frame interpolation off (the user's settings without `SUIKODEN_FRAMEGEN`,
+bench-w20-nointerp-upstream-2282) the fly-over dip is shorter: one two-second sample at 38.7 flips
+per second, then 56, against three at 34-45 with it on; interpolation adds to the dip but does not
+cause it.
+
+
+## Upstream move: second play session (2026-12-01, user report)
+
+The user played the fixed upstream build from the Lordlake save to the Sun Palace save point (60 fps
+mode, frame interpolation on) and reported: text-to-speech reading the boat movie's lines, the
+screen shaking at low or high frame rates (not at a steady 60), herbs in the Withered Forest
+disappearing and reappearing, in-between pictures sometimes missing (shown = drawn frames per
+second), and a grey line across Ferid's face in the scene where he appears behind the Queen.
+
+**Text-to-speech over the movie: the branch lacked the fix.** "Text-to-speech: lines over a movie"
+(main `2127150`) was made after the branch; its code change (`runtime/suikoden5_speech.cpp`) is now
+on the branch and the upstream build was rebuilt: from its `pre-boat` state all four boat lines are
+"over a movie (its soundtrack is voiced), not read", as on the pinned build
+(speech-boat-upstream-2297, pinned speech-boat-movie-2249; `[SPEECH]` lines need
+`SUIKODEN_SPEECH_LOG=1`, runs 2293-2296 without it printed none).
+
+**Shaking: the in-between picture schedule when the game is below 60 fps (both builds).** Every
+shown picture recorded with `SUIKODEN_SHOW_DUMP` over a forest walk that ran into a battle, from the
+smoke test's forest save (forest-walk-upstream-2291, forest-walk-pinned-2292; the card swapped in
+and restored). At a steady 60 game frames per second the window alternates a real frame and one
+in-between picture about 8 ms apart. As soon as frames take longer than one VBlank, the number of
+in-between pictures follows the smoothed frame interval (`round(refresh / game rate) - 1`, up to
+3): indexes 1, 2 and 3 are mixed, gaps between shown pictures range from 3 to 16 ms, and some real
+frames are never shown (3770 in 2291). Over 14 s: 95 real frames never shown on upstream, 104 on
+pinned; gaps under 5 ms 16 / 34, 14 ms or more 217 / 152. Picture content advances unevenly in
+time, which matches "shaking at low or high frame rates, not at a steady 60". The same on both
+builds: the schedule is ours (`runtime/suikoden5_framegen.cpp`, geometry mode). Fixed afterwards: DEVLOG "Frame interpolation: even pacing below 60 fps". The battle start
+runs 108-127 game frames per real second on both builds with every other one shown and no
+in-between pictures; the VBlank pacing does not burst (it restarts from the current time once more
+than a period late), so that is the game's own transition.
+
+**In-between pictures missing.** Known behaviour, the same code on both builds: none while the
+interpolation thread has a backlog or the confidence fallback holds (ROADMAP Known issues), and none
+during the battle transition above.
+
+**Herbs.** Not reproduced: 14 s at and around the forest save point on both builds, real frames
+that differ from both neighbours where those agree: at most 9 pixels; in-between pictures that
+differ from both real frames where those agree: at most 165 pixels (the save point's glow)
+(2291/2292, frames 3495-3790; `midblink.py`/`realblink.py` in the session scratchpad). The walk
+barely moved the camera; the place the user saw it is needed.
+
+**Ferid's grey line.** The scene is after Lordlake; no state there. Ferid's close-ups in the palace
+before the audience (w20 states, ferid-pinned-2284, ferid-upstream-2285, find-ferid-upstream-2283)
+show no line on either build. Faint thin lines on in-between pictures are a known interpolation
+artefact (ROADMAP Known issues); whether this one is needs the scene with interpolation off.
+
+**Upstream build tools.** The frame dump (`--present-dump`) and shadow mode start on emulated time,
+which follows the host's clock: the upstream run reached the same game frames about 25 s earlier
+(forest-dump-upstream-2289, nothing dumped at 70 s), not a fault.
+
+## Frame interpolation: even pacing below 60 fps (2026-12-01, user report)
+
+The user's "screen shaking at low or high frame rates, not at a steady 60" (DEVLOG "Upstream move:
+second play session"), with frame interpolation on. Same code on the pinned and upstream builds.
+
+**Measuring pacing.** `SUIKODEN_SHOW_TIMES=START,SECONDS` (debug) writes `show-times.txt`: every
+picture change with its host time and its game time, and every frame arrival, text only.
+`tools/analysis/show_pacing.py` fits content against display time over +-100 ms around each picture
+and reports the RMS error in ms of game time ("unevenness"; 0 is perfectly even at any frame rate),
+its 95th percentile, and pictures that go back in content ("back"). Game time is in VBlanks: the game
+moves by elapsed VBlanks (cutscene timing matched at 30 and 60 fps even when the host made 31-38
+frames per second, DEVLOG "60 fps mode: game speed checked"), so a frame's content time is the VBlank
+at which it was first shown, and an in-between picture's is its share of the VBlanks to the next
+frame. (The word at gp+0x3EC8 the game writes each frame holds 0.009-0.017, measured work in seconds,
+not the step: frametime-flyover-2300.)
+
+**Cause.** The old schedule (`SUIKODEN_INTERP_PACING=old` keeps it, for comparison):
+- placed in-between pictures by the smoothed frame time, so in frames of alternating length they came
+  late in short frames and early in long ones;
+- when no new frame had come after twice the smoothed frame time (about 34 ms at 60 fps), it went
+  back from the in-between picture to the real frame: content went back one step and then forward
+  two when the next frame came (pace-load12-old-pinned-2316: 22702, 22703, 22702, 22704). Every frame
+  that ran long made the picture move back and forth;
+- chose the number of in-between pictures from the smoothed frame rate, so it changed during dips.
+
+**Change** (`runtime/suikoden5_framegen.cpp`, `runtime/suikoden5_pgs.cpp`):
+- each frame end (the game's DISPFB1 write, GS stream order) records its VBlank; the window asks
+  `suikodenPgsMidSpan()` for the VBlanks between the frame it shows and the next, and in-between
+  picture k of n is shown (k + 1) / (n + 1) of that time after the frame arrived (nearest refresh);
+- an in-between picture read back after its time is skipped, never shown late; the real frame
+  always gets a refresh of its own;
+- the last in-between picture stays until the next frame (up to six frame times, then the real
+  frame: loading or a pause, nothing moves);
+- the number of in-between pictures follows the game's nominal frame time (the 25th percentile of
+  the last 16 frame times, in whole VBlanks) instead of the smoothed one.
+
+**Results** (w20 state, frame clock, user's settings; `SUIKODEN_INTERP_RISK_MAX=100000` so that the
+confidence fallback does not switch in-between pictures off in the fly-over; 240 Hz monitor):
+
+| Run | Game 60 fps | Game 45-56 fps | Back |
+| --- | --- | --- | --- |
+| three per frame, old (pace-fly-old-pinned-2311) | 2.91 ms, 115 pictures/s | 5.40 ms | 0 |
+| three per frame, new (pace-fly-new-pinned-2312) | 1.80 ms, 149 pictures/s | 5.16 ms | 0 |
+| interpolation off (pace-fly-off-pinned-2310) | 0.72 ms, 60 pictures/s | 6.02 ms | 0 |
+| one per frame, old (pace-fly1-old-pinned-2313) | 1.22 ms | 3.63 ms (3 s) | 0 |
+| one per frame, new (pace-fly1-new-pinned-2314) | 1.25 ms | 5.88 ms (3 s) | 0 |
+
+The fly-over's own dip is short and full of emulator hitches (198 ms without a frame, then 3
+VBlanks in 80 ms and 6 in 71 ms catching up, interpolation off: pace-fly-off-pinned-2310), so a
+sustained dip was made by loading the CPU with 12-13 `yes` processes in WSL during the run
+(one in-between picture per frame, `SUIKODEN_INTERP_MAX=1`, as at 120/144 Hz):
+
+| Run | Game 45-56 fps | Game 60 fps | Back |
+| --- | --- | --- | --- |
+| 12 loaded, old (pace-load12-old-pinned-2316) | 4.34 ms, 25 s | 2.06 ms | 12 |
+| 12 loaded, new (pace-load12-new-pinned-2315) | 3.93 ms, 25 s | 1.86 ms | 0 |
+| 12 loaded, off (pace-load12-off-pinned-2317) | 4.27 ms, 18 s | 1.19 ms | 0 |
+| 13 loaded, old (pace-load13-old-pinned-2318) | 4.37 ms, 24 s | 1.70 ms | 8 |
+| 13 loaded, new (pace-load13-new-pinned-2319) | 3.74 ms, 24 s | 1.63 ms | 0 |
+| upstream build, 12 loaded, old (pace-load12-old-upstream-2320) | 4.43 ms, 25 s | 1.78 ms | 9 |
+| upstream build, 12 loaded, new (pace-load12-new-upstream-2321) | 4.64 ms, 24 s | 1.81 ms | 0 |
+
+The clear result: no more backward steps (8-12 per 40 s before, 0 after, both builds). Unevenness
+at 60 fps improves with three in-between pictures per frame (2.91 to 1.80 ms) and is unchanged with
+one. Below 60 the two schedules are close and vary from run to run: the new one is more even in
+three pairs (2311/2312, 2315/2316, 2318/2319) and less in two (2313/2314 over 3 s, 2320/2321), by
+at most 2.3 ms, and both are near interpolation off. Game speed is unchanged (59.1-59.3 flips per second in 2298 and
+2310-2312). Forest walk without load (forest-paceold-pinned-2303, -pacenew-pinned-2304, three per
+frame, risk fallback as players have it): field seconds 2.0-2.8 ms old, 1.6-2.5 ms new.
+Player check: the dev build started as `tools/play.ps1` does with a temporary settings file (60 fps
+mode, interpolation on), 45 s on the title: runs, no in-between pictures over the intro movie as
+designed ("frames without: 60, behind or movie").
+
+Not changed: the hitches themselves (the emulator falling behind real time for 80-200 ms in the
+fly-over, with synchronous disc reads seen in its profile, DEVLOG "Upstream move: GS renderer
+replaced at start") and the confidence fallback that switches in-between pictures off in scenes
+with large re-cut scenery (the fly-over, the bridge), which is the user's "interpolation not
+working (shown and drawn fps the same)".
+
+## Setup stopped at the patch check (2026-12-01)
+
+A RecompLauncher report (v0.2.4, Windows 11 Pro 26H2, Ryzen 7 7800X3D, RTX 5070 Ti): the tools
+check, Python and the fetch step passed, then "Building the game" stopped at once with
+`Remove-Item : Cannot remove the item at '...\.recomplauncher-tmp\ps2recomp-patched-<guid>' because
+it is in use` at `build-windows.ps1:82` (the launcher points TEMP at `.recomplauncher-tmp`).
+
+**Cause.** `Test-PatchSeries` (the byte-for-byte check that `external/PS2Recomp` is the pinned
+revision plus `patches/ps2recomp`, DEVLOG "PS2Recomp patch series") did `Push-Location $work`,
+`git apply ... 2>$null`, `Pop-Location`. In Windows PowerShell 5.1 a native command's stderr,
+redirected, becomes error records, and under `$ErrorActionPreference = "Stop"` the first one is a
+terminating error: whenever `git apply` printed anything, `Pop-Location` was skipped, the shell
+stayed in `$work`, and the `finally` clean-up failed because the folder was its own working
+directory. So the reported error hides the real one, which was Git's message.
+
+What Git said on the player's PC is not known. Two causes reproduce the exact report or a related
+failure (build-patchcheck-cwd-01, `result.txt`, the old and fixed function run by `harness.ps1`):
+- the series with CRLF line endings, as a clone made with `core.autocrlf=true` (Git for Windows'
+  default) has it: `git apply` refuses CRLF hunks on the LF files `git show` writes → the reported
+  error. The most likely cause here; the same happens with any patch that does not apply;
+- TEMP inside another Git work tree: `git apply` reads `$work` as a subfolder of that repository and
+  skips the paths, so the check returned False ("PS2Recomp does not match patches/ps2recomp").
+
+**Fix** (`tools/build-windows.ps1`, `tools/project.py`): `git -C $work apply` (the shell never
+enters `$work`), with `ErrorActionPreference` `Continue` around it, its output captured and
+printed when it fails; the series is applied from an LF copy (the comparison already ignored CR);
+`GIT_CEILING_DIRECTORIES` is the temp folder's parent; a failed clean-up only warns.
+`project.py patches_applied()` (used by `bootstrap`/`apply-patches` in setup's fetch step) gets the
+same LF copy, ceiling and CR-blind comparison, so a CRLF checkout is no longer re-patched (which
+would fail) on the next setup run.
+
+**Evidence** (build-patchcheck-cwd-01): old function: real series True; CRLF series and a broken
+series both end in the reported `Remove-Item` error; temp inside a repository False. Fixed: True,
+True, False with Git's `error: patch failed: ps2xIOP/CMakeLists.txt:1` shown, True; the working
+directory never changes and no temp folder is left. `patches_applied()` True for both the LF and a
+CRLF copy of the series. Python tests pass (54). Not yet checked: a full clean-PC setup from a
+`core.autocrlf=true` clone; the reporter's confirmation.
+
+## Runtime Debugger window in player builds (2026-12-01, user report)
+
+The user, playing a build made through RecompLauncher (v0.2.4): the game opens with a "Runtime
+debugger" window over the picture, which F1 hides.
+
+**Cause.** It is PS2Recomp's ImGui debug panel (`ps2xRuntime/src/lib/ps2_debug_panel.cpp`, window
+"Runtime Debugger"), wired up in upstream's `main.cpp`. The CMake option `PS2X_ENABLE_DEBUG_UI` is
+ON by default at the pinned revision (unchanged since v0.1.0), the panel starts with
+`m_visible = true`, and F1 toggles it. `build-windows.ps1` never set the option, so every build,
+player and development, had it. In development builds F1 also opens our debug menu
+(`runtime/suikoden5_menu.cpp`), so the two toggle together.
+
+**Fix.** `tools/build-windows.ps1` passes `-DPS2X_ENABLE_DEBUG_UI=OFF` unless `-Dev`, like
+`FALENA_DEV`. With it OFF, PS2Recomp's CMake leaves out `ps2_debug_panel.cpp`, rlImGui and ImGui,
+and the build no longer downloads ImGui. A development build keeps the panel. An existing player
+build changes when setup builds again (the option is passed at every configure).
+
+**Evidence** (player-no-debugui-01): a player build (no `-Dev`) from scratch in a temporary folder
+built (exit 0) with `FALENA_DEV` and `PS2X_ENABLE_DEBUG_UI` OFF and no ImGui in `_deps`. The string
+"Runtime Debugger" is in the development exe and not in the player exe. Started as
+`tools/play.ps1` does (disc image env, empty temporary settings): running after 25 s, window title
+"Falena Reborn". The tree also held another session's uncommitted changes at that time
+(`suikoden5_pgs.cpp`, `parallel-gs.cmake`, frame interpolation). Not checked: a screenshot of the
+player window (the capture took the window behind it), a clean-PC setup.
+
+## Frame interpolation: blinking grass (2026-12-01, user report)
+
+The user (upstream build, 60 fps mode, frame interpolation on, 244 Hz monitor, window 1922x1112):
+in the Withered Forest, grass tufts flicker ("disappearing and reappearing quickly"). The
+flickering stops with interpolation off. They sent a clip (30 fps recording, 0:11-0:14) and a
+screenshot with a tuft circled.
+
+**Cause.** The real frames come out of the main instance at the 4x output (2560x1792, x16
+supersampling) and the window shrinks them. The in-between pictures come out of the second instance
+at x4 supersampling, a 2x picture (1280x896), which the window enlarges (FSR 1 by default). Thin,
+see-through grass blades are crisp in the real frames and smeared in the in-between pictures, and
+at 240 Hz the window alternates between the two several times per game frame.
+
+**Evidence** (shown-picture dumps, `SUIKODEN_SHOW_DUMP_AS_SHOWN=1`, forest state `user-1124-q2`,
+pinned build):
+- Fine detail (high-pass deviation) over a tuft: real frames 2.60-2.67, in-between pictures 1.46-1.47
+  (`herbs-show-2327`). Over the whole picture, in-between pictures keep 0.38-0.59 of the real
+  frames' detail, everywhere alike, not only on the grass.
+- Same with HD textures off (1.84-1.88 against 1.06, `herbs-nohd-2328`) and with
+  `SUIKODEN_INTERP_SS=8` (2.59-2.68 against 1.14-1.30, `herbs-ss8-2329`): both still give a 2x
+  picture.
+- The real frames keep a steady level of detail from frame to frame, so the game does not alternate
+  how it draws the grass.
+- My first check misled me: `SUIKODEN_INTERP_TEST` compares in-between and real pictures drawn by
+  the same second instance (both 2x), so the tufts looked only slightly lighter there
+  (`herbs-q2-2324`, `tuft-nolayers-2335`).
+
+**Change (option, default unchanged).**
+- `SUIKODEN_INTERP_SS=16` now gives in-between pictures at the 4x output. The 4x scanout program is
+  kept per Vulkan device (`tools/cmake/parallel-gs.cmake`); before, only the main instance's device
+  had it, and x16 in the second instance fell back to a 2x picture.
+- A 4x in-between picture larger than the window draws it is shrunk on the GPU (bilinear, like the
+  window shrinks the real frames) to the size the window draws the whole picture at
+  (`suikodenPgsSetMidTarget`), before the copy. The window copies, fixes the alpha of and uploads
+  every in-between picture on its own thread, and 2560x1792 pictures (18 MB) held it near 100 fps.
+
+**Results with x16.**
+- Detail of in-between pictures equals the real frames: tuft 2.80 against 2.77
+  (`herbs-ss16-2337`), whole-picture ratio 0.97-1.02 in every tile. At the user's window size the
+  in-between pictures arrive at 1920x1080 (widescreen) and look like the real frames
+  (`big2-ss16-2356`).
+- Cost (Lordlake town, real time, window 1922x1112, RTX 5070 Ti):
+
+| In-between pictures | Game flips/s | Window fps | In-between pictures per frame (moving) | Interpolation thread busy | Attempt |
+|---|---|---|---|---|---|
+| x4 (default) | 59.9 | 225-240 | 1.45-1.64 | 47-64% | `c4-ss4-2354` |
+| x16 | 59.4-59.9 | 87-111 (165 the first second) | 0.54-0.67 | 60-99% | `c4-ss16-2355` |
+
+  The second instance draws every game frame (it keeps its own copy of the GS state), so x16 costs a
+  full x16 frame per game frame even where no in-between picture is shown (the scanout step went
+  from 7.1 to 15.0 ms per frame). The window then shares the GPU with two x16 instances.
+- Measurements in the forest (`c3-*`, `cost-*`, attempts 2338-2352) were not usable: other load on
+  the PC (state loads of 8-30 s instead of 3 s), catch-up bursts of 85-114 flips/s, random
+  encounters.
+- Not tried: FSR is already the default upscaler of the in-between pictures, and the grass still
+  flickered for the user.
+
+Default stays x4. User decision (2026-12-01): x16 stays a debug switch, not a player option.

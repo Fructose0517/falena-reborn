@@ -136,7 +136,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_RISK_MAX` | SUIKODEN_INTERP_RISK_MAX: copied as is, no in-between picture (runtime/suikoden5_interp.h) |
 | `SUIKODEN_INTERP_SHIFT_Y` | Vertical shift of in-between pictures in PS2 lines (default 0.5; DEVLOG "in-between pictures half a line low") (runtime/suikoden5_framegen.cpp). |
 | `SUIKODEN_INTERP_SNAP` | SUIKODEN_INTERP_SNAP=1): it removed most hairline cracks but stretched some near-plane pieces into wedges, with no measured net gain (showdump-b3-exact-1369 against -off-1370 (runtime/suikoden5_interp.cpp) |
-| `SUIKODEN_INTERP_SS` | SUIKODEN_INTERP_SS: supersampling of the in-between pictures (default x4: a 2x picture, scaled up by the window (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_SS` | Supersampling of the in-between pictures: 4 (default) gives a 2x picture the window enlarges; 16 the 4x output like the real frames, shrunk on the GPU to the window size (sharp thin detail such as grass, costs a full x16 frame per game frame; DEVLOG "Frame interpolation: blinking grass") (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_INTERP_STATIC_2D` | SUIKODEN_INTERP_STATIC_2D=0 turns it off. (runtime/suikoden5_framegen.cpp) |
 | `SUIKODEN_INTERP_TEST` | SUIKODEN_INTERP_TEST=N (with SUIKODEN_VRAM_DUMP_DIR): flips N and N+2 after the second instance starts are interpolated at the midpoint (instead of N+1 and N+2) and compared with the real flip N+1 (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_INTERP_TEST_REDRAW` | 0: SUIKODEN_INTERP_TEST pictures without the real-frame redraw (runtime/suikoden5_pgs.cpp). |

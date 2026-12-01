@@ -365,11 +365,19 @@ def patches_applied() -> bool:
             if shown.returncode == 0:  # (a file the series creates has no pristine version)
                 (work / path).parent.mkdir(parents=True, exist_ok=True)
                 (work / path).write_bytes(shown.stdout)
+        # Like tools/build-windows.ps1: apply LF copies of the series (a core.autocrlf=true checkout
+        # has CRLF ones, which do not apply to the LF pristine files), keep git from reading the
+        # temp folder as part of an enclosing repository, and compare ignoring CR.
+        env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(work.parent))
         for patch in patch_files():
-            if subprocess.run(["git", "apply", "--whitespace=nowarn", str(patch)], cwd=work,
+            lf = work / f".patch-{patch.name}"
+            lf.write_bytes(patch.read_bytes().replace(b"\r", b""))
+            if subprocess.run(["git", "apply", "--whitespace=nowarn", str(lf)], cwd=work, env=env,
                               capture_output=True).returncode != 0:
                 return False
-        return all((UPSTREAM / path).is_file() and (UPSTREAM / path).read_bytes() == (work / path).read_bytes()
+            lf.unlink()
+        return all((UPSTREAM / path).is_file()
+                   and (UPSTREAM / path).read_bytes().replace(b"\r", b"") == (work / path).read_bytes().replace(b"\r", b"")
                    for path in patched_paths())
 
 
@@ -435,7 +443,34 @@ def bootstrap() -> None:
         subprocess.run(git + ["-C", str(UPSTREAM), "checkout", "--detach", revision], check=True)
         subprocess.run(git + ["-C", str(UPSTREAM), "submodule", "update", "--init", "--recursive"], check=True)
         apply_patches()
+    else:
+        move_upstream(revision)
     verify_upstream()
+
+
+def move_upstream(revision: str) -> None:
+    """An existing checkout at another revision (a folder set up by an earlier version, before
+    ps2recomp-revision.txt moved) goes to the pinned one: the files our series touches are restored
+    (the old series' edits and new files), then the new revision is checked out and the series
+    applied. Other local edits are kept; git stops if the new revision changes them."""
+    git = ["git", "-c", "core.longpaths=true", "-C", str(UPSTREAM)]
+    actual = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+    if actual == revision:
+        return
+    print(f"Moving PS2Recomp from {actual[:7]} to {revision[:7]} (ps2recomp-revision.txt)")
+    if subprocess.run(git + ["cat-file", "-e", f"{revision}^{{commit}}"], capture_output=True).returncode != 0:
+        subprocess.run(git + ["fetch", "--quiet", "origin"], check=True)
+    tracked = set(subprocess.check_output(git + ["ls-files"], text=True).splitlines())
+    paths = sorted(patched_paths())
+    restore = [path for path in paths if path in tracked]
+    if restore:
+        subprocess.run(git + ["checkout", "--quiet", "HEAD", "--"] + restore, check=True)
+    for path in paths:
+        if path not in tracked and (UPSTREAM / path).is_file():
+            (UPSTREAM / path).unlink()
+    subprocess.run(git + ["checkout", "--quiet", "--detach", revision], check=True)
+    subprocess.run(git + ["submodule", "update", "--init", "--recursive"], check=True)
+    apply_patches()
 
 
 def diagnostic_counts(log: Path) -> dict[str, int]:

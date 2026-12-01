@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <vector>
 #include <cstddef>
+#include <cstring>
 void suikodenPgsGif(const uint8_t *, uint32_t) {}
 void suikodenPgsVblank(void *, const uint64_t *, const uint8_t *, uint64_t, double, bool) {}
 void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, uint32_t) {}
@@ -14,8 +15,13 @@ void suikodenPgsCopyVram(uint8_t *, size_t) {}
 uint64_t suikodenPgsTakenFlip() { return 0; }
 int suikodenPgsMidSpan() { return 0; }
 uint64_t suikodenPgsTakenTick() { return 0; }
+void suikodenPgsSetMidTarget(uint32_t, uint32_t) {}
 bool suikodenPgsTakeMid(std::vector<uint8_t> &, uint32_t &, uint32_t &, int, int &) { return false; }
 void suikodenPgsSetInterpolationCount(int) {}
 void suikodenPgsSetInterpolation(bool) {}
 void suikodenGsDispfbWrite(uint64_t) {}
 bool suikodenPgsMidReady(int) { return false; }
+void suikodenPgsFlushBatch() {}
+// No in-between picture: no static 2D cells (18 words, as g_takenMidCells in suikoden5_pgs.cpp).
+void suikodenPgsMidStaticCells(uint64_t *out) { std::memset(out, 0, 18 * sizeof(uint64_t)); }
+bool suikodenHdReplacedTex(uint64_t) { return false; }

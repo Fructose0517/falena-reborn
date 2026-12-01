@@ -43,7 +43,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 | VU1 / VIF / DMA | Vector unit 1 programs (the 3D transform) through a JIT, with an exact interpreter as reference; VIF unpack and PATH3 ordering | `tools/cmake/vu1-*.cmake`, `vif-unpack-log.cmake`, `third_party/.../vu1`; DEVLOG "Harbour speed", "PATH3 window order" |
 | GS (graphics) | The game's GIF packets go to paraLLEl-GS (Vulkan) on a worker thread; a CPU rasteriser remains as fallback and reference | `runtime/suikoden5_pgs.cpp`, `runtime/suikoden5_gs_async.cpp`, `tools/cmake/parallel-gs.cmake`; DEVLOG "GPU renderer: paraLLEl-GS" |
 | Window | raylib/OpenGL window: picture latch at VBlank, FSR 1 upscaling, colour pass, 16:9 handling, overlays (dialogue log, quit dialog, toasts) | `tools/cmake/runtime-integration.cmake` (window loop), `runtime/suikoden5_upscale.cpp`, `suikoden5_colour.cpp`, `suikoden5_widescreen_*.cpp`, `suikoden5_game_ui.cpp` |
-| Frame interpolation | Optional in-between pictures drawn from GS packets on a second paraLLEl-GS instance | `runtime/suikoden5_interp.cpp`, `suikoden5_framegen.cpp`; DEVLOG "Frame interpolation from GS packets" |
+| Frame interpolation | Optional in-between pictures drawn from GS packets on a second paraLLEl-GS instance; the window times them by the VBlanks between frame ends (`suikodenPgsMidSpan`); x4 by default (2x picture), `SUIKODEN_INTERP_SS=16` gives the 4x output shrunk on the GPU to the window size (`suikodenPgsSetMidTarget`) | `runtime/suikoden5_interp.cpp`, `suikoden5_framegen.cpp`; DEVLOG "Frame interpolation from GS packets" |
 | Movies | MPEG decode as HLE (FFmpeg) behind the game's own libmpeg calls | `tools/cmake/ee-mpeg-nodata.cmake`; DEVLOG "The boat scene is a movie background" |
 | Disc | Reads from the player's ISO through the disc's own CD service | `tools/cmake/ee-cd-image.cmake`, `experimental-cdvd-service.cmake`, `iop-cd-buffer.cmake` |
 | Dialogue capture | Every dialogue line the game shows, with its speaker, for the dialogue log (L / R3) and text-to-speech (Windows SAPI on its own thread; voiced lines are marked in the event script, FF B5 before show-message; fallback: the voice clips the disc reads) | `runtime/suikoden5_text.cpp`, `suikoden5_dialogue_log.cpp`, `suikoden5_speech.cpp`, `tools/cmake/disc-voices.h`; DEVLOG "Dialogue log", "Text-to-speech" |
@@ -73,8 +73,9 @@ startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
 
 ## Development builds and debugging
 
-- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...)
-  and debug switches. Player builds have neither.
+- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
+  debug switches and PS2Recomp's ImGui "Runtime Debugger" window (`PS2X_ENABLE_DEBUG_UI`, shown at
+  start, F1 hides it). Player builds have none of them.
 - `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and
   archives everything in `private/attempts/<name>-<NN>/` (the evidence the DEVLOG cites). Start from
   save states (`--load`), use the flip clock for reproducible runs, and the game's own debug room

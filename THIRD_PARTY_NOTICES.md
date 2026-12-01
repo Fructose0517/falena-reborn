@@ -17,8 +17,8 @@ components the build uses, where they come from and their licences (checked 2026
 | [Granite](https://github.com/Themaister/Granite) (math, util, vulkan) | paraLLEl-GS submodule | MIT | Vulkan backend of paraLLEl-GS |
 | [volk](https://github.com/zeux/volk) | Granite submodule | MIT | Vulkan loader |
 | [raylib](https://github.com/raysan5/raylib) | 5.5 | zlib | Window, input, audio output (includes GLFW, zlib; miniaudio, public domain / MIT-0; stb, public domain / MIT) |
-| [Dear ImGui](https://github.com/ocornut/imgui) | v1.92.7-docking | MIT | Debug overlay |
-| [rlImGui](https://github.com/raylib-extras/rlImGui) | Raylib_5_5 | zlib | ImGui on raylib |
+| [Dear ImGui](https://github.com/ocornut/imgui) | v1.92.7-docking | MIT | Debug overlay (PS2Recomp's "Runtime Debugger"), development builds only |
+| [rlImGui](https://github.com/raylib-extras/rlImGui) | Raylib_5_5 | zlib | ImGui on raylib, development builds only |
 | [FFmpeg](https://ffmpeg.org) | n7.1, [ffmpeg-msvc-prebuilt](https://github.com/System233/ffmpeg-msvc-prebuilt) `n7.1-241205`, LGPL build | LGPL-2.1-or-later | Movie decoding; shared DLLs downloaded at configure time and linked dynamically |
 | [xbyak](https://github.com/herumi/xbyak) | v7.42 | BSD-3-Clause | Header-only x86-64 code generator of the VU1 JIT |
 | [xxHash](https://github.com/Cyan4973/xxHash) | v0.8.2 | BSD-2-Clause | Texture hashes (HD texture lookup); fetched by bootstrap, checksum-checked |
