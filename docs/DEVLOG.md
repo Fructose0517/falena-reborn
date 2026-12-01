@@ -8921,3 +8921,67 @@ stops on the sandbox's missing GPU (`Failed to create Vulkan instance`, as in ru
 Not covered: on the player's PC the Build Tools installer said "Restart your PC to finish
 installation"; in the sandbox it reported a plain success, so a build right after an install that
 asks for a restart was not tested.
+
+## Upstream move: GS renderer replaced at start (2026-11-30)
+
+The user's play session on the upstream build (60 fps mode with frame interpolation) dipped below
+30 frames per second in cutscenes (the bridge, the audience's hovering camera) and in Lordlake.
+Measured with the user's settings (a copy: `SUIKODEN_FPS60=1`, `SUIKODEN_FRAMEGEN=geometry`, ...):
+- the story route at real speed from the boat on (perf-route-pinned-2256, perf-route-upstream-2257):
+  after second 430, 57.8 against 53.0 flips per second on average, 37 against 137 two-second
+  samples below 55, 1 against 7 below 29; worst over seconds 450-850 (the bridge and the palace);
+- walking in Lordlake from the user's new memory card save (perf-lordlake-*-2254/2255): 59.9 on
+  both; the profiles of the game thread (prof-route-*-2259/2260) were flat and could not be compared
+  (different moments).
+
+**Matched states.** The route on the frame clock (`SUIKODEN_SCRIPT_CLOCK=flips`) with a state at w20
+and r10-r80 on each build (states-route-pinned-2261, states-route-upstream-2262): the states fall on
+the same game frames within 5, so a segment replayed from a build's own state is the same scene on
+both.
+
+**Cause.** Upstream's `PS2Runtime::run` installs its own CPU GS renderer, with its own queue thread
+(`SetAsync(true)`), in place of ours. Ours (`runtime/suikoden5_gs_async.cpp`) drops every CPU draw
+in GPU mode, where paraLLEl-GS draws; upstream's rasterised every frame a second time on the CPU,
+its band workers taking cores from the game and GPU threads (the profile showed its `UploadImageNow`
+thread busy). `tools/cmake/runtime-integration.cmake` (branch) now keeps ours (`PS2X_GS_ASYNC`
+treated as 0).
+
+From the w20 state, 240 s of the bridge-to-palace segment (frame clock, user's settings):
+
+| Build | Mean flips/s | Min | Samples < 55 | < 30 |
+| --- | --- | --- | --- | --- |
+| pinned (bench-w20fix-pinned-2263) | 59.4 | 40.0 | 3 | 0 |
+| upstream, fixed (bench-w20fix-upstream-2264) | 59.4 | 36.8 | 2 | 0 |
+| upstream, without the fix (bench-w20nofix-upstream-2265) | 55.8 | 29.9 | 43 | 1 |
+
+Palace segments (fixed upstream): r10-r30 56.9 / 56.9 (bench-r10-*-2266/2267), r50-r70 58.1 / 58.3
+(bench-r50-*-2268/2269), the same dips on both builds; the deepest (about 20, the audience's camera
+move) is the known one of the pinned build (ROADMAP Known issues).
+The whole route again at real speed on the fixed upstream build (perf-route-upstream-fixed-2270):
+after second 430, 58.2 flips per second on average, 26 samples below 55 and 1 below 29, against
+57.8 / 37 / 1 for the pinned build (2256) and 53.0 / 137 / 7 before the fix (2257).
+
+Checks on the fixed upstream build: the CPU renderer (`SUIKODEN_PGS=cpu`) now runs behind our worker
+at 39.71 flips per second, as before (cpu-upstream-gsfix-2273; pinned 39.14); the smoke test
+passes title, street, battle and movie (smoke-*-2274..2277). Its memory card scene failed
+(smoke-memcard-2278: no write, capture differs): the user's new save in the card's slot 02 made the
+game ask to overwrite, answered No. Not the build: `tools/smoke.sh` now puts a fixed card
+(`private/reference/smoke-card`, the forest save the references were made with) in place for that
+scene, inside its backup and restore; then it passes on both builds (smoke-memcard-2279 upstream,
+-2280 pinned) and the user's card comes back unchanged.
+
+**The audience fly-over (known issue, both builds).** On the frame clock from the w20 states, the
+dip falls at frames 20,800-21,000 on both builds (bench-w20fix-*-2263/2264: two-second samples at
+37-53 flips per second). Profiled on the fixed upstream build over it (prof-flyover-upstream-2281,
+`SUIKODEN_VU1_STATS=1`): VU1 work about 3.8 times the usual (389 M VU1 cycles in 2 s against about
+103 M); the game thread 88% busy, spread over the game's task switcher, the scheduler and its own
+code, with some synchronous disc reads (`NtReadFile`); the renderer thread 14% in the frame
+interpolation's mirroring and 12% waiting for the GPU. No single cost stands out; the pinned build
+has the same dip (prof-flyover-pinned-2272). Left as a known issue. A shorter dip at a scene change
+in the palace (frames 27,900-28,200, about 20 flips per second, both builds) is the game's own
+loading: it stays with HD textures off (bench-r10-nohd-pinned-2271).
+With frame interpolation off (the user's settings without `SUIKODEN_FRAMEGEN`,
+bench-w20-nointerp-upstream-2282) the fly-over dip is shorter: one two-second sample at 38.7 flips
+per second, then 56, against three at 34-45 with it on; interpolation adds to the dip but does not
+cause it.
+
