@@ -55,7 +55,8 @@
   },
   "exit_codes": {
     "2": "The game is not built yet. Press Set Up Again on its page.",
-    "3": "Your disc image was not found. Pick it again on the game's page."
+    "3": "Your disc image was not found. Pick it again on the game's page.",
+    "5": "The Flatpak version of RecompLauncher can't build Falena Reborn. Use its AppImage or .deb version, or FalenaRebornSetup from the game's releases."
   },
   "config": [{"id": "main", "format": "ini", "file": [{"path": "{data}/settings.ini"}]}],
   "saves": ["{data}/game/private/game/mc0", "{data}/settings.ini"],

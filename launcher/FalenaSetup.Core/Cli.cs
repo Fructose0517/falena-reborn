@@ -34,6 +34,17 @@ public static class Cli
         Default("SUIKODEN_DATA_DIR", data);
     }
 
+    /// <summary>
+    /// Inside RecompLauncher's Flatpak (Linux): its sandbox has no compiler, CMake or FFmpeg headers
+    /// and cannot start programs installed on the PC (RecompLauncher's docs/FLATPAK.md), so the game
+    /// can neither be built nor run there. Both modes stop with exit code 5 (recomplauncher.json).
+    /// </summary>
+    static bool InFlatpak => !OperatingSystem.IsWindows() &&
+        (Environment.GetEnvironmentVariable("FLATPAK_ID") is { Length: > 0 } || File.Exists("/.flatpak-info"));
+
+    const string FlatpakMessage = "The Flatpak version of RecompLauncher can't build or run Falena Reborn (its sandbox has no compiler). "
+        + "Use RecompLauncher's AppImage or .deb version, or FalenaRebornSetup from the game's releases.";
+
     static string? Value(string[] args, string name) =>
         args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal)) is { } a ? a[(name.Length + 1)..].Trim('"') : null;
 
@@ -75,6 +86,11 @@ public static class Cli
 
     public static async Task<int> Prepare(string[] args)
     {
+        if (InFlatpak)
+        {
+            Say(FlatpakMessage);
+            return 5;
+        }
         var iso = Value(args, "--iso");
         if (iso == null || !File.Exists(iso))
         {
@@ -197,6 +213,11 @@ public static class Cli
 
     public static async Task<int> Play(string[] args)
     {
+        if (InFlatpak)
+        {
+            Say(FlatpakMessage);
+            return 5;
+        }
         var iso = Value(args, "--iso");
         if (!Paths.GameBuilt)
             return 2;

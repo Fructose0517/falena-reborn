@@ -10272,3 +10272,16 @@ disc exits 2; `--prepare` with `cmake` hidden from `PATH` downloads the source (
 command; `--collect-logs` saves the zip; `--check-gpu` opens its message window. 55 Python tests pass.
 Not checked: anything on Windows (the program, the winget install path, the clean-PC test before a
 release), the CI workflow itself (runs on push), a fresh full build under RecompLauncher on Linux.
+
+**From the other Linux RecompLauncher attempt** (branch `claude/clever-mayer-1f88b6`, commit
+`470b3a1`: a bash `FalenaReborn.sh` as the Linux program, not taken; this branch's
+`FalenaRebornSetup` is kept, user decision 2026-12-02). Two of its findings carried over:
+- RecompLauncher's Flatpak cannot build or run the game (its sandbox has no compiler, CMake or
+  FFmpeg headers and cannot start programs installed on the PC; RecompLauncher's
+  `docs/FLATPAK.md`). `--prepare` and `--play` stop at once with exit code 5 when `FLATPAK_ID` is
+  set or `/.flatpak-info` exists, and `exit_codes` has the message. Checked: both exit 5 with
+  `FLATPAK_ID` set; `--play` without it still exits 3 for a missing disc.
+- `actions/download-artifact` is at v8 (Dependabot), not v7.
+Its other notes match this branch: shared `prepare.args` and `start.args` for every system, an
+empty `--jp-iso=` ignored, "Read dialogue aloud" (Windows speech) shown on Linux too because
+launcher settings have no per-system filter.
