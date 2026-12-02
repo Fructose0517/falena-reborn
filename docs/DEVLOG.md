@@ -9924,3 +9924,29 @@ same ffmpeg since `smoke.sh` prints only failures): title 45.8, street 45.0, bat
 memory card 37.1. The memory card was restored afterwards (no `mc0.smoke-backup` left). The update
 path from v0.2.6 on a clean PC passed the same day (sandbox run 21, "Generated code follows rewrite
 changes").
+
+## Run lock: one game at a time (2026-12-02)
+
+Work lanes left one shared resource unguarded: the PC. Two games at once spoil timing runs (a
+battle timing run overlapped a game played by hand earlier today) and a rebuild cannot link while
+a game runs from its build folder; sessions coordinated by message until now.
+
+`tools/run-lock.sh`, sourced by `probe.sh` and `smoke.sh`: `falena_run_lock LABEL` takes an
+exclusive `flock` on `private/run.lock` of the main checkout (lanes reach the same file through
+their `private` link, so one lock serves every lane), held until the script exits. `probe.sh`
+takes it before its rebuild; `smoke.sh` takes it once for all five runs and exports
+`FALENA_RUN_LOCK_HELD=1` so its inner `probe.sh` calls do not wait for it. A busy lock prints
+the holder (`run.lock.owner`: label, lane, pid, time) and waits up to `FALENA_RUN_LOCK_WAIT`
+seconds (default 7200; 0 fails at once, exit 3). Once it holds the lock, a run also waits while a
+`FalenaReborn.exe` runs (`tasklist`): a game played by hand, `play.ps1` or setup takes no lock.
+`FALENA_RUN_LOCK=off` skips both. Not covered: builds outside a probe (`worktree.sh build`,
+`rebuild-windows.ps1`), which load the PC but run no game.
+
+Checked: without a game, a second holder with wait 0 gave up (exit 3) and named the first, a
+waiting one took the lock 5 s later when the first exited, a nested call with
+`FALENA_RUN_LOCK_HELD` passed at once, and a lane's lock path resolves to the main checkout's
+file. With the game: `runlock-waiter-2495` waited 11 s for `runlock-untracked-2494` (started with
+`FALENA_RUN_LOCK=off`, standing for hand play) to close; `runlock-second-2497` waited 10 s for
+`runlock-first-2496`, printing its label. All four runs wrote their captures with no missing
+target. Not checked: `smoke.sh` with the lock (its inner runs rely on the same variable as the
+nested test).

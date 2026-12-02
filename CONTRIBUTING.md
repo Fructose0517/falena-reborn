@@ -148,7 +148,11 @@ checkout's. So:
   meant for everyone (all lanes build from the same generated code);
 - a branch that changes the PS2Recomp pin or `patches/ps2recomp` cannot build in a lane (the build
   stops at the patch check against the shared `external/PS2Recomp`);
-- the PC is shared too: timing runs need it to themselves (no other game window or build).
+- the PC is shared too: `probe.sh` and `smoke.sh` take a run lock (`private/run.lock`, shared by
+  every lane), so one game runs at a time: a second run waits, printing who holds it, and also
+  waits for a game started by hand. `FALENA_RUN_LOCK_WAIT=0` fails at once instead, and
+  `FALENA_RUN_LOCK=off` skips the lock. Builds outside a probe (`worktree.sh build`,
+  `rebuild-windows.ps1`) do not take it: timing runs still need the PC without them.
 
 In a shared checkout (two sessions in the same folder), never stage files for someone else's
 commit: `git add` puts them in the index every checkout of that folder commits from.

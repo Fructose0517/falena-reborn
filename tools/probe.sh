@@ -99,6 +99,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # A work lane (tools/worktree.sh) builds into its own folder; its private/ is a link Windows cannot
 # follow, so every path handed to Windows below goes through realpath (DEVLOG "Work lanes").
 source "$root/tools/lane.sh"
+source "$root/tools/run-lock.sh" # one game run at a time on this PC (DEVLOG "Run lock")
 name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; debug_room=0; warp=""; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
@@ -224,6 +225,9 @@ local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r'
 exe="${SUIKODEN_PROBE_EXE:-$local_app\\Falena-Reborn\\$falena_build_name\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe}"
 win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"
 cd "$win_tmp" # cmd.exe and the linker cannot run from a UNC working directory
+
+# Taken before the rebuild: a build cannot link while a game runs from its folder.
+falena_run_lock "probe $name"
 
 if ((build)); then
     start=$(date +%s)

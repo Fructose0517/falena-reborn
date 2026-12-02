@@ -24,6 +24,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 source "$root/tools/lane.sh" # a work lane's build folder; paths for Windows go through realpath
+source "$root/tools/run-lock.sh"
 build=(); update=0; scenes=(); states="$root/private/states"; refdir="$root/private/reference/smoke"
 while (($#)); do
     a="$1"; shift
@@ -37,6 +38,7 @@ while (($#)); do
     esac
 done
 ((${#scenes[@]})) || scenes=(title street battle movie memcard)
+falena_run_lock "smoke ${scenes[*]}" # held for all the runs: no other game between them
 mkdir -p "$refdir"
 field="$states/field-savepoint.state"; [[ -f "$field" ]] || field="$states/user-lordlake-savepoint.state"
 ffmpeg="$(ls /mnt/c/Users/*/AppData/Local/Falena-Reborn/$falena_build_name/windows-runtime/ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin/ffmpeg.exe 2>/dev/null | head -1 || true)"
