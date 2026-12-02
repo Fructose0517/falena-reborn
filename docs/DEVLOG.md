@@ -9900,6 +9900,10 @@ detached main), `status`, `remove N` (only a released lane; deletes it and its b
   11 s with no error or crash dump (not explained). The slow loads are the PC's load, not the lane:
   the main checkout's build took 19.6 s for the same load at the same time (`main-check-2486`), 2.3 s
   in the morning (`probe-iso-check-2481`).
+  Re-run on an idle PC after the v0.3.0 smoke test, lane 1 at `52996f3`: `lane-check-2492`
+  (incremental rebuild, 71 s, then the run) and `lane-check-2493` (`-B`) both ran from
+  `build-lane-1`, loaded `field-savepoint` in 2.3 and 2.4 s (2.3 s for the main build in 2481),
+  wrote every capture and quit after ~8 s. The early end of 2484 did not come back.
 - Lane 2: `release` refuses an unmerged branch; `remove` refuses a lane with a branch checked out
   or uncommitted files (a first version checked only the owner file: fixed after a test removed a
   lane whose owner file a test `git stash -u` had taken; that stash was dropped); `remove 2` on the
