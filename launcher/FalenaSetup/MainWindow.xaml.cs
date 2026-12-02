@@ -236,7 +236,7 @@ public partial class MainWindow : Window
     {
         // (winget: listed only when missing; setup.ps1 installs it first, DEVLOG "Clean-PC install test")
         ("Windows Package Manager", "winget: installs Visual Studio"),
-        ("Git", ""), ("Python", "portable copy in the game's folder"), ("Visual Studio", "Build Tools: C++ compiler and CMake tools"),
+        ("Git", ""), ("Python", "portable copy in the game's folder"), ("Visual Studio", "Build Tools: C++ compiler, CMake tools, Windows SDK"),
     };
 
     const string WingetName = "Windows Package Manager";

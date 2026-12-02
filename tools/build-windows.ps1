@@ -48,6 +48,9 @@ $dirty = @($dirty | Where-Object { $_.Substring(3) -match '^(CMakeLists\.txt$|ps
 $patches = @(Get-ChildItem (Join-Path $root "patches\ps2recomp\*.patch") | Sort-Object Name)
 $patched = @($patches | ForEach-Object { Select-String -Path $_.FullName -Pattern '^diff --git a/(\S+) b/' |
     ForEach-Object { $_.Matches[0].Groups[1].Value } } | Sort-Object -Unique)
+# (files the series creates: no pristine copy at the pinned revision)
+$created = @($patches | ForEach-Object { $lines = @(Get-Content $_.FullName); for ($i = 0; $i -lt $lines.Count - 1; $i++) {
+    if ($lines[$i + 1] -match '^new file mode' -and $lines[$i] -match '^diff --git a/(\S+) b/') { $Matches[1] } } })
 function Test-PatchSeries {
     $work = Join-Path ([IO.Path]::GetTempPath()) ("ps2recomp-patched-" + [Guid]::NewGuid())
     New-Item -ItemType Directory $work | Out-Null
@@ -57,8 +60,20 @@ function Test-PatchSeries {
             # re-encode). A file the series creates has none: its empty placeholder is removed.
             $target = Join-Path $work $path
             New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
-            & cmd /c "git -c safe.directory=$gitSource -C `"$source`" show ${revision}:$path > `"$target`" 2>nul"
-            if ($LASTEXITCODE -ne 0) { Remove-Item -Force $target }
+            # (the safe.directory value quoted: unquoted, a folder with a space, "E:\Games\Recomp
+            # Library\...", split the command line, every git show failed and git apply then found no
+            # file at all, DEVLOG "Patch check: a folder with a space")
+            $errorFile = "$target.err"
+            & cmd /c "git -c `"safe.directory=$gitSource`" -C `"$source`" show ${revision}:$path > `"$target`" 2> `"$errorFile`""
+            if ($LASTEXITCODE -ne 0) {
+                Remove-Item -Force $target
+                if ($created -notcontains $path) {
+                    Write-Host "git show ${revision}:$path failed in $source`:"
+                    Get-Content $errorFile | ForEach-Object { Write-Host "  $_" }
+                    return $false
+                }
+            }
+            Remove-Item -Force $errorFile
         }
         foreach ($patch in $patches) {
             # The series has LF line endings, like the pristine files above; a checkout made with
