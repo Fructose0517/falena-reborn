@@ -10228,3 +10228,42 @@ samples at High in a 30 fps battle, with or without the cache (`lane1-high-cache
 `-cache0-2591`); the same profiles show the window thread ~20% in raylib's frame-cap wait
 (`RtlQueryPerformanceCounter`, `glfwGetTime`). After the change, Medium, 1920x1080 window: EASU
 runs equal uploads (~62/s), the other ~173 redraws keep the pass (`lane1-cleanup-med-2593`).
+
+## Battle speed from the game's own clock (2026-12-02, experiment, user question)
+
+Question: can battle speed x2/x3 hold on weak PCs, with frameskip? Battle speed runs the whole
+emulated PS2 faster (more VBlanks per second), so every battle frame is emulated, drawn and shown.
+Measured at x3 in `user-battle` (target 90 game frames per second; `bspeed-*`, `SUIKODEN_FPS=1`,
+median of the last 16 s): RTX 5070 Ti 65.5 frames/s at 16x supersampling and 65.4 at 1x
+(`-2595`, `-2596`): the CPU limits it (2.2x on this Ryzen 7 9800X3D); the integrated Radeon
+(`VK_LOADER_DRIVERS_DISABLE=*nv*`) 16.3 at 16x and 66.2 at 1x (`-2597`, `-2598`): drawing limits
+it there. Frameskip can only remove drawing work (the battle's logic must run every frame), so it
+cannot lift the CPU limit; lowering supersampling while sped up does more for the GPU limit than
+skipping draws would.
+
+In-game speed instead: battles do not use the fixed 1/30 animation step of the field (DEVLOG
+"60 fps: animations twice as fast"): in battle `0x21F160` and `0x209360` pass the measured frame
+time (0.026 in `banim-log-2603`), so scaling the fixed step did nothing (`banim-x1-2601` /
+`-x3-2602`). The measured frame time (`gp+0x3EC8`, written by the main loop 0x2317C0) is read only
+by the getter 0x2318C0 (63 callers in the main executable, 3 in the battle overlay). Debug switch
+`SUIKODEN_BATTLE_ANIM_SCALE=N` (work lane 1, branch `work/battle-anim-exp`) wraps the getter: in a
+battle it returns N times the frame time. Same auto battle, N=3 against x1 (`bdt-x1-2604` /
+`bdt-x3-2605`, captures every 0.5 s): the results screen after ~1 s instead of ~2.5 s, the money
+count-up ~3x sooner, at normal emulation speed; no missing code, nothing broken in the captures.
+Not checked: a longer battle (the debug room's battle test froze at x1 too, next section), magic and
+unite attacks, frame-counted waits, sound effects and voices (they fire when the game triggers them).
+
+## Battle freeze at 0x346F94 (2026-12-02, found, fix prepared)
+
+The debug room's battle test (7:0: Cross starts it; our party at level 30 against three DoReMi
+Elves; Auto) stops at the first critical hit, at x1 as at x3 (`blong-x1-2608` / `-x3-2609`): two
+missing targets, `IndirectJump JR source=0x346f94 target=0x346f9c ra=0x34a7e4`, then the game's
+frame counter stays at 1574 for the remaining 35 s. 0x346F70 is a `switch` on a0 (`sltiu a0, 8`, a
+table of 8 addresses at 0x6DAA40, `jr v0`); Ghidra ended that function at the `jr`, so case 1
+(0x346F9C) had no instruction range, and neither had cases 2 (0x346FB8) and 7 (0x3470D4).
+`RecoverIndirectTargets.java` recovered all three in `private/ghidra` (backup before:
+`private/ghidra.backup-2026-12-02`); `ExportInstructionRanges.java` into
+`private/notes/gap-346f9c/instruction-ranges.csv` adds exactly these 3 ranges. Not applied: the
+recompile replaces the generated code the overnight map sweep uses, so it waits for the sweep and
+goes in with what it finds (`private/notes/gap-346f9c/README.txt`). Story battles that take case 1,
+2 or 7 freeze the same way for players until then.
