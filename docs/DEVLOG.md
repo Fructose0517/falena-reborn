@@ -10148,3 +10148,25 @@ fingerprint (`tools/project.py fixes-id`, recorded in `provenance.json`) differs
 for the main tree, `recompile-overlay` for an overlay whose fingerprint differs), so a Linux folder
 gets fixes such as the widescreen reflection one. The Linux lines of the release notes moved from
 v0.3.0 (released) to `docs/release-notes/v0.3.1.md`.
+
+## setup.sh: the setup window's progress lines (2026-12-01)
+
+First step toward one cross-platform setup window (an Avalonia port of `launcher/FalenaSetup/` for
+Windows, Linux and later macOS, which would also give RecompLauncher a Linux program to run):
+`setup.sh` now writes the same machine-readable lines as `setup.ps1` when `FALENA_SETUP_MACHINE=1`.
+
+- `@@STEP <id>` with `setup.ps1`'s ids (`tools-check`, `venv`, `fetch`, `recompiler`, `disc`,
+  `saves`, `overlays`, `recompile`, `overlay`, `cddriver`, `hdpack`, `voices`, `build`, `done`), so
+  `Cli.cs`'s progress weights apply unchanged. `install` never comes: setup.sh installs nothing.
+  "Preparing Python for the build scripts" is now a step on every run (the pip install runs every
+  time), as in setup.ps1.
+- `@@MISSING <name>|` per missing tool, with no size (the distribution's packages).
+- `@@INSTALL-COMMAND <command>` (new, Linux only): the dnf/apt/pacman command for what is missing,
+  on one line; a window can show it but not run it without root. The existing windows ignore
+  unknown `@@` lines.
+- `@@FAIL <text>`; a failed command then says "try again" instead of "run ./setup.sh again".
+- Step lines are colored only on a terminal: the window matches their `[mm:ss] ` start.
+
+Checked: `--check-only` with and without a missing tool (cmake hidden from PATH: `@@MISSING` lines,
+the Fedora command, exit 2), a missing disc (`@@FAIL`, exit 1), and the terminal output without the
+variable. Not checked: a full build with the variable set.

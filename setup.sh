@@ -44,15 +44,32 @@ while [[ $# -gt 0 ]]; do
 done
 
 started=$SECONDS
-step() { printf '\033[36m[%02d:%02d] %s\033[0m\n' $(( (SECONDS - started) / 60 )) $(( (SECONDS - started) % 60 )) "$1"; }
-fail() { printf '\033[31m%s\033[0m\n' "$1" >&2; exit 1; }
+# FALENA_SETUP_MACHINE=1 (the setup window, launcher/): extra lines it reads, written to stdout, as
+# setup.ps1 writes them: "@@STEP <id>" when a step starts (the same ids as setup.ps1),
+# "@@MISSING <name>|<size>" per missing tool (no size here: the packages come from the distribution),
+# "@@FAIL <text>", and, on Linux only, "@@INSTALL-COMMAND <command>": the package command that
+# installs what is missing on this distribution (the window shows it; it cannot run it without root).
+machine=0; [[ "${FALENA_SETUP_MACHINE:-}" == 1 ]] && machine=1
+# Colors only on a terminal: the window matches the "[mm:ss] " of step lines.
+if [[ -t 1 ]]; then cyan=$'\033[36m' red=$'\033[31m' plain=$'\033[0m'; else cyan="" red="" plain=""; fi
+step() { # text [id]
+    ((machine)) && [[ -n "${2:-}" ]] && echo "@@STEP $2"
+    printf '%s[%02d:%02d] %s%s\n' "$cyan" $(( (SECONDS - started) / 60 )) $(( (SECONDS - started) % 60 )) "$1" "$plain"
+}
+fail() {
+    ((machine)) && echo "@@FAIL $1"
+    printf '%s%s%s\n' "$red" "$1" "$plain" >&2
+    exit 1
+}
+again="run ./setup.sh again"; ((machine)) && again="try again"
 run() { # what, command...
-    local what="$1"; shift
-    "$@" || fail "$what failed (exit code $?). Fix the problem above, then run ./setup.sh again."
+    local what="$1" code=0; shift
+    "$@" || code=$?
+    ((code == 0)) || fail "$what failed (exit code $code). Fix the problem above, then $again."
 }
 
 # --- 1. Prerequisites ---------------------------------------------------------------------------------
-step "Checking the build tools"
+step "Checking the build tools" "tools-check"
 find_python() {
     local candidate
     for candidate in python3.14 python3.13 python3.12 python3.11 python3; do
@@ -78,24 +95,34 @@ if command -v pkg-config >/dev/null; then
     done
 fi
 if ((${#missing[@]})); then
+    if ((machine)); then
+        for item in "${missing[@]}"; do echo "@@MISSING $item|"; done
+    fi
     echo "Missing:"
     printf '  - %s\n' "${missing[@]}"
-    . /etc/os-release 2>/dev/null || true
-    case " ${ID:-} ${ID_LIKE:-} " in
+    # (read in a subshell, so os-release's variables don't leak into this script)
+    distro="$(. /etc/os-release 2>/dev/null; echo " ${ID:-} ${ID_LIKE:-} ")"
+    install_command="" install_note=""
+    case "$distro" in
         *" fedora "*|*" rhel "*)
+            install_command="sudo dnf install git cmake ninja-build gcc-c++ pkgconf python3 libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel mesa-libGL-devel ffmpeg-free-devel"
+            install_note="(or ffmpeg-devel from RPM Fusion instead of ffmpeg-free-devel)"
             echo "On Fedora: sudo dnf install git cmake ninja-build gcc-c++ pkgconf python3 \\"
             echo "    libX11-devel libXrandr-devel libXinerama-devel libXcursor-devel libXi-devel mesa-libGL-devel \\"
-            echo "    ffmpeg-free-devel   (or ffmpeg-devel from RPM Fusion)" ;;
+            echo "    ffmpeg-free-devel   $install_note" ;;
         *" debian "*|*" ubuntu "*)
+            install_command="sudo apt install git cmake ninja-build g++ pkg-config python3 python3-venv libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev"
             echo "On Debian/Ubuntu: sudo apt install git cmake ninja-build g++ pkg-config python3 python3-venv \\"
             echo "    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev \\"
             echo "    libavcodec-dev libavformat-dev libavutil-dev libswresample-dev libswscale-dev" ;;
         *" arch "*)
+            install_command="sudo pacman -S --needed git cmake ninja gcc pkgconf python libx11 libxrandr libxinerama libxcursor libxi mesa ffmpeg"
             echo "On Arch: sudo pacman -S --needed git cmake ninja gcc pkgconf python \\"
             echo "    libx11 libxrandr libxinerama libxcursor libxi mesa ffmpeg" ;;
         *)
             echo "Install them with your distribution's package manager." ;;
     esac
+    ((machine)) && [[ -n "$install_command" ]] && echo "@@INSTALL-COMMAND $install_command"
     ((check_only)) && exit 2
     fail "Install them, then run ./setup.sh again."
 fi
@@ -130,8 +157,8 @@ fi
 
 # --- 2. Build -------------------------------------------------------------------------------------------
 venv_python="$root/.venv/bin/python"
+step "Preparing Python for the build scripts" "venv"
 if [[ ! -x "$venv_python" ]]; then
-    step "Preparing a Python environment for the build scripts"
     run "Creating the Python environment" "$python" -m venv "$root/.venv"
 fi
 # py7zr unpacks the HD pack's .7z archive (--hd-pack); tools/hd_pack.py uses the 7z command when it
@@ -156,7 +183,7 @@ mkdir -p private/config private/overlays/ranges
 cp -f "$lists/instruction-ranges.csv" private/config/
 cp -f "$lists"/overlays/*.csv private/overlays/ranges/
 
-step "Fetching the recompiler and the GPU renderer"
+step "Fetching the recompiler and the GPU renderer" "fetch"
 run "Fetching the sources" "$venv_python" tools/project.py bootstrap
 
 tools="$root/build/linux-tools"
@@ -171,23 +198,23 @@ if [[ -f private/generated/provenance.json ]]; then
     [[ "$built" == "$pin" ]] || old_code=1
 fi
 if ((old_code)) || [[ ! -x "$tools/ps2xRecomp/ps2_recomp" ]]; then
-    step "Building the recompiler"
+    step "Building the recompiler" "recompiler"
     run "Building the recompiler" tools/build-linux.sh --stage tools --jobs "$jobs"
 fi
 if ((old_code)); then
     rm -rf private/generated private/generated-ovl
 fi
 if [[ ! -f private/game/disc-manifest.json ]]; then
-    step "Checking and extracting your disc"
+    step "Checking and extracting your disc" "disc"
     prepare_disc() { "$venv_python" tools/project.py prepare "$iso" | { grep -v '^Extracting' || true; }; }
     run "Reading the disc" prepare_disc
 fi
 if [[ -n "$card" ]]; then
-    step "Importing your PCSX2 saves"
+    step "Importing your PCSX2 saves" "saves"
     run "Importing the saves" "$venv_python" tools/ps2_memcard.py import "$card" private/game/mc0
 fi
 if [[ ! -f private/overlays/batle.elf ]]; then
-    step "Unpacking the game's code overlays"
+    step "Unpacking the game's code overlays" "overlays"
     run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays
 fi
 # The rewrites applied to the recompiled code (tools/project.py fixes-id) are recorded with it: when
@@ -200,23 +227,23 @@ code_fixes() { # the fingerprint recorded in a provenance.json, or nothing
 }
 if [[ ! -f private/generated/provenance.json ]]; then
     rm -rf private/generated # (an interrupted run)
-    step "Recompiling the game's code"
+    step "Recompiling the game's code" "recompile"
     run "Recompiling" "$venv_python" tools/project.py recompile --tools "$tools" --ghidra-csv private/config/instruction-ranges.csv
 elif [[ "$(code_fixes private/generated/provenance.json)" != "$fixes" ]]; then
     rm -rf private/generated.staging # (an interrupted run)
-    step "Updating the recompiled game code"
+    step "Updating the recompiled game code" "recompile"
     run "Updating the recompiled code" "$venv_python" tools/project.py recompile --update --tools "$tools" \
         --ghidra-csv private/config/instruction-ranges.csv
 fi
 for csv in private/overlays/ranges/*.csv; do
     stem="$(basename "$csv" .csv)"
     if [[ ! -d "private/generated-ovl/$stem" || "$(code_fixes "private/generated-ovl/$stem/provenance.json")" != "$fixes" ]]; then
-        step "Recompiling overlay $stem"
+        step "Recompiling overlay $stem" "overlay"
         run "Recompiling $stem" "$venv_python" tools/project.py recompile-overlay "$stem" --tools "$tools"
     fi
 done
 if [[ ! -f private/iop/CDVDFSV.IRX ]]; then
-    step "Extracting the disc's CD driver"
+    step "Extracting the disc's CD driver" "cddriver"
     run "Extracting the CD driver" "$venv_python" tools/project.py extract-iop-cdvdfsv
 fi
 # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
@@ -224,18 +251,18 @@ data_dir="${FALENA_SETUP_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/Falena-R
 if [[ -n "$hd_pack" ]]; then
     pack_dir="$data_dir/textures/SLUS-21291/replacements"
     if [[ -z "$(find "$pack_dir" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]]; then
-        step "Installing the HD texture pack"
+        step "Installing the HD texture pack" "hdpack"
         run "Installing the HD texture pack" "$venv_python" tools/hd_pack.py install "$hd_pack" --dest "$pack_dir"
     fi
 fi
 if [[ -n "$jp_iso" ]]; then
     voices="$data_dir/voices/ja/GEN5_ADX.AFS"
     if [[ ! -f "${voices%.AFS}.json" ]]; then
-        step "Building the Japanese voices"
+        step "Building the Japanese voices" "voices"
         run "Building the Japanese voices" "$venv_python" tools/jp_voices.py build --jp-iso "$jp_iso" --out "$voices"
     fi
 fi
-step "Building the game (first time: about 10-15 minutes)"
+step "Building the game (first time: about 10-15 minutes)" "build"
 run "Building the game" tools/build-linux.sh --jobs "$jobs"
 
-step "Done. Start the game with ./play.sh"
+step "Done. Start the game with ./play.sh" "done"
