@@ -692,7 +692,15 @@ _WIDESCREEN_FMV_SITE = re.compile(
     r"(// 0x256e08: 0x46800360  cvt\.s\.w     \$f13, \$f0 \(Delay Slot\)\n[ \t]*\{[^\n]*\}\n"
     r"[ \t]*ctx->in_delay_slot = false;\n)([ \t]*ctx->pc = 0x2280C0u;\n)")
 _WIDESCREEN_MIRROR_QUAD_SITE = re.compile(
-    r"(// 0x265050: 0x44826800  mtc1        \$v0, \$f13\n[ \t]*ctx->pc = 0x265050u;\n[ \t]*\{[^\n]*\}\n)")
+    r"([ \t]*// 0x265ee8: 0xc7a00090  lwc1        \$f0, 0x90\(\$sp\)\n)")
+_WIDESCREEN_MIRROR_QUAD = (
+    "    if (g_suikodenWidescreen) {\n"
+    "        for (uint32_t i = 0; i < 3u; ++i) {\n"
+    "            const uint32_t addr = ADD32(GPR_U32(ctx, 21), 16u + 4u * i);\n"
+    "            uint32_t bits = READ32(addr); float f; std::memcpy(&f, &bits, sizeof(f));\n"
+    "            f *= 0.75f; std::memcpy(&bits, &f, sizeof(bits)); WRITE32(addr, bits);\n"
+    "        }\n"
+    "    }\n")
 _WIDESCREEN_FOV_NEW = "    if (g_suikodenWidescreen && GPR_U32(ctx, 31) != 0x26515Cu) ctx->f[2] /= 0.75f;\n"
 
 
@@ -713,8 +721,10 @@ def fix_widescreen(text: str) -> tuple[str, int]:
     against the floor (characters' reflections started well below their feet). That
     call (return address 0x26515C) is left alone. The mirror picture is laid over the
     screen on a 20 x 15.125 quad (made at 0x264F50, f12/f13 for 0x265C70) that 0x265D40
-    places so its width fills the view; in 16:9 that 4:3 quad overshot the screen's
-    height and showed only rows 0.12-0.88 of the picture, so its height is 3/4 in 16:9.
+    places each frame so its width fills the view; in 16:9 that 4:3 quad overshot the
+    screen's height and showed only rows 0.12-0.88 of the picture, so 0x265D40's quad
+    matrix gets its vertical axis (+0x10 of $s5, after normalising) scaled by 3/4 in
+    16:9. Done there rather than at creation so save states made before work too.
     Another aspect ratio needs the same factor in both places (camera widening and quad
     height): derive one from the ratio if more than 16:9 is ever offered.
     """
@@ -724,7 +734,7 @@ def fix_widescreen(text: str) -> tuple[str, int]:
     out, n2 = _WIDESCREEN_FMV_SITE.subn(
         lambda m: m.group(1) + "    if (g_suikodenWidescreen) { ctx->f[12] = 480.0f; ctx->f[13] = 448.0f; }\n" + m.group(2), out)
     out, n3 = _WIDESCREEN_MIRROR_QUAD_SITE.subn(
-        lambda m: m.group(1) + "    if (g_suikodenWidescreen) ctx->f[13] *= 0.75f;\n", out)
+        lambda m: _WIDESCREEN_MIRROR_QUAD + m.group(1), out)
     n2 += n3
     if n1 + n2:
         body = next(line for line in out.split("\n") if line.startswith("void code_") and line.endswith("{"))
@@ -796,7 +806,7 @@ GENERATED_FIXES = (
     ("opt-in 60 fps walk speed", "// 0x247664: 0x3c023f80", fix_fps60_walk_speed),
     ("opt-in widescreen field of view and movie size", "// 0x1b8820: 0xe4820068", fix_widescreen),
     ("opt-in widescreen movie size", "// 0x256e08: 0x46800360", fix_widescreen),
-    ("opt-in widescreen floor-reflection quad", "// 0x265050: 0x44826800", fix_widescreen),
+    ("opt-in widescreen floor-reflection quad", "// 0x265ee8: 0xc7a00090", fix_widescreen),
     ("null CRI method skipped at 0x2C17FC", "jumpTarget, 0x2C17FCu", fix_sj_null_method),
     ("fade-out from black keeps black (0x2388D4)", "// 0x2388d4: 0xac609348", fix_fade_restart),
 )

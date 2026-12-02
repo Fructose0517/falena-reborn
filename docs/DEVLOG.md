@@ -9374,14 +9374,14 @@ twice:
   term (-3.8392) does not.
 
 **Fix** (`fix_widescreen`): the 0x1B8800 call from 0x265154 (return address 0x26515C) is not
-widened, and in 16:9 the quad's height (`$f13` at 0x265050) is 3/4 (11.34). After it, the mirror
+widened, and in 16:9 the quad's height is 3/4 (first at its creation, `$f13` at 0x265050; see
+the follow-up below for where it is now). After it, the mirror
 camera's extent equals the main camera's (0.23153, refl-fixed-ws-2391); the first part alone moved
 the reflection sideways only (refl-fixed-gs-2392). With both, on the palace maps loaded fresh
 (debug warp 2:8, 2:9, 2:10: refl-warp8-2398, refl-warp9-2399, refl-warp10-2400) the mirror images
 start under the feet, and on map 2:9 the quad maps rows 0-1 over the same screen rows as 4:3
 (t 0 to 0.0232 at Q 0.0232; refl-warp9-ws1-2403 against refl-warp9-ws0-2404), the pictures
-alike. The quad is made when a map loads: a save state taken in a palace room before the fix
-keeps the old quad until the next map change. Unit tests in `tests/test_project.py`
+alike. Unit tests in `tests/test_project.py`
 (`WidescreenFixTest`).
 
 The first look's "same with widescreen off" (floor-widescreen-2363) was a misreading: that 640x448
@@ -9395,5 +9395,32 @@ Player smoke test after the fix: title, street, movie and memcard ok (smoke-*-24
 battle failed once on its capture (PSNR 14.9 dB: the same results screen, another character in the
 victory pose's foreground, smoke-battle-2407) and passed on the rerun (smoke-battle-2410).
 
+**Follow-up: save states (same day).** The user loaded `user-palace-floor` on the fixed build and the
+reflection was still stretched (door and floor around it): the quad lives in the state, made with the
+old height, and only a map change remade it. The height is now scaled where 0x265D40 places the
+quad each frame (its matrix's vertical axis, +0x10 of `$s5` after normalising, times 3/4 in 16:9)
+instead of at creation, so states made before the fix are right too. With that state, 16:9 maps
+rows 0-1 over the same screen rows as 4:3 (t 0 to 0.0232 at Q 0.0232; refl-state-ws1-2440 against
+refl-state-ws0-2441), and the guard's, the characters' and the door's mirror images start at their
+feet as in the clip. A freshly loaded map is the same case now (the quad is always made at 15.125).
+The debug warp could not be rerun: with a save on the card the title opens on CONTINUE and the
+route misses the debug room (refl-warp9-ws1-2442).
+
 Not checked: other reflective floors outside the palace, and a PCSX2 run with the widescreen pnach
 (the same double widening is likely there).
+
+### README: minimum and recommended PCs (same day, user request)
+
+README "Requirements" now has a table: minimum (30 fps mode) 4 cores at about Ryzen 5 5600X /
+Core i5-12400 speed and a dedicated GPU of about RTX 3060 / RX 6600 class; recommended (60 fps
+mode) Ryzen 7 7800X3D / Core i5-14600K and RTX 4070 / RX 7800 XT class. Labelled as estimates.
+How the models were picked (reasoning, not measurement):
+- CPU: 30 fps mode needs ~75% clock of the 9800X3D (~3.5 GHz Zen 5 with 96 MB L3). Zen 5 does
+  roughly 1.3x the work per clock of Zen 3, so about 4.5 GHz of Zen 3: a 5600X (4.6 GHz boost) or
+  an Alder Lake i5 of similar single-thread speed. 60 fps mode needs the full clock: the current
+  fast desktop parts. Core count: 4 is enough (2 without SMT slips).
+- GPU: the RTX 5070 Ti locked at 900 MHz (~30% of its compute, about RTX 3060 class) held ~55 flips/s
+  in 60 fps mode, so 30 fps with margin; at 450 MHz it fell to ~10 (unexplained cliff), so the
+  minimum is not set lower. The Radeon iGPU fails the default picture (QoL 19).
+- Memory and disk: memory use not measured, so no row (disk stays as it was).
+Not tested on any of the named PCs; to be corrected from player reports.

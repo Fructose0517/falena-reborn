@@ -350,11 +350,12 @@ class WidescreenFixTest(unittest.TestCase):
         self.assertEqual(project.fix_widescreen(out), (out, 0))
 
     def test_mirror_quad_is_three_quarters_tall_in_widescreen(self):
-        text = ("void code_00264F50_0x264f50(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
-                "    // 0x265050: 0x44826800  mtc1        $v0, $f13\n"
-                "    ctx->pc = 0x265050u;\n"
-                "    { uint32_t bits = GPR_U32(ctx, 2); std::memcpy(&ctx->f[13], &bits, sizeof(bits)); }\n"
-                "    // 0x265054: 0xc09971c  jal         func_265C70\n")
+        text = ("void code_00265D40_0x265d40(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
+                "label_265ee8:\n"
+                "    // 0x265ee8: 0xc7a00090  lwc1        $f0, 0x90($sp)\n"
+                "    ctx->pc = 0x265ee8u;\n")
         out, n = project.fix_widescreen(text)
         self.assertEqual(n, 1)
-        self.assertIn("sizeof(bits)); }\n    if (g_suikodenWidescreen) ctx->f[13] *= 0.75f;\n    // 0x265054", out)
+        self.assertIn("label_265ee8:\n    if (g_suikodenWidescreen) {", out)
+        self.assertIn("ADD32(GPR_U32(ctx, 21), 16u + 4u * i)", out)
+        self.assertIn("f *= 0.75f;", out)
