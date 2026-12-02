@@ -147,9 +147,12 @@ function(suikoden_attach_generated_code)
             // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (DEVLOG "Rename: Falena Reborn").
             (void)title;
             InitWindow(width, HOST_WINDOW_HEIGHT, "Falena Reborn");
-            // Controller mappings for pads GLFW has none for (runtime/suikoden5_gamepad.cpp).
+#ifndef _WIN32
+            // Controller mappings for pads GLFW has none for (runtime/suikoden5_gamepad.cpp; Linux
+            // only until it is tested on Windows).
             void suikodenLoadGamepadMappings();
             suikodenLoadGamepadMappings();
+#endif
         }
         InitAudioDevice();
 ]=])

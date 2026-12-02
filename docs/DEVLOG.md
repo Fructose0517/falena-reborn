@@ -10115,3 +10115,27 @@ Checked: GLFW reports the pad as a gamepad with the line (probe: `gamepad-mappin
 played with the controller only (stick and d-pad walking, menu, shoulder buttons, R3 dialogue log);
 the log shows the quit dialog driven by D-pad, Circle and Cross. Not checked: other controllers, a
 `gamecontrollerdb.txt` file, Steam's variable.
+
+## Review of the Linux PR: test programs, Windows controllers (2026-12-02)
+
+From the review of the Linux PR (Fructose0517/falena-reborn#8):
+
+- The controller commit broke the test programs' link: the patched window code calls
+  `suikodenLoadGamepadMappings()`, and `suikoden_priority_test`, `suikoden_vu1_replay`,
+  `suikoden_gs_replay` and `suikoden_gs_rasterization_test` take the game's hooks from
+  `tests/runtime-hook-stubs.cpp`, which had no version of it (`undefined reference` on Linux;
+  the "tests pass on Linux" note above predates the controller commit). The stubs now have an
+  empty one.
+- The mappings are Linux only for now: `runtime/suikoden5_gamepad.cpp` builds to nothing on
+  Windows and the window code calls it under `#ifndef _WIN32`. On Windows they would also change
+  how pads that work today are read (`gamecontrollerdb.txt`, Steam Input's
+  `SDL_GAMECONTROLLERCONFIG`), untested there.
+
+Checked on Linux after the change: the game links; `suikoden_priority_test` passes (guest-call
+resume, priority, ResumeThread, INTC, DI/EI); `suikoden_gs_rasterization_test` passes;
+`suikoden_gs_replay` links and prints its usage. `suikoden_vu1_replay` does not compile on Linux,
+before or after this change, for another reason: it includes `runtime/suikoden5_vu1_lean.h`, which
+needs the `ps2_vu1.h` copy that befriends `SuikodenVu1Upper`, and that copy is made only with
+`SUIKODEN_VU1_JIT=OFF` (the default is ON). A JIT-off configure stops earlier still: `vu1-lean.cmake`
+looks for `tools/runtime/suikoden5_vu1_upper_stub.cpp` (its `project_root` is `tools/cmake/..`).
+Not changed here.

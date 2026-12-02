@@ -14,6 +14,11 @@
 //   3. SDL_GAMECONTROLLERCONFIG, which Steam sets for the controllers it knows (Steam Input,
 //      Steam Deck).
 // GLFW skips lines for other platforms.
+//
+// Linux only for now: on Windows these mappings (and Steam's SDL_GAMECONTROLLERCONFIG) would change
+// how controllers that work today are read, which has not been tested there. The file builds to
+// nothing on Windows and the window code does not call it.
+#ifndef _WIN32
 #include "suikoden5_paths.h"
 #include "raylib.h"
 
@@ -82,3 +87,5 @@ void suikodenLoadGamepadMappings()
         add(text, "SDL_GAMECONTROLLERCONFIG");
     }
 }
+
+#endif // _WIN32
