@@ -9409,6 +9409,115 @@ route misses the debug room (refl-warp9-ws1-2442).
 Not checked: other reflective floors outside the palace, and a PCSX2 run with the widescreen pnach
 (the same double widening is likely there).
 
+## Hardware tiers: weaker GPUs and CPUs simulated on the development PC (2026-12-02, first look)
+
+**Question** (user): can the game be tested on weaker hardware? This PC has, besides the RTX 5070
+Ti, the Radeon graphics of the Ryzen 7 9800X3D (2 RDNA2 compute units), a true low-end GPU.
+
+**Method.** No code change. Same run each time: `user-palace-floor`, 60 fps mode (`--fps60`, so the
+GPU has a 60 flips/s target and headroom shows), walk up/down/left/right then stand 30 s,
+`SUIKODEN_FPS=1`, the first three [FPS] lines (loading) dropped. Development build, as installed.
+- Radeon: `VK_LOADER_DRIVERS_DISABLE=*nv*` (Vulkan loader) hides the NVIDIA driver; Granite logs
+  `Using Vulkan GPU: AMD Radeon(TM) Graphics`. The window (OpenGL) stays on the NVIDIA card, so the
+  picture crosses GPUs: slightly pessimistic against a PC with only the integrated GPU.
+- Slower NVIDIA: `nvidia-smi -lgc N,N` (admin; reset with `-rgc`). The power limit cannot go below
+  250 W of 300 W, so it is useless. Clock checked with `--query-gpu=clocks.gr` during the runs.
+
+| GPU | Resolution | SS | flips/s (median, min) | Attempt |
+|---|---|---|---|---|
+| RTX 5070 Ti | 4x (default) | 16 (default) | 59.9, 59.9 | tier-nvidia-2371 |
+| RTX 5070 Ti at 900 MHz (of 3090) | 4x | 16 | 54.9, 42.2 | tier-nv900-2381 |
+| RTX 5070 Ti at 450 MHz | 4x | 16 | 10.2, 6.8 | tier-nv450-2383 |
+| Radeon (iGPU) | 4x | 16 | 13.6, 12.4 | tier-igpu-2372 |
+| Radeon | 2x | 16 | 14.8, 14.3 | tier-igpu-2x-ss16-2377 |
+| Radeon | 4x | 4 | 49.5, 46.5 | tier-igpu-4x-ss4-2375 |
+| Radeon | 2x | 4 | 49.5, 45.3 | tier-igpu-2x-ss4-2373 |
+| Radeon | 2x | 1 | 59.9, 59.9 | tier-igpu-2x-ss1-2374 |
+
+**Findings.**
+- Supersampling (`SUIKODEN_PGS_SS`, debug tier, default 16) is nearly the whole GPU cost; the
+  rendering resolution (4x/2x, the player setting) barely changes anything at SS 4 or 16.
+- With the player defaults, an integrated GPU of this class cannot hold even 30 fps in the palace
+  (~14). At SS 4 it holds 30 fps mode with room and comes near 60; at SS 1, 60.
+- Players cannot change SS today (debug tier). A "low" picture setting (SS 4 or 1) would make
+  integrated GPUs playable: ROADMAP QoL 19 (planned, after section 5).
+- 900 to 450 MHz falls from ~55 to ~10 flips/s, far more than the clock ratio: probably another
+  limit (memory clock or power state at that lock), not checked.
+
+**Not measured (GPU):** sound underruns on the slow GPUs (the runs were real time but not listened
+to), the 30 fps mode directly, other scenes (battle, forest), picture correctness on the Radeon (no
+capture compared).
+
+### CPU tiers (same day)
+
+**Method.** RTX at full speed, default picture. Two scenes: the palace walk above and `user-battle`
+standing 45 s. `SUIKODEN_AUDIO_STATS=1` adds the sound queue ([AUDIOQ]: underruns per second).
+- Fewer cores: a PowerShell helper sets the process affinity as soon as `FalenaReborn.exe` starts
+  (logged per run in `affinity.txt`). On the 9800X3D, logical CPUs 2k and 2k+1 are one core, so
+  0x55 = 4 cores without SMT, 0x0F = 2 cores with SMT, 0x05 = 2 cores. Equivalent to a PC with that
+  many cores: the runtime never reads the CPU count and pins no thread (no `hardware_concurrency`,
+  `GetSystemInfo` or `SetThreadAffinityMask` in `runtime/`, `tools/cmake/`, the PS2Recomp runtime).
+- Slower clock: the power plan's "Maximum processor state" (`powercfg /setacvalueindex SCHEME_CURRENT
+  SUB_PROCESSOR PROCTHROTTLEMAX N`, no admin needed; set back to 100 after every batch). Checked in
+  the middle of the runs with `Win32_PerfFormattedData_Counters_ProcessorInformation`
+  (PercentProcessorPerformance 50 at 50%, 29 at 30%; full speed shows 111 = ~5.2 GHz of the 4.7 GHz
+  base). The cap is a share of the base clock: 75% = ~3.5 GHz, 62% = ~2.9, 50% = ~2.35.
+- VBlanks/s below 60 means emulated time itself runs slower than real time (sound underruns);
+  flips/s below the target with 60 VBlanks/s means the game skips pictures, time stays right.
+- Underruns are counted after the state load; the summary line of a run counts from the start.
+- Scripts: `private/notes/hardware-tiers/` (`tier.sh` GPU runs, `tier-cpu.sh` + `falena-affinity.ps1`
+  CPU runs, `gpu-clock-helper.ps1` the elevated NVIDIA clock lock that always resets).
+
+| Clock | Cores | Mode | Scene | flips/s median (min) | VBlanks/s | Underruns | Attempt |
+|---|---|---|---|---|---|---|---|
+| 100% | 8c/16t | 60 fps | palace | 59.9 (52.8) | 60 | 0 | tier-cpu-8c16t-2411 |
+| 100% | 6c/12t | 60 fps | palace | 59.4 (51.0) | 60 | 0 | tier-cpu-6c12t-2412 |
+| 100% | 4c/8t | 60 fps | palace | 59.9 (59.9) | 60 | 0 | tier-cpu-4c8t-2413 |
+| 100% | 4c/4t | 60 fps | palace | 59.9 (59.9) | 60 | 0 | tier-cpu-4c4t-2414 |
+| 100% | 2c/4t | 60 fps | palace | 59.9 (58.6) | 60 | 0 | tier-cpu-2c4t-2415 |
+| 100% | 2c/2t | 60 fps | palace | 57.5 (43.4) | 60 | 2 | tier-cpu-2c2t-2416 |
+| 100% | 8c/16t | 60 fps | battle | 59.9 (59.4) | 60 | 0 | tier-cpub-8c16t-2417 |
+| 100% | 4c/8t | 60 fps | battle | 59.9 (56.9) | 60 | 0 | tier-cpub-4c8t-2423 |
+| 100% | 4c/4t | 60 fps | battle | 59.4 (24.3) / 59.9 (59.4) | 60 | ~19 / 0 | tier-cpub-4c4t-2418 / -2422 |
+| 100% | 2c/2t | 60 fps | battle | 48.6 (34.2) | <60 | 34 | tier-cpub-2c2t-2420 |
+| 75% | 8c/16t | 60 fps | palace | 44.4 (34.1) | 59.9 | 0 | tier-cpu75-palace-8c16t-2434 |
+| 75% | 8c/16t | 60 fps | battle | 38.8 (36.3) | 59.9 | 0 | tier-cpu75-battle-8c16t-2435 |
+| 75% | 8c/16t | 30 fps | palace | 39.0 (30.5) | 59.9 | 0 | tier-cpu75-30fps-palace-8c16t-2436 |
+| 75% | 8c/16t | 30 fps | battle | 30.0 (29.9) | 59.9 | 0 | tier-cpu75-30fps-battle-8c16t-2437 |
+| 62% | 8c/16t | 30 fps | palace | 30.0 (25.2) | 59.8 | 0 | tier-cpu62-30fps-palace-8c16t-2438 |
+| 62% | 8c/16t | 30 fps | battle | 29.2 (25.4) | 57.7 | 218 | tier-cpu62-30fps-battle-8c16t-2439 |
+| 50% | 8c/16t | 30 fps | palace | 23.5 (22.4) | 58.9 | 93 | tier-cpu50-30fps-palace-8c16t-2431 |
+| 50% | 8c/16t | 30 fps | battle | 20.2 (18.9) | 41.7 | 2121 | tier-cpu50-30fps-battle-8c16t-2432 |
+| 50% | 4c/4t | 30 fps | palace | 25.4 (20.9) | | 97 | tier-cpu50-30fps-palace-4c4t-2433 |
+| 50% | 8c/16t | 60 fps | palace | 25.9 (21.9) | 59.1 | 88 | tier-cpu50-palace-8c16t-2424 |
+| 50% | 4c/4t | 60 fps | palace | 26.0 (21.8) | | 78 | tier-cpu50-palace-4c4t-2425 |
+| 50% | 8c/16t | 60 fps | battle | 25.4 (21.7) | | 3434 | tier-cpu50-battle-8c16t-2426 |
+| 50% | 4c/4t | 60 fps | battle | 25.1 (19.5) | | 2540 | tier-cpu50-battle-4c4t-2427 |
+| 50% | 2c/2t | 60 fps | palace | 19.9 (14.4) | | 1316 | tier-cpu50-palace-2c2t-2428 |
+| 30% | 8c/16t | 60 fps | palace | 11.4 (9.4) | 40.4 | 2199 | tier-cpu30-palace-8c16t-2429 |
+| 30% | 8c/16t | 60 fps | battle | 11.0 (9.4) | | 2767 | tier-cpu30-battle-8c16t-2430 |
+
+(Empty VBlank cells: not extracted. The palace's 30 fps runs show more than 30 flips/s because parts
+of the walk flip every VBlank in 30 fps mode too, as the first RTX run showed.)
+
+**Findings.**
+- The clock (single-thread speed) decides; cores barely matter. From 8 cores down to 4 without SMT,
+  and 2 with SMT, nothing changes at full clock; only 2 cores without SMT slips (battle 48.6 flips/s,
+  underruns). At 50% clock, 4 or 8 cores give the same numbers.
+- 30 fps mode needs about 75% of this CPU (~3.5 GHz on a Zen 5 X3D): full speed, no underruns in
+  both scenes. At 62% (~2.9 GHz) the battle already falls behind real time (57.7 VBlanks/s, 218
+  underruns); at 50% the battle runs at 70% speed with constant underruns.
+- 30 fps mode does not save much CPU at the limit: at 50% both modes give ~24-26 flips/s in the
+  palace. Most of the cost is per VBlank (EE threads, VU1, IOP, SPU2), not per picture.
+- 60 fps mode needs the full clock: at 75% it keeps time (no underruns) but shows 39-44 flips/s.
+- This CPU has a very large L3 cache (96 MB) and Zen 5 IPC: an older CPU at the same clock is
+  slower. The percentages here are a lower bound for what a real older PC needs, not a spec.
+- The first 4-core battle run had one dip near its end (40 flips/s, 15 underruns in a second) that
+  the repeat did not show: not explained (a background task on the PC is possible).
+
+**Not measured:** a real older CPU (IPC, cache), the forest and Lordlake scenes, CPU and GPU limits
+together, laptops (thermal limits), the CPU rasteriser (`SUIKODEN_PGS=cpu`).
+
 ### README: minimum and recommended PCs (same day, user request)
 
 README "Requirements" now has a table: minimum (30 fps mode) 4 cores at about Ryzen 5 5600X /

@@ -75,6 +75,17 @@ pack.*
 - Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
   the code addresses differ.
 
+| | Minimum (30 fps, the default) | Recommended (60 fps mode) |
+| --- | --- | --- |
+| Processor | 4 cores, fast per core: about a Ryzen 5 5600X or Core i5-12400 | Ryzen 7 7800X3D, Core i5-14600K or faster |
+| Graphics | A dedicated card, about a GeForce RTX 3060 or Radeon RX 6600 | GeForce RTX 4070 / Radeon RX 7800 XT or faster |
+
+These are estimates: the game was measured only on one PC (Ryzen 7 9800X3D, RTX 5070 Ti) slowed
+down on purpose, not yet on the PCs named above. What counts is the speed of each processor core,
+not their number: more than 4 cores change nothing. Integrated graphics (in the processor) are too
+slow for the default picture today; a lighter picture setting for them is planned. If your PC is
+near the minimum, keep 30 fps and send us how it runs (F3 shows the frame rate).
+
 Setup installs the free developer tools the build needs if they are missing: Visual Studio Build
 Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in the game's folder
 (about 22 MB), always the same version and used only by the build: a Python already on the PC is
