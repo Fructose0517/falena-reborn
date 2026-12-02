@@ -107,7 +107,7 @@ sealed class WindowsPlatform : Platform
         new("Windows Package Manager", "winget: installs Visual Studio", Starts("Windows Package Manager"), OnlyWhenMissing: true),
         new("Git", "", Starts("Git")),
         new("Python", "portable copy in the game's folder", Starts("Python")),
-        new("Visual Studio", "Build Tools: C++ compiler and CMake tools", Starts("Visual Studio")),
+        new("Visual Studio", "Build Tools: C++ compiler, CMake tools, Windows SDK", Starts("Visual Studio")),
     };
 
     public override string Pcsx2Card() =>
