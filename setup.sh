@@ -124,7 +124,7 @@ if ((${#missing[@]})); then
     esac
     ((machine)) && [[ -n "$install_command" ]] && echo "@@INSTALL-COMMAND $install_command"
     ((check_only)) && exit 2
-    fail "Install them, then run ./setup.sh again."
+    fail "Install them, then $again."
 fi
 ((check_only)) && exit 0
 echo "Python: $python"

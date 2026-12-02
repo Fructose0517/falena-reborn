@@ -1,4 +1,4 @@
-<!-- The WPF window's MainWindow.xaml in Avalonia: same pages, names and handlers (DEVLOG "Setup
+<!-- The former WPF window's MainWindow.xaml in Avalonia: same pages, names and handlers (DEVLOG "Setup
      window in Avalonia"). Differences: IsVisible for Visibility, Theme/Classes for Style, and a few
      texts that MainWindow.axaml.cs sets per system. -->
 <Window xmlns="https://github.com/avaloniaui"

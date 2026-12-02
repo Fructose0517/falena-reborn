@@ -22,7 +22,7 @@
     }
   ],
   "prepare": {
-    "program": ["FalenaRebornSetup.exe"],
+    "program": ["FalenaRebornSetup.exe", "FalenaRebornSetup"],
     "args": ["--prepare", "--iso={input:game}", "--jp-iso={input:dlc1}"],
     "label": "Building Falena Reborn from your disc (first build: 25 to 40 minutes)",
     "done": ["{data}/game/.prepared"],
@@ -43,13 +43,16 @@
         "id": "hd_pack",
         "label": "HD texture pack by Panda_Venom",
         "note": "Downloads the pack from its author's link (about 2.3 GB).",
-        "os": ["windows"],
+        "os": ["windows", "linux"],
         "default": true,
         "args": ["--hd-pack"]
       }
     ]
   },
-  "start": {"program": ["FalenaRebornSetup.exe"], "args": ["--play", "--iso={input:game}"]},
+  "start": {
+    "program": ["FalenaRebornSetup.exe", "FalenaRebornSetup"],
+    "args": ["--play", "--iso={input:game}"]
+  },
   "exit_codes": {
     "2": "The game is not built yet. Press Set Up Again on its page.",
     "3": "Your disc image was not found. Pick it again on the game's page."
@@ -74,7 +77,10 @@
     "allowed": false,
     "reason": "Falena Reborn has its own colour modes (Vibrant, colour-blind modes) in its settings."
   },
-  "system": {"windows": {"version": "10", "graphics": {"vulkan": "1.2"}}},
+  "system": {
+    "windows": {"version": "10", "graphics": {"vulkan": "1.2"}},
+    "linux": {"glibc": "2.35", "graphics": {"vulkan": "1.2"}}
+  },
   "settings": [
     {
       "id": "battlespeed",

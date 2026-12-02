@@ -13,7 +13,7 @@ using Avalonia.Threading;
 namespace FalenaSetup;
 
 /// <summary>
-/// The setup window: the WPF window's MainWindow.xaml.cs in Avalonia, on every system (DEVLOG
+/// The setup window on every system: the former WPF window's pages in Avalonia (DEVLOG
 /// "Setup window in Avalonia"). What differs between systems comes from Platform (FalenaSetup.Core):
 /// on Linux the build tools come from the distribution, so the tools page shows its package command
 /// instead of installing them.
@@ -66,7 +66,7 @@ public partial class MainWindow : Window
                 (_, _) => { if (page == 3) Shot($"4-build-{(int)(DateTime.Now - buildStarted).TotalMinutes:00}min"); }).Start();
     }
 
-    // Test switches (DEVLOG "Setup window"), as the WPF window: FALENA_SETUP_SHOT=<dir> saves a PNG
+    // Test switches (DEVLOG "Setup window"): FALENA_SETUP_SHOT=<dir> saves a PNG
     // of the window at each page and every minute of the build; FALENA_SETUP_AUTO=<iso> goes through
     // the pages by itself (disc, tools, options with their defaults, build); FALENA_SETUP_AUTO_EXIT=1
     // closes it on the Ready page, =tools after the tools check, =options on the Options page.

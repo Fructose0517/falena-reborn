@@ -24,7 +24,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 - **Overlays.** `OVL/*.ROM` are LZSS-packed code loaded at `0xA51600` (battle, menus...). Each is
   recompiled on its own; the runtime picks the table by the overlay id (`runtime/suikoden5_overlays.cpp`,
   DEVLOG "Overlays").
-- **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`; `setup.sh` on Linux)
+- **Players build it themselves.** `setup.ps1` (`setup.sh` on Linux, and the setup window in `launcher/FalenaSetup.Avalonia/` over either)
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
   is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
   takes the compiler from `tools/toolchain.ps1` (MSVC 14.51, Build Tools 2026; DEVLOG "Pinned

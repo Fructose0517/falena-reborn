@@ -124,9 +124,18 @@ completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Pl
 
 ### On Linux
 
-Linux has no setup window yet: the build runs from a terminal. Install the build tools and
-libraries first (`./setup.sh --check-only` lists what is missing and prints the package names for
-Fedora, Debian/Ubuntu and Arch), then, from a clone of this project:
+1. Download `FalenaReborn-<version>-Linux-x64.tar.gz` from the [Releases](../../releases) page,
+   unpack it and run `FalenaRebornSetup`.
+2. Follow the same steps as on Windows. The build tools come from your distribution: when some are
+   missing, setup lists them with the `dnf`, `apt` or `pacman` command that installs them (it needs
+   your password, so setup does not run it itself). Run it in a terminal, then *Check again*.
+
+The setup downloads this project's files into `~/.local/share/Falena-Reborn/game`
+(`$XDG_DATA_HOME`) and builds the game there; open `FalenaRebornSetup` again to play. RecompLauncher
+runs the same build on Linux.
+
+**From a clone instead:** install the build tools and libraries first (`./setup.sh --check-only`
+lists what is missing and prints the package names for Fedora, Debian/Ubuntu and Arch), then:
 
 ```bash
 ./setup.sh --iso "path/to/Suikoden V (USA).iso"

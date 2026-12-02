@@ -120,6 +120,7 @@ public static class Cli
         using var log = new StreamWriter(Path.Combine(LogCollector.LogsFolder, $"setup-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log"));
         log.WriteLine($"Falena Reborn Setup (RecompLauncher): {string.Join(" ", options)}");
         string? failure = null;
+        string? installCommand = null; // (setup.sh: the distribution's package command for missing tools)
         int step = 0;
         double stepFraction = 0; // (never backwards: build-linux.sh runs ninja more than once in a step)
         var gate = new object();
@@ -145,6 +146,11 @@ public static class Cli
                 if (line.StartsWith("@@FAIL ", StringComparison.Ordinal))
                 {
                     failure = line[7..].Trim();
+                    return;
+                }
+                if (line.StartsWith("@@INSTALL-COMMAND ", StringComparison.Ordinal))
+                {
+                    installCommand = line[18..].Trim();
                     return;
                 }
                 if (line.StartsWith("@@", StringComparison.Ordinal))
@@ -179,6 +185,9 @@ public static class Cli
         {
             // (the player reads the last lines first: the reason goes last)
             Say(failure ?? $"The build stopped with code {process.ExitCode}. The full log is in {LogCollector.LogsFolder}.");
+            // (last: the command that gets the player going again)
+            if (installCommand != null)
+                Say("Install the missing build tools in a terminal, then set up again: " + installCommand);
             return process.ExitCode != 0 ? process.ExitCode : 1;
         }
         File.WriteAllText(Marker, made);

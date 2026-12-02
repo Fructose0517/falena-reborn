@@ -7,7 +7,7 @@ namespace FalenaSetup;
 public static class Paths
 {
     // The project folder: the first folder above the exe that holds the build script (setup.ps1 or
-    // setup.sh: Platform; under launcher/FalenaSetup/bin/... while developing, or the exe placed in a project copy); otherwise
+    // setup.sh: Platform; under launcher/FalenaSetup.Avalonia/bin/... while developing, or the exe placed in a project copy); otherwise
     // the install folder, where the released exe downloads the project's files (SourceDownload).
     public static readonly string Root = FindRoot() ?? InstallRoot;
 

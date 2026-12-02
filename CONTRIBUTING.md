@@ -42,8 +42,7 @@ and fixed) is in [docs/DEVLOG.md](docs/DEVLOG.md); code comments cite its sectio
 | `setup.sh`, `play.sh`, `tools/build-linux.sh` | The native Linux build and launch (DEVLOG "Native Linux build") |
 | `patches/ps2recomp/` | The small committed patch series applied to the PS2Recomp checkout |
 | `address-lists/` | Function ranges of the boot ELF and its 17 overlays (see its README) |
-| `launcher/FalenaSetup/` | The WPF setup window (`FalenaRebornSetup.exe`) over `setup.ps1` |
-| `launcher/FalenaSetup.Avalonia/` | The cross-platform setup window (Avalonia) over the same library; will replace the WPF one |
+| `launcher/FalenaSetup.Avalonia/` | The setup window and RecompLauncher program (`FalenaRebornSetup`, Avalonia) over `setup.ps1` or `setup.sh` |
 | `launcher/FalenaSetup.Core/` | The setup's logic without a window, for every system (`Platform.cs` holds what differs) |
 | `third_party/` | Vendored code from transformers-armada-recomp (VU1 JIT, SPU2 model) |
 | `tests/` | Python tests, IOP tests, the VU1 replay harness and other test executables |
@@ -181,6 +180,6 @@ commit: `git add` puts them in the index every checkout of that folder commits f
 
 ## Reporting a problem
 
-The setup window's "Something wrong?" card (or `FalenaRebornSetup.exe --collect-logs`) zips the
+The setup window's "Something wrong?" card (or `FalenaRebornSetup --collect-logs`) zips the
 logs without any game data. Please say what you did, what you expected and what happened; a save
 state or memory card save of the spot helps, but share it privately: it contains game data.

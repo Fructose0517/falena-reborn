@@ -5,16 +5,32 @@ using Avalonia.Media;
 
 namespace FalenaSetup;
 
-/// <summary>The message boxes of the WPF window (Avalonia has none): a message, or a yes/no question.</summary>
+/// <summary>The message boxes the WPF window had (Avalonia has none): a message, or a yes/no question.</summary>
 static class Dialog
 {
     public static Task Show(Window owner, string text) => Open(owner, text, ask: false);
 
     public static Task<bool> Ask(Window owner, string text) => Open(owner, text, ask: true);
 
+    /// <summary>A message window of its own (no owner): closed by OK.</summary>
+    public static Window Window(string text)
+    {
+        var window = Make(text, ask: false, _ => { });
+        window.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        window.ShowInTaskbar = true;
+        return window;
+    }
+
     static async Task<bool> Open(Window owner, string text, bool ask)
     {
         var answer = false;
+        var dialog = Make(text, ask, result => answer = result);
+        await dialog.ShowDialog(owner);
+        return answer;
+    }
+
+    static Window Make(string text, bool ask, Action<bool> answered)
+    {
         var dialog = new Window
         {
             Title = "Falena Reborn Setup", Width = 420, SizeToContent = SizeToContent.Height, CanResize = false,
@@ -25,7 +41,7 @@ static class Dialog
         Button Make(string label, string theme, bool result)
         {
             var button = new Button { Content = label, Theme = (Avalonia.Styling.ControlTheme)Application.Current!.Resources[theme]! };
-            button.Click += (_, _) => { answer = result; dialog.Close(); };
+            button.Click += (_, _) => { answered(result); dialog.Close(); };
             return button;
         }
         if (ask)
@@ -38,9 +54,8 @@ static class Dialog
         dialog.Content = new StackPanel
         {
             Margin = new Thickness(24, 22),
-            Children = { new TextBlock { Text = text }, buttons },
+            Children = { new SelectableTextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, buttons },
         };
-        await dialog.ShowDialog(owner);
-        return answer;
+        return dialog;
     }
 }

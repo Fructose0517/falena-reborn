@@ -47,6 +47,13 @@ def names_in_code():
     return found
 
 
+
+def LAUNCHER_SOURCES():
+    """The setup program's C# files (launcher/*/), never none: an empty list would pass every check."""
+    files = sorted((ROOT / "launcher").glob("*/*.cs"))
+    assert files, "no C# files under launcher/"
+    return files
+
 class SwitchRegistryTest(unittest.TestCase):
     def test_generated_files_are_current(self):
         result = subprocess.run([sys.executable, str(ROOT / "tools" / "switches.py"), "--check"],
@@ -113,7 +120,7 @@ class SwitchRegistryTest(unittest.TestCase):
 
     def test_setup_presets_use_known_values(self):
         values = {e["name"]: {c[1] for c in e["setting"]["choices"]} for e in registry() if e["tier"] == "player"}
-        source = (ROOT / "launcher" / "FalenaSetup" / "SettingsIni.cs").read_text(encoding="utf-8")
+        source = (ROOT / "launcher" / "FalenaSetup.Core" / "SettingsIni.cs").read_text(encoding="utf-8")
         pairs = re.findall(r'\["(SUIKODEN_[A-Z0-9_]+)"\]\s*=\s*"([^"]*)"', source)
         self.assertTrue(pairs)
         bad = [(n, v) for n, v in pairs if n not in values or v not in values[n]]
@@ -122,8 +129,8 @@ class SwitchRegistryTest(unittest.TestCase):
     def test_setup_and_play_scripts_use_no_debug_switch(self):
         # Player builds read debug switches as unset (FALENA_DEV), so nothing players run may rely on one.
         tiers = {e["name"]: e["tier"] for e in registry()}
-        files = list((ROOT / "launcher" / "FalenaSetup").glob("*.cs")) + [ROOT / "tools" / "play.ps1", ROOT / "setup.ps1",
-                                                                         ROOT / "recomplauncher.json"]
+        files = LAUNCHER_SOURCES() + [ROOT / "tools" / "play.ps1", ROOT / "setup.ps1", ROOT / "play.sh", ROOT / "setup.sh",
+                                      ROOT / "recomplauncher.json"]
         debug = {(p.name, n) for p in files for n in re.findall(r"SUIKODEN_[A-Z0-9_]+", p.read_text(encoding="utf-8"))
                  if tiers.get(n) == "debug"}
         self.assertEqual(debug, set())
@@ -154,7 +161,7 @@ class SwitchRegistryTest(unittest.TestCase):
 
     def test_setup_and_play_scripts_use_declared_switches(self):
         declared = {e["name"] for e in registry()}
-        files = list((ROOT / "launcher" / "FalenaSetup").glob("*.cs")) + [ROOT / "tools" / "play.ps1"]
+        files = LAUNCHER_SOURCES() + [ROOT / "tools" / "play.ps1", ROOT / "play.sh"]
         unknown = set()
         for path in files:
             unknown |= set(re.findall(r"SUIKODEN_[A-Z0-9_]+", path.read_text(encoding="utf-8"))) - declared

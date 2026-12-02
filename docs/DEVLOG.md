@@ -10237,3 +10237,38 @@ check: RTX 4090, GPU renderer available); the Ready page; the tools page with `c
 `FalenaRebornSetup --prepare --iso=...` on the built tree: every step's progress lines, "progress 1
 Built", exit 0 in 23 s, `.prepared` written. Not checked: a build from the window's Build page, Play,
 the file choosers, Report a problem, a fresh build from a downloaded source; anything on Windows.
+
+## Setup window in Avalonia: released for Windows and Linux, WPF removed (2026-12-02)
+
+Fourth step: the Avalonia program (`launcher/FalenaSetup.Avalonia/`) replaces the WPF one, and
+RecompLauncher gets a Linux build. `launcher/FalenaSetup/` (WPF) is gone; its logic lives on in
+`FalenaSetup.Core`.
+
+- CI (`.github/workflows/setup-exe.yml`): a `windows` job publishes `FalenaRebornSetup.exe` and
+  `FalenaReborn-<tag>-Windows-x64.zip` as before (now from the Avalonia project); a `linux` job on
+  Ubuntu 22.04 (glibc 2.35) builds with warnings as errors, publishes `FalenaRebornSetup`
+  (self-contained, one compressed file, about 46 MB) and packs `FalenaReborn-<tag>-Linux-x64.tar.gz`
+  with `recomplauncher.json` (a tarball keeps the executable bit; RecompLauncher's guide
+  takes `.tar.gz` on Linux and picks assets by "Linux"/"x64" in the name). A `release` job drafts the
+  release with all three assets on a v* tag. No bare Linux program is released, so the launcher
+  cannot take it for the archive.
+- `recomplauncher.json` (through `tools/switches.py`): `program` lists `FalenaRebornSetup.exe`, then
+  `FalenaRebornSetup` (the launcher runs the first that exists; each archive holds one); the HD
+  pack option also on Linux; `system.linux` glibc 2.35, Vulkan 1.2. `build_tools` stays
+  Windows-only: on Linux a missing tool stops `--prepare`, whose last line is now the distribution's
+  install command (RecompLauncher shows the last lines), and setup.sh's own message says "try again".
+- `--collect-logs` and `--check-gpu` show their result in a message window again (the WPF exe used a
+  message box; a program started from Explorer has no console), except with `FALENA_SETUP_LOGS_TO`.
+- `tests/test_switches.py`: its launcher checks globbed `launcher/FalenaSetup/*.cs`, which found
+  nothing after the core move and so passed without checking; they now read every `launcher/*/*.cs`
+  (an empty list fails) plus `setup.sh` and `play.sh`.
+- Docs: README (Linux install from the archive), CONTRIBUTING, ARCHITECTURE, ROADMAP,
+  THIRD_PARTY_NOTICES.
+
+Checked on Linux: the Linux archive built as CI does, unpacked elsewhere (executable bit kept), run as
+RecompLauncher would (`RECOMPLAUNCHER_DATA`): `--play` before a build exits 2; `--prepare` with no
+disc exits 2; `--prepare` with `cmake` hidden from `PATH` downloads the source (a local zip,
+`FALENA_SETUP_SOURCE_URL`; `setup.sh` executable), stops at the tools check, last line the `dnf`
+command; `--collect-logs` saves the zip; `--check-gpu` opens its message window. 55 Python tests pass.
+Not checked: anything on Windows (the program, the winget install path, the clean-PC test before a
+release), the CI workflow itself (runs on push), a fresh full build under RecompLauncher on Linux.

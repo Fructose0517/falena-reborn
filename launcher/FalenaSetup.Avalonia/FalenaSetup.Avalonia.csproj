@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The cross-platform setup window (DEVLOG "Setup window in Avalonia"): the WPF window's pages
-       on Windows, Linux and later macOS, over ../FalenaSetup.Core. Also the windowless
-       RecompLauncher modes (prepare, play), as the WPF exe. -->
+  <!-- The setup window (DEVLOG "Setup window in Avalonia") on Windows, Linux and later macOS, over
+       ../FalenaSetup.Core, and the windowless RecompLauncher modes (prepare, play). CI
+       (.github/workflows/setup-exe.yml) publishes it self-contained, one file per system. -->
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
