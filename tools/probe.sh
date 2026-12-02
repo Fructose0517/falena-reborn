@@ -204,7 +204,16 @@ fi
 if ((skip_intro)); then
     steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
 fi
-iso="${SUIKODEN_PROBE_ISO:-$(ls "$root"/private/disc/*.iso | head -1)}" # SUIKODEN_PROBE_ISO: e.g. a copy on a Windows disk (reads over \\wsl.localhost are slower)
+# The disc image: SUIKODEN_PROBE_ISO, else the path in private/config/probe-iso (one line, a WSL
+# path such as /mnt/d/.../Suikoden V.iso: a copy on a Windows disk, read as a player's PC reads it),
+# else private/disc/*.iso. Reads over \\wsl.localhost cost the game thread ~17% at 50% CPU clock
+# (DEVLOG "Lowest tier: probe overhead").
+iso="${SUIKODEN_PROBE_ISO:-}"
+if [[ -z "$iso" && -f "$root/private/config/probe-iso" ]]; then
+    iso="$(head -1 "$root/private/config/probe-iso" | tr -d '\r')"
+    [[ -f "$iso" ]] || { echo "probe: private/config/probe-iso names a missing file ($iso); using private/disc" >&2; iso=""; }
+fi
+[[ -n "$iso" ]] || iso="$(ls "$root"/private/disc/*.iso | head -1)"
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
 # SUIKODEN_PROBE_EXE: another build's FalenaReborn.exe (a Windows path; e.g. a test build of an
 # upstream PS2Recomp, DEVLOG "Upstream move: IOP kernel and RPC"); use it with -B
@@ -240,6 +249,7 @@ out="$root/private/attempts/$name-$(( ${last:-0} + 1 ))"
 [[ -n "${SUIKODEN_PROBE_DIR:-}" ]] && out="$SUIKODEN_PROBE_DIR/$(basename "$out")"
 mkdir -p "$out"
 printf '%s\n' "$steps" >"$out/steps.txt"
+printf '%s\n' "$iso" >"$out/disc.txt" # which disc image this run read (private/config/probe-iso)
 export SUIKODEN_PAD_RECORD="$out/pad.txt"
 export WSLENV="SUIKODEN_PAD_RECORD/p:${WSLENV:-}"
 if ((free)); then

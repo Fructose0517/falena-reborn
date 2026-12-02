@@ -102,6 +102,13 @@ and optional diagnostics, and archives everything in `private/attempts/<name>-<N
 `tools/compact-attempts.py` shrinks older runs without losing anything (PPM frames to PNG, dumps
 to `.zst`); unpack a dump with `zstd -dk` before reading it with a tool.
 
+The game reads the disc image from `private/disc/` by default, over `\\wsl.localhost`, which slows
+the game thread down noticeably (DEVLOG "Lowest tier: probe overhead"). For runs that measure speed,
+copy the image to a Windows disk and put its WSL path on one line in `private/config/probe-iso`
+(for example `/mnt/d/Falena/Suikoden V.iso`); `SUIKODEN_PROBE_ISO` overrides it for one run. Each
+run writes the image it read to `disc.txt` in its folder. Timing runs also need the PC to
+themselves: no other game window or build while they run.
+
 ```sh
 tools/probe.sh -n title-check --skip-intro -s "wait:8,cap:title"     # run tools/probe.sh -h for all options
 tools/probe.sh -n walk --game --load my-state -s "waitload,key:UP:#120,cap:walk,quit"   # private/states/my-state.state

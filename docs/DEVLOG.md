@@ -9781,3 +9781,15 @@ table read) is upstream code and worth at most a few percent. The one large step
 SPU2) on its own thread (ROADMAP Performance, "todo; structural"): on the 4+ core CPUs of this
 tier it would take about a quarter of the game thread's work off it. Not started: it changes IOP
 timing, where the palace freezes came from (DEVLOG "Palace freeze: ...").
+
+## Probes read a local disc image (2026-12-02)
+
+Follows "Lowest tier: probe overhead": the disc image read over `\\wsl.localhost` was ~17% of the
+game thread at 50% CPU clock, a cost players never have. `tools/probe.sh` now takes the image from
+`SUIKODEN_PROBE_ISO`, else from the path on the first line of `private/config/probe-iso` (a local,
+machine-specific setting; a missing file there falls back with a message), else
+`private/disc/*.iso` as before. On this PC it names `/mnt/d/Falena-Reborn-probe/Suikoden V.iso`
+(copy made the same day, sha256 3965dbfe...). Each run writes the image it read to `disc.txt` in
+its folder, so timings stay traceable. Checked: `probe-iso-check-2481` read the D: copy,
+`probe-iso-check-2482` (setting moved away) read `private/disc/`. The smoke test goes through
+probe.sh and gets the same default. CONTRIBUTING describes the setting.
