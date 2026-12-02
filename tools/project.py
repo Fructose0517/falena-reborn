@@ -691,6 +691,9 @@ _WIDESCREEN_FOV_SITE = re.compile(
 _WIDESCREEN_FMV_SITE = re.compile(
     r"(// 0x256e08: 0x46800360  cvt\.s\.w     \$f13, \$f0 \(Delay Slot\)\n[ \t]*\{[^\n]*\}\n"
     r"[ \t]*ctx->in_delay_slot = false;\n)([ \t]*ctx->pc = 0x2280C0u;\n)")
+_WIDESCREEN_MIRROR_QUAD_SITE = re.compile(
+    r"(// 0x265050: 0x44826800  mtc1        \$v0, \$f13\n[ \t]*ctx->pc = 0x265050u;\n[ \t]*\{[^\n]*\}\n)")
+_WIDESCREEN_FOV_NEW = "    if (g_suikodenWidescreen && GPR_U32(ctx, 31) != 0x26515Cu) ctx->f[2] /= 0.75f;\n"
 
 
 def fix_widescreen(text: str) -> tuple[str, int]:
@@ -703,13 +706,26 @@ def fix_widescreen(text: str) -> tuple[str, int]:
     0x2280C0 with the movie size in $f12/$f13; the patch passes 480 x 448 so 4:3
     movies keep their shape on a 16:9 display. Both read g_suikodenWidescreen
     (runtime/suikoden5_overrides.cpp, SUIKODEN_WIDESCREEN=1).
+
+    Floor reflections (DEVLOG "Palace floor reflection: widened twice"): 0x265110 sets
+    the mirror camera's extents from the main camera's +0x68, already widened, by
+    calling 0x1B8800 from 0x265154; widening them again stretched the mirror image
+    against the floor (characters' reflections started well below their feet). That
+    call (return address 0x26515C) is left alone. The mirror picture is laid over the
+    screen on a 20 x 15.125 quad (made at 0x264F50, f12/f13 for 0x265C70) that 0x265D40
+    places so its width fills the view; in 16:9 that 4:3 quad overshot the screen's
+    height and showed only rows 0.12-0.88 of the picture, so its height is 3/4 in 16:9.
+    Another aspect ratio needs the same factor in both places (camera widening and quad
+    height): derive one from the ratio if more than 16:9 is ever offered.
     """
     if "g_suikodenWidescreen" in text:  # listed twice in GENERATED_FIXES (one site per file)
         return text, 0
-    out, n1 = _WIDESCREEN_FOV_SITE.subn(
-        lambda m: m.group(1) + "    if (g_suikodenWidescreen) ctx->f[2] /= 0.75f;\n", text)
+    out, n1 = _WIDESCREEN_FOV_SITE.subn(lambda m: m.group(1) + _WIDESCREEN_FOV_NEW, text)
     out, n2 = _WIDESCREEN_FMV_SITE.subn(
         lambda m: m.group(1) + "    if (g_suikodenWidescreen) { ctx->f[12] = 480.0f; ctx->f[13] = 448.0f; }\n" + m.group(2), out)
+    out, n3 = _WIDESCREEN_MIRROR_QUAD_SITE.subn(
+        lambda m: m.group(1) + "    if (g_suikodenWidescreen) ctx->f[13] *= 0.75f;\n", out)
+    n2 += n3
     if n1 + n2:
         body = next(line for line in out.split("\n") if line.startswith("void code_") and line.endswith("{"))
         out = out.replace(body, "extern int g_suikodenWidescreen;\n" + body, 1)
@@ -780,6 +796,7 @@ GENERATED_FIXES = (
     ("opt-in 60 fps walk speed", "// 0x247664: 0x3c023f80", fix_fps60_walk_speed),
     ("opt-in widescreen field of view and movie size", "// 0x1b8820: 0xe4820068", fix_widescreen),
     ("opt-in widescreen movie size", "// 0x256e08: 0x46800360", fix_widescreen),
+    ("opt-in widescreen floor-reflection quad", "// 0x265050: 0x44826800", fix_widescreen),
     ("null CRI method skipped at 0x2C17FC", "jumpTarget, 0x2C17FCu", fix_sj_null_method),
     ("fade-out from black keeps black (0x2388D4)", "// 0x2388d4: 0xac609348", fix_fade_restart),
 )

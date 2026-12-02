@@ -336,3 +336,25 @@ class SjNullMethodFixTest(unittest.TestCase):
         self.assertIn("if (jumpTarget == 0u)", out)
         self.assertIn("dispatchGuestBranch", out)
         self.assertEqual(project.fix_sj_null_method(out.replace("jumpTarget, 0x2C17FCu", "jumpTarget, 0x2C1000u"))[1], 0)
+
+
+class WidescreenFixTest(unittest.TestCase):
+    def test_mirror_camera_call_is_not_widened_twice(self):
+        text = ("void code_001B8800_0x1b8800(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
+                "    // 0x1b8820: 0xe4820068  swc1        $f2, 0x68($a0)\n"
+                "    ctx->pc = 0x1b8820u;\n"
+                "    WRITE32(0, 0);\n")
+        out, n = project.fix_widescreen(text)
+        self.assertEqual(n, 1)
+        self.assertIn("if (g_suikodenWidescreen && GPR_U32(ctx, 31) != 0x26515Cu) ctx->f[2] /= 0.75f;", out)
+        self.assertEqual(project.fix_widescreen(out), (out, 0))
+
+    def test_mirror_quad_is_three_quarters_tall_in_widescreen(self):
+        text = ("void code_00264F50_0x264f50(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
+                "    // 0x265050: 0x44826800  mtc1        $v0, $f13\n"
+                "    ctx->pc = 0x265050u;\n"
+                "    { uint32_t bits = GPR_U32(ctx, 2); std::memcpy(&ctx->f[13], &bits, sizeof(bits)); }\n"
+                "    // 0x265054: 0xc09971c  jal         func_265C70\n")
+        out, n = project.fix_widescreen(text)
+        self.assertEqual(n, 1)
+        self.assertIn("sizeof(bits)); }\n    if (g_suikodenWidescreen) ctx->f[13] *= 0.75f;\n    // 0x265054", out)

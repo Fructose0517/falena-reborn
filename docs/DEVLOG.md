@@ -9332,8 +9332,68 @@ the original game's look. Not decided: there is no PS2 or PCSX2 picture of this 
 (`private/reference/` has the harbour and Lordlake only). Next: a PCSX2 screenshot at the same
 spot, or the user's description of what looks wrong.
 
+*Correction (2026-12-02):* the widescreen-off run above was misread; the cause is the widescreen
+patch (DEVLOG "Palace floor reflection: widened twice").
+
 **Guards' room frame rate** (`user-palace-2`: the save point before a door with two knight statues),
 with the user's settings (60 fps mode, frame interpolation, `SUIKODEN_FPS=1`): 59.9 flips/s standing
 (guardroom-2368) and walking to the door (guardroom-walk-2369); pressing ✕ there starts no scene.
 The cutscene with the drop was not reached; it needs the place it starts. Compare the Queen's
 audience (ROADMAP Known issues): VU1 work about 3.8x the usual there.
+
+## Palace floor reflection: widened twice (2026-12-02, fix)
+
+The user sent a let's play clip of the same palace hall (PCSX2 or PS2, 4:3): there the
+characters' mirror images start right under their feet. In ours (16:9, the default) they started
+a tile or two lower (DEVLOG "Palace after Lordlake: floor reflection and guards' room").
+
+**How the game draws it** (GS recording refl-gsrec-2380, VU1 corpus refl-corpus-2382, EE dump
+refl-eedump-2384, state `user-palace-floor`):
+- Each frame it first draws the characters and the room into a 256x256 picture (FBP 0x1F0, block
+  0x3E00) with a mirror camera: the main camera reflected about the floor plane (world y = 0 here,
+  taken at creation from the floor object's node, 0x264F50/0x2655A0; the characters stand at
+  y 0-15). The mirror camera is a scene node rebuilt each frame by 0x265110: it reflects the eye
+  about the plane (0x2656A0) and sets its view extents from the main camera's +0x68/+0x6C by
+  calling 0x1B8800 (from 0x265154).
+- It then lays that picture over the screen on a quad (texture 0x3E00, at screen depth 29991): a
+  20 x 15.125 rectangle made at 0x264F50 (0x265C70, f12/f13) and placed each frame by 0x265D40 at
+  distance 20 / (2 x extent) in front of the camera, so its width fills the view. The floor is
+  drawn over it semi-transparent.
+
+**The cause: the widescreen patch.** With `SUIKODEN_WIDESCREEN=0` the mirror images sit under the
+feet as in the clip (refl-4x3-2389). The widescreen rewrite of 0x1B8800 (PCSX2's pnach, `fix_widescreen`
+in `tools/project.py`) divides every camera's horizontal extent by 0.75. It broke the reflection
+twice:
+- The mirror camera's extent comes from the main camera's, already widened, and was widened again:
+  0.30871 against 0.23153 for the main camera and 0.17365 in 4:3 (0.17365 / 0.75^2;
+  refl-eedump-2384, refl-4x3-dump-2390).
+- The 4:3 quad sized to the widened width overshoots the 16:9 screen's height: the screen showed
+  only rows 0.12-0.88 of the mirror picture (texture t 0.0028/0.0232 to 0.0204/0.0232), stretched
+  1.32x downward from the centre, against rows 0-1 in 4:3 (Q 0.0174, t 0 to 0.0174;
+  refl-4x3-gs-2393). The quad's VU1 matrix shows it: x, offset and w scale with the extent, its y
+  term (-3.8392) does not.
+
+**Fix** (`fix_widescreen`): the 0x1B8800 call from 0x265154 (return address 0x26515C) is not
+widened, and in 16:9 the quad's height (`$f13` at 0x265050) is 3/4 (11.34). After it, the mirror
+camera's extent equals the main camera's (0.23153, refl-fixed-ws-2391); the first part alone moved
+the reflection sideways only (refl-fixed-gs-2392). With both, on the palace maps loaded fresh
+(debug warp 2:8, 2:9, 2:10: refl-warp8-2398, refl-warp9-2399, refl-warp10-2400) the mirror images
+start under the feet, and on map 2:9 the quad maps rows 0-1 over the same screen rows as 4:3
+(t 0 to 0.0232 at Q 0.0232; refl-warp9-ws1-2403 against refl-warp9-ws0-2404), the pictures
+alike. The quad is made when a map loads: a save state taken in a palace room before the fix
+keeps the old quad until the next map change. Unit tests in `tests/test_project.py`
+(`WidescreenFixTest`).
+
+The first look's "same with widescreen off" (floor-widescreen-2363) was a misreading: that 640x448
+capture already shows the mirror images under the feet.
+
+Side note: applying `fix_generated_tree` to an already fixed tree doubles two rewrites (the EE
+instruction counts and the CRI null-method guard); regenerate with `project.py recompile` instead,
+as done here.
+
+Player smoke test after the fix: title, street, movie and memcard ok (smoke-*-2405 to -2409);
+battle failed once on its capture (PSNR 14.9 dB: the same results screen, another character in the
+victory pose's foreground, smoke-battle-2407) and passed on the rerun (smoke-battle-2410).
+
+Not checked: other reflective floors outside the palace, and a PCSX2 run with the widescreen pnach
+(the same double widening is likely there).
