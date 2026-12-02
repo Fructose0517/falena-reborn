@@ -9549,6 +9549,19 @@ feet as in the clip. A freshly loaded map is the same case now (the quad is alwa
 The debug warp could not be rerun: with a save on the card the title opens on CONTINUE and the
 route misses the debug room (refl-warp9-ws1-2442).
 
+**Darker areas in the carpet hall (user report, same day): the original look.** In the long carpet
+hall (user state `private/states/user-palace-hall.state`) darker blocks slide over the floor while
+walking, in 16:9 and in 4:3 alike (hall-ws1-2468, hall-ws0-2469). The mirror pass starts by
+clearing its picture to black (alpha 0x80), then draws the whole room model mirrored, the sunken
+lower level included: below the floor plane it ends up above it, and its shaded walls are the
+darker blocks (mirror picture rebuilt from a GS recording replayed with `suikoden_gs_replay` and
+decoded as PSMCT16S with the runtime's swizzle, hall-gs-2473: `mirror-before-quad.png`,
+`frame-vs-mirror-flipped.png`). The user's PCSX2 recordings of the same hall, with and without the
+HD pack, show the same blocks. With our HD textures on or off they look alike; the HD floor texture
+has a little more contrast (hall-hd1-2474, hall-hd0-2475: `hd-on-vs-off.png`). The user sees the blocks' gradient
+less smooth with the HD pack, in PCSX2 as here: a property of the pack's floor texture, left as is
+(user decision 2026-12-02).
+
 Not checked: other reflective floors outside the palace, and a PCSX2 run with the widescreen pnach
 (the same double widening is likely there).
 
@@ -9676,6 +9689,50 @@ How the models were picked (reasoning, not measurement):
   minimum is not set lower. The Radeon iGPU fails the default picture (QoL 19).
 - Memory and disk: memory use not measured, so no row (disk stays as it was).
 Not tested on any of the named PCs; to be corrected from player reports.
+
+## Generated code follows rewrite changes (2026-12-02)
+
+The widescreen reflection fix (DEVLOG "Palace floor reflection: widened twice") is a rewrite of the
+translated code (`fix_generated_tree` in `tools/project.py`). `setup.ps1` recompiled only when
+`private/generated/provenance.json` named another PS2Recomp revision, so a folder already on the
+current pin kept its old code: updates to v0.3.0 get the fix (they move from `e563698`), but a
+later rewrite fix would have reached new installs only.
+
+- `project.py fixes-id` prints a fingerprint of the rewrites: a hash of the source of
+  `fix_generated_tree`, every fixer, and the functions, patterns and constants they use, found
+  through their code objects (functions in the `GENERATED_FIXES` table by name, so no memory
+  addresses). Nothing to bump by hand; unit tests check it is stable and follows a fixer's constant
+  and pattern (`GeneratedFixesIdTest`).
+- `recompile` records it as `fixes` in `private/generated/provenance.json`; `recompile-overlay`
+  writes a `provenance.json` with it in each `private/generated-ovl/<overlay>/` (the build only
+  globs `*.cpp` there).
+- `setup.ps1` compares: a main tree with another fingerprint (or none, every folder set up before
+  this) is refreshed with `recompile --update` (only changed files replaced, so the build stays
+  incremental), an overlay with another or no fingerprint with `recompile-overlay` (which syncs the
+  same way). The full recompile and the pin-move path are unchanged.
+
+Checked: the setup block, cut out of `setup.ps1` and run in Windows PowerShell with stubbed Python
+against four folders (same fingerprint: nothing; no fingerprint: main updated and both overlays
+refreshed; one overlay stale: only it; no generated code: full recompile as before). On the
+development folder the refresh changed only `provenance.json` (main: 1 file of 13441; each of the
+17 overlays: 1 added), and the following build ran 7 steps (links), no recompile.
+
+**Clean-PC update test before v0.3.0 (sandbox run 21, 2026-12-02,
+`private/attempts/sandbox-update-run21`).** In Windows Sandbox, with the setup window built from
+main `1f5dcf4` in auto mode:
+- A: a fresh install of v0.2.6 (PS2Recomp `e563698`) in 26 minutes; its `provenance.json` has no
+  `fixes`.
+- Then a save on the card and `settings.ini` with the Smooth preset (`SUIKODEN_FPS60=1` only).
+- B: setup with main's source: the checkout moved to `ccc1655`, the recompiler rebuilt, the code
+  recompiled (fingerprint `e623c18532405b87` in the main tree and all 17 overlays), the game rebuilt
+  (1286 sources), 27 minutes. The save is unchanged (same hash); `settings.ini` still has
+  `SUIKODEN_FPS60=1` and nothing else (the setup window kept Smooth and rewrote the file with the
+  same values: another hash, a blank line).
+- C: setup again: no recompile, 1 source and 2 links, 1 minute.
+- D: setup with a main copy whose `fix_widescreen` docstring has one more sentence (fingerprint
+  `3c4eed2c22de2a44`, same generated code): step "Updating the recompiled game code",
+  `recompile --update` changed only `provenance.json` (1 of 13441 files), the 17 overlays refreshed
+  (each only its `provenance.json`), no `.cpp` touched, the build 2 sources and links: 2 min 43 s.
 
 ## Low picture setting: Picture quality High / Medium / Low (2026-12-02, user request)
 
