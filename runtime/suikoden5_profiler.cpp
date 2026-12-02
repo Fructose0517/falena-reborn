@@ -19,6 +19,7 @@
 #include <windows.h>
 #include <dbghelp.h>
 #include <tlhelp32.h>
+#include <timeapi.h>
 
 #include <algorithm>
 #include <atomic>
@@ -34,6 +35,7 @@
 #include <vector>
 
 #pragma comment(lib, "dbghelp.lib")
+#pragma comment(lib, "winmm.lib")
 
 namespace
 {
@@ -101,9 +103,21 @@ namespace
         }
         const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(durationSeconds);
         uint64_t rounds = 0;
+        // The thread list comes from a system-wide snapshot, which costs far more than a
+        // sample (about 100 ms a round at 50% CPU clock, lt-prof-base-battle-2561: ~9
+        // rounds/s): refresh it twice a second, and ask for a 1 ms timer so the 1 ms sleep
+        // between rounds is not the default 15.6 ms tick.
+        timeBeginPeriod(1);
+        std::vector<DWORD> threadIds = otherThreads();
+        auto threadsRefreshed = std::chrono::steady_clock::now();
         while (std::chrono::steady_clock::now() < end)
         {
-            for (const DWORD id : otherThreads())
+            if (std::chrono::steady_clock::now() - threadsRefreshed > std::chrono::milliseconds(500))
+            {
+                threadIds = otherThreads();
+                threadsRefreshed = std::chrono::steady_clock::now();
+            }
+            for (const DWORD id : threadIds)
             {
                 HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, id);
                 if (!thread)
@@ -145,6 +159,7 @@ namespace
             ++rounds;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
+        timeEndPeriod(1);
 
         HANDLE process = GetCurrentProcess();
         if (callerTargets.empty())
@@ -202,7 +217,7 @@ namespace
                 continue;
             std::sort(ranked.rbegin(), ranked.rend());
             std::fprintf(stderr, "[PROFILE] thread=%lu samples=%u\n", static_cast<unsigned long>(id), threads[t].first);
-            for (size_t i = 0; i < std::min<size_t>(ranked.size(), 40u); ++i)
+            for (size_t i = 0; i < std::min<size_t>(ranked.size(), 400u); ++i)
                 std::fprintf(stderr, "[PROFILE]   %5.1f%% %6u %s\n",
                              100.0 * ranked[i].first / threads[t].first, ranked[i].first, ranked[i].second.c_str());
         }

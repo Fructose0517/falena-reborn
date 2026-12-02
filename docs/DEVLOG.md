@@ -10112,3 +10112,119 @@ parallel-drawing tests fail; attribution to `/fp:fast` likely, not proven). Buil
 The #445 branch with #446 on top, built the CI way (`private/upstream/wt-verify-445`, branch
 `local-verify-445`, not pushed): 525 of 525, the two MOVZ/MOVN tests included; only `ps2xStudio`
 fails to build (17 C2039 in `GUI.cpp`, the ImGuiFileDialog API that #450 pins).
+
+## Window redraws: EASU once per picture (2026-12-02, lowest tier, work lane 1)
+
+Follows "Lowest tier: probe overhead" and "Low picture setting". Task: the next improvement for
+weak PCs (integrated GPUs, slow CPUs). Runs from work lane 1 (`work/lowtier-iop`), timing runs
+alone on the PC (the run lock held around the clock cap; `private/notes/hardware-tiers/` harness
+copied to the session's scratchpad: `lt.sh` = `tier-cpu.sh` from the lane, `win.sh` the window
+runs below).
+
+**The host profiler sampled too little.** `--profile` took a system-wide thread snapshot
+(`CreateToolhelp32Snapshot`) every round: at 50% CPU clock about 9 rounds a second
+(`lt-prof-base-battle-2561`: 344 samples in 40 s; the 186-sample profile `prof2-cpu50-battle-2457`
+behind the "IOP ~25%" estimate was the same). `runtime/suikoden5_profiler.cpp` now refreshes the
+thread list twice a second, asks for a 1 ms timer while sampling, and prints up to 400 functions a
+thread: ~170-235 rounds a second (`lt-prof3-battle30-2565`: 5,187 samples in 30 s;
+`lt-prof4-battle30-2567`: 7,047). Sampling that often slows the game itself (battle at 50%
+clock, 30 fps mode: 45.6-55.8 VBlanks/s while profiling against 57.3 in `lt-prof2-battle30-2563`,
+whose profile was lost: the game quit before the window ended), so its numbers are shares, not
+speeds.
+
+**The IOP is not a quarter of the game thread.** Battle, 30 fps mode, 50% CPU clock
+(`lt-prof4-battle30-2567`, game thread 7,047 samples): IOP emulation (R3000 interpreter, kernel,
+DMA) 6.3%, the SPU2 model 2.2%, together ~8.5% (`-2565`: 8.7%). The rest is flat: game code
+~22% in the 400 listed functions plus most of the unlisted third, the scheduler, dispatch and
+memory helpers ~17% (`checkpointDue`, `processPendingEvents`, `advanceEeTimers`, `isSpecialAddress`,
+`Ps2FastRead32`, `_NLG_Return2`... each 1-2%), VIF/VU1 ~5%, GS submission and the widescreen/HD
+passes ~3%; no function above 3.3% (`IopCpuCore::executeInstruction`). The game's task scheduler
+(0x229470, 0x229130, 0x2291A0, 0x229750) is ~5%: task switches, not idle time (host pacing already
+skips idle EE cycles once a VBlank is late, DEVLOG "Lordlake colour wash"). So moving the IOP to
+its own thread (ROADMAP Performance) would take at most ~9% off the game thread, less its
+synchronisation: not the large step "Lowest tier" expected. Not started.
+
+**What the window draws.** The window loop redraws at the monitor's rate (vsync; raylib's 240 FPS
+cap): ~120-240 redraws a second on this PC's 240 Hz monitor. Each redraw ran FSR 1's EASU pass on
+the picture, and every VBlank's picture was uploaded, though the game shows 30 or 60 pictures a
+second. On a PC with only integrated graphics the window's OpenGL runs on that GPU too; the
+"Hardware tiers" Radeon runs could not show it (the window stays on the NVIDIA card, and
+`HKCU\Software\Microsoft\DirectX\UserGpuPreferences` = `GpuPreference=1;` for the lane's exe did
+not move OpenGL: `lt-glamd-low-2568` still logs `Renderer: NVIDIA GeForce RTX 5070 Ti`; the
+registry value was removed afterwards).
+
+**Change** (`runtime/suikoden5_upscale.cpp`, `tools/cmake/runtime-integration.cmake`):
+- The window loop counts the picture texture's uploads (`suikodenPgsTexSerial`) and draws the real
+  frame through `suikodenUpscaleDrawFrame`: EASU runs only when the picture, its size, the source
+  rectangle or the output size changed; otherwise the render texture from the last EASU pass is
+  reused. RCAS and the colour pass still run on every redraw (their settings change live). Frame
+  interpolation's in-between pictures and the `SUIKODEN_UPSCALE_SHOT_AT` shots go through the
+  uncached path and invalidate the kept pass.
+- A picture taken for the same game frame as the one shown (`suikodenPgsTakenFlip`), byte for byte
+  equal to it, is not uploaded again (in 30 fps scenes every other VBlank's picture). The two
+  pixel buffers are swapped, not copied; only same-frame repeats are compared.
+- `SUIKODEN_UPSCALE_CACHE=0` (debug) restores both (EASU every redraw, every picture uploaded).
+  `SUIKODEN_WINDOW_GPU_STATS=1` (debug) prints `[WINGPU]` every 2 s: redraws/s, GPU time of the
+  picture draw from OpenGL timer queries, EASU passes run/kept, pictures taken/uploaded.
+- Nothing changes at the default picture (High, 4x) in a window smaller than 2560x1792: FSR is
+  not used there (`lt-win-defaults-2575`: 0 EASU passes); it matters with Medium or Low, which
+  setup picks for integrated graphics, or a larger window.
+
+**Measured** (RTX 5070 Ti, 1920x1080 window, 30 fps mode, full clock; averages of the `[WINGPU]`
+lines after the first three; GPU time is of the picture draw only):
+
+| Scene | Picture | Kept passes | redraws/s | GPU ms/redraw | GPU ms/s | EASU/s | uploads/s | Attempt |
+|---|---|---|---|---|---|---|---|---|
+| palace walk | Medium | off | 126.7 | 0.080 | 9.9 | 126.7 | | lt-win-med-nocache-2569 |
+| palace walk | Medium | off | 232.7 | 0.078 | 18.0 | 232.7 | | lt-winshot-med-c0-2579 |
+| palace walk | Medium | EASU only | 196.0 | 0.035 | 6.2 | 59.1 | | lt-win-med-cache-2570 |
+| palace walk | Medium | EASU only | 166.7 | 0.039 | 5.9 | 57.0 | | lt-winshot-med-c1-2578 |
+| palace walk | Low | off | 238.4 | 0.070 | 16.6 | 238.4 | | lt-win-low-nocache-2572 |
+| palace walk | Low | EASU only | 118.6 | 0.055 | 6.0 | 57.1 | | lt-win-low-cache-2571 |
+| battle | Medium | off | 211.1 | 0.073 | 15.3 | 211.1 | | lt-winb-med-nocache-2573 |
+| battle | Medium | off | 235.6 | 0.073 | 17.2 | 235.6 | 59.9 | lt-winb2-med-c0-2581 |
+| battle | Medium | EASU only | 233.3 | 0.030 | 6.9 | 59.8 | | lt-winb-med-cache-2574 |
+| battle | Medium | both | 235.7 | 0.024 | 5.6 | 30.0 | 30.0 | lt-winb2-med-c1-2580 |
+| battle | Medium | both | 231.8 | 0.024 | 5.6 | 29.5 | 29.5 | lt-winb3-med-c1-2582 |
+
+(The redraw rate varies between runs of the same build, 120-240 a second; "EASU only" runs are
+the first version, without the repeat check.) The palace walk flips every VBlank (59.9 flips/s
+in 30 fps mode, as in "Hardware tiers"), so only the redraws repeat there; the battle shows 30
+pictures a second and now uploads and upscales 30. From the battle rows, one EASU pass at
+1920x1080 costs ~0.056 ms on the RTX and RCAS with the colour pass ~0.017 ms.
+
+**Checked.**
+- Window screenshots (`SUIKODEN_WINDOW_SHOT`, palace, the game frame given): identical bytes with
+  and without the kept passes, standing (`lt-win-low-cache-2571` / `-nocache-2572`, frame 3300 of
+  the window counter, Low) and walking (`lt-winshot-med-c1-2578` / `-c0-2579`, frames 10000 and
+  10600, Medium). In the battle the shots differ only around the idle characters, as much between
+  two runs without the change (`lt-winb3-med-c0-2583` / `-c0b-2584`: 4.09% of pixels, same box)
+  as with it (`-c1-2582` / `-c0-2583`: 3.38%).
+- Frame interpolation on (`lt-win-interp2-c1-2586`, Medium): in-between pictures generated
+  (52/s), window shots normal.
+- Player defaults (`--settings none`, `lt-win-defaults-2575`, `lt-win-defaults3-2577`): x16,
+  no EASU pass, window shots normal.
+- Python tests: 62 OK.
+
+**Not measured: the gain on an integrated GPU.** The window cannot run on the Radeon here. EASU
+is ALU-bound at the output size; the 2-CU Radeon has ~1/80 of the RTX's shader throughput and ~1/11
+of its memory bandwidth, and in paraLLEl-GS it was about 1/14 of the RTX ("Hardware tiers": 13.6
+flips/s against 54.9 at 29% RTX clock). That puts one EASU pass at ~0.8-4.5 ms on the Radeon:
+in a 30 fps scene on a 60 Hz screen the change saves 30 passes a second (~2-13% of that GPU), on a
+144 Hz laptop screen ~114 (~9-50%), plus the repeated uploads. An estimate, to be confirmed on a
+PC whose screen is driven by its integrated GPU.
+
+**Also seen, not changed:** on this 240 Hz monitor the window thread spends ~25% of a core
+spinning (raylib's `SUPPORT_PARTIALBUSY_WAIT_LOOP` in the 240 FPS cap's wait: `RtlQueryPerformanceCounter`
+12.5%, `PS2Runtime::run` 10.4%, `glfwGetTime` 2.6% of its samples, `lt-prof3-battle30-2565`).
+Only on monitors above ~120 Hz (at 60 Hz the vsync swap waits longer than the cap); the cap's
+timing is part of the movie and frame-pacing fixes (DEVLOG "Movie flicker"), so it needs its own
+check on a high-refresh screen.
+
+**Review before merging (same day).** `suikodenUpscaleDraw` now calls `suikodenUpscaleDrawFrame` with
+serial 0 instead of repeating its F6 toggle and screenshot code. The repeat check (a full `memcmp` of
+the picture, 2560x1792 at High, on the window thread) does not appear among ~4,600 window-thread
+samples at High in a 30 fps battle, with or without the cache (`lane1-high-cache1-2590` /
+`-cache0-2591`); the same profiles show the window thread ~20% in raylib's frame-cap wait
+(`RtlQueryPerformanceCounter`, `glfwGetTime`). After the change, Medium, 1920x1080 window: EASU
+runs equal uploads (~62/s), the other ~173 redraws keep the pass (`lane1-cleanup-med-2593`).

@@ -163,9 +163,16 @@ function(suikoden_attach_generated_code)
             bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect);
             bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect);
             void suikodenColourDraw(Texture2D tex, Rectangle src, Rectangle dst); // runtime/suikoden5_colour.cpp
+            // The real frame's EASU pass is kept while the picture is unchanged
+            // (suikodenPgsTexSerial; runtime/suikoden5_upscale.cpp).
+            bool suikodenUpscaleDrawFrame(Texture2D src, Rectangle srcRect, Rectangle dstRect, uint64_t serial);
+            void suikodenWindowGpuBegin();
+            void suikodenWindowGpuEnd();
+            suikodenWindowGpuBegin(); // SUIKODEN_WINDOW_GPU_STATS (runtime/suikoden5_upscale.cpp)
             if (!(suikodenPgsShown && (suikodenFramegenDraw(suikodenPgsTex, srcRect, dstRect) ||
-                                       suikodenUpscaleDraw(suikodenPgsTex, srcRect, dstRect))))
+                                       suikodenUpscaleDrawFrame(suikodenPgsTex, srcRect, dstRect, suikodenPgsTexSerial))))
                 suikodenColourDraw(suikodenPgsShown ? suikodenPgsTex : frameTex, srcRect, dstRect);
+            suikodenWindowGpuEnd();
         }
         {
             extern std::atomic<float> g_suikodenFpsFlips;
@@ -320,6 +327,7 @@ function(suikoden_attach_generated_code)
     suikoden_replace_once(runtime
         "        UploadFrame(frameTex, this, presentWidth, presentHeight);\n"
         [=[        static Texture2D suikodenPgsTex{};
+        static uint64_t suikodenPgsTexSerial = 0; // counts the picture's uploads (a new texture too)
         {
             // GPU-only mode: the window shows paraLLEl-GS's picture, so the CPU front end's
             // VRAM-to-RGBA presentation frame is not built once that picture exists (it was
@@ -333,6 +341,12 @@ function(suikoden_attach_generated_code)
             extern bool suikodenPgsPresenting();
             extern bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial);
             static std::vector<uint8_t> pgsPixels;
+            // The picture in suikodenPgsTex and its game frame: the window takes a picture
+            // every VBlank, so in 30 fps scenes every other one repeats the frame before. An
+            // unchanged repeat is not uploaded again, and the FSR pass keeps its work
+            // (suikodenPgsTexSerial). SUIKODEN_UPSCALE_CACHE=0 uploads every one.
+            static std::vector<uint8_t> pgsShownPixels;
+            static uint64_t pgsShownFlip = ~0ull;
             static uint32_t pgsWidth = 0, pgsHeight = 0;
             static uint64_t pgsSerial = 0;
             if (suikodenPgsPresenting())
@@ -340,8 +354,10 @@ function(suikoden_attach_generated_code)
                 uint32_t w = 0, h = 0;
                 if (suikodenPgsTakeFrame(pgsPixels, w, h, pgsSerial))
                 {
+                    bool pgsNewTexture = false;
                     if (w != pgsWidth || h != pgsHeight || suikodenPgsTex.id == 0)
                     {
+                        pgsNewTexture = true;
                         if (suikodenPgsTex.id != 0)
                             UnloadTexture(suikodenPgsTex);
                         Image image = GenImageColor(static_cast<int>(w), static_cast<int>(h), BLACK);
@@ -361,9 +377,22 @@ function(suikoden_attach_generated_code)
                     void suikodenFramegenTest(Texture2D cur, uint64_t flip);
                     const uint64_t pgsFlip = suikodenPgsTakenFlip();
                     suikodenFramegenBeforeUpdate(suikodenPgsTex, pgsFlip);
-                    UpdateTexture(suikodenPgsTex, pgsPixels.data());
+                    static const bool pgsKeepRepeats = !suikodenSwitchIs(suikoden_switch::UPSCALE_CACHE, "0");
+                    // (only a repeat of the same game frame is compared, byte for byte)
+                    const bool pgsRepeat = pgsKeepRepeats && !pgsNewTexture && pgsFlip == pgsShownFlip &&
+                                           pgsPixels.size() == pgsShownPixels.size() &&
+                                           std::memcmp(pgsPixels.data(), pgsShownPixels.data(), pgsPixels.size()) == 0;
+                    if (!pgsRepeat)
+                    {
+                        UpdateTexture(suikodenPgsTex, pgsPixels.data());
+                        ++suikodenPgsTexSerial;
+                    }
+                    void suikodenWindowGpuNoteTake(bool uploaded); // SUIKODEN_WINDOW_GPU_STATS
+                    suikodenWindowGpuNoteTake(!pgsRepeat);
                     suikodenFramegenAfterUpdate(suikodenPgsTex, pgsFlip);
                     suikodenFramegenTest(suikodenPgsTex, pgsFlip);
+                    std::swap(pgsPixels, pgsShownPixels); // (the next take overwrites the older buffer)
+                    pgsShownFlip = pgsFlip;
                 }
                 if (suikodenPgsTex.id != 0)
                 {

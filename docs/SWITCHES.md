@@ -60,7 +60,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (166): developer diagnostics and workarounds
+## Debug (168): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -210,6 +210,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_TOAST_SHOT` | SUIKODEN_TOAST_SHOT=1 (probes): the window 0.4 s after each new message, toast-N.png. (runtime/suikoden5_game_ui.cpp) |
 | `SUIKODEN_TRACE_CALLS` | SUIKODEN_TRACE_CALLS="0x1EC2A0,0x2028E8" wraps each listed guest function and logs arguments and the return value whenever the caller, first or third argument, or return value differs from the previous call (and every… (runtime/suikoden5_diagnostics.cpp) |
 | `SUIKODEN_TURBO_SPEED` | Scheduler speed while fast-forwarding (F4/Space, default 3; DEVLOG "Fast-forward and cutscene skip") (runtime/suikoden5_turbo.cpp). |
+| `SUIKODEN_UPSCALE_CACHE` | SUIKODEN_UPSCALE_CACHE=0 runs the FSR EASU pass on every window redraw, as before 2026-12-02; by default an unchanged picture keeps its pass (DEVLOG "Window redraws: EASU once per picture") (runtime/suikoden5_upscale.cpp). |
 | `SUIKODEN_UPSCALE_SHOT_AT` | SUIKODEN_UPSCALE_SHOT_AT=FLIP[,FLIP...] with SUIKODEN_VRAM_DUMP_DIR: at those game frames, the picture is also rendered at 3840x2160 (16:9) or 2880x2160 (4:3) with bilinear filtering and with FSR, into… (runtime/suikoden5_upscale.cpp) |
 | `SUIKODEN_VIF_FAST` | SUIKODEN_VIF_FAST=0 turns it off. (tools/cmake/vif-unpack-log.cmake) |
 | `SUIKODEN_VIF_LOG` | SUIKODEN_VIF_LOG=1): every two host seconds, print each distinct UNPACK form (vn/vl, USN, mask, STMOD mode, CL/WL, FLG) with its count, NUM and VU address range, plus the current ROW registers and the first source words… (tools/cmake/vif-unpack-log.cmake) |
@@ -229,4 +230,5 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_WIDESCREEN_LINEAR` | SUIKODEN_WIDESCREEN_LINEAR=0 turns it off. (runtime/suikoden5_widescreen_hud.cpp) |
 | `SUIKODEN_WIDESCREEN_OFFSCREEN` | SUIKODEN_WIDESCREEN_OFFSCREEN=1 narrows them too (the old behaviour). (runtime/suikoden5_widescreen_hud.cpp) |
 | `SUIKODEN_WIDESCREEN_SNAP` | 0: narrowed widescreen 2D is not snapped to whole pixels (runtime/suikoden5_widescreen_hud.cpp). |
+| `SUIKODEN_WINDOW_GPU_STATS` | SUIKODEN_WINDOW_GPU_STATS=1: every two seconds, [WINGPU] window redraws per second, the GPU time of the picture draw (OpenGL timer queries) and EASU passes run or kept (runtime/suikoden5_upscale.cpp). |
 | `SUIKODEN_WINDOW_SHOT` | SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp) |

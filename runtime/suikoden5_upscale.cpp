@@ -201,6 +201,21 @@ void main()
         Shader easu{}, rcas{};
         int easuInputSize = -1, easuSrcRect = -1, rcasInputSize = -1, rcasSharpness = -1;
         RenderTexture2D target{};
+        // What the EASU pass last drew into target, for the real frame (serial != 0): the
+        // window redraws at the monitor's rate (up to 240 a second), the game shows 30 or 60
+        // pictures a second, so most redraws would repeat EASU on the same picture. RCAS and
+        // the colour pass still run on every redraw (their settings change live).
+        // SUIKODEN_UPSCALE_CACHE=0 runs EASU on every redraw, as before.
+        struct Key
+        {
+            unsigned int id = 0;
+            int srcW = 0, srcH = 0, outW = 0, outH = 0;
+            float x = 0, y = 0, w = 0, h = 0;
+            uint64_t serial = 0;
+            bool operator==(const Key &) const = default;
+        } drawn;
+        bool drawnValid = false;
+        uint64_t easuRuns = 0, easuKept = 0;
     };
     Upscaler g_up;
 
@@ -232,7 +247,8 @@ void main()
 
 namespace
 {
-    bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2D *finalTarget = nullptr);
+    bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2D *finalTarget = nullptr,
+                 uint64_t serial = 0);
 
     // SUIKODEN_UPSCALE_SHOT_AT=FLIP[,FLIP...] with SUIKODEN_VRAM_DUMP_DIR: at those game
     // frames, the picture is also rendered at 3840x2160 (16:9) or 2880x2160 (4:3) with
@@ -280,7 +296,17 @@ namespace
 
 // Draws src (its srcRect part) into dstRect of the current target. Returns false when it
 // did nothing (the caller then draws bilinearly).
+bool suikodenUpscaleDrawFrame(Texture2D src, Rectangle srcRect, Rectangle dstRect, uint64_t serial);
+
 bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect)
+{
+    return suikodenUpscaleDrawFrame(src, srcRect, dstRect, 0);
+}
+
+// The window's real frame: serial (bumped by the window loop whenever the picture texture is
+// uploaded) lets an unchanged picture keep its EASU pass. serial 0 (frame interpolation's
+// pictures, other callers) always runs it, as does SUIKODEN_UPSCALE_CACHE=0.
+bool suikodenUpscaleDrawFrame(Texture2D src, Rectangle srcRect, Rectangle dstRect, uint64_t serial)
 {
     if (!g_up.tried)
         init();
@@ -295,12 +321,13 @@ bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect)
         shots(src, srcRect, dstRect);
     if (!g_up.ok || !g_up.fsr)
         return false;
-    return upscale(src, srcRect, dstRect);
+    static const bool cache = !suikodenSwitchIs(suikoden_switch::UPSCALE_CACHE, "0");
+    return upscale(src, srcRect, dstRect, nullptr, cache ? serial : 0);
 }
 
 namespace
 {
-bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2D *finalTarget)
+bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2D *finalTarget, uint64_t serial)
 {
     const int outW = static_cast<int>(std::lround(dstRect.width));
     const int outH = static_cast<int>(std::lround(dstRect.height));
@@ -313,19 +340,32 @@ bool upscale(Texture2D src, Rectangle srcRect, Rectangle dstRect, RenderTexture2
             UnloadRenderTexture(g_up.target);
         g_up.target = LoadRenderTexture(outW, outH);
         SetTextureFilter(g_up.target.texture, TEXTURE_FILTER_POINT);
+        g_up.drawnValid = false;
     }
-    // Pass 1: EASU into the render texture at the output size.
-    BeginTextureMode(g_up.target);
-    ClearBackground(BLACK);
-    BeginShaderMode(g_up.easu);
-    const float inputSize[2] = {static_cast<float>(src.width), static_cast<float>(src.height)};
-    const float rect[4] = {srcRect.x, srcRect.y, srcW, srcH};
-    SetShaderValue(g_up.easu, g_up.easuInputSize, inputSize, SHADER_UNIFORM_VEC2);
-    SetShaderValue(g_up.easu, g_up.easuSrcRect, rect, SHADER_UNIFORM_VEC4);
-    DrawTexturePro(src, srcRect, Rectangle{0.0f, 0.0f, static_cast<float>(outW), static_cast<float>(outH)},
-                   Vector2{0.0f, 0.0f}, 0.0f, WHITE);
-    EndShaderMode();
-    EndTextureMode();
+    // Pass 1: EASU into the render texture at the output size, unless it already holds this
+    // picture at this size (serial != 0: the window's real frame, unchanged since).
+    const Upscaler::Key key{src.id, src.width, src.height, outW, outH, srcRect.x, srcRect.y, srcRect.width, srcRect.height, serial};
+    if (serial != 0 && g_up.drawnValid && g_up.drawn == key)
+        ++g_up.easuKept;
+    else
+    {
+        ++g_up.easuRuns;
+        BeginTextureMode(g_up.target);
+        ClearBackground(BLACK);
+        BeginShaderMode(g_up.easu);
+        const float inputSize[2] = {static_cast<float>(src.width), static_cast<float>(src.height)};
+        const float rect[4] = {srcRect.x, srcRect.y, srcW, srcH};
+        SetShaderValue(g_up.easu, g_up.easuInputSize, inputSize, SHADER_UNIFORM_VEC2);
+        SetShaderValue(g_up.easu, g_up.easuSrcRect, rect, SHADER_UNIFORM_VEC4);
+        DrawTexturePro(src, srcRect, Rectangle{0.0f, 0.0f, static_cast<float>(outW), static_cast<float>(outH)},
+                       Vector2{0.0f, 0.0f}, 0.0f, WHITE);
+        EndShaderMode();
+        EndTextureMode();
+        // Any other source (frame interpolation's pictures, screenshots) leaves target
+        // holding something else: only the real frame's pass is kept.
+        g_up.drawn = key;
+        g_up.drawnValid = serial != 0;
+    }
     // Pass 2: RCAS from the render texture to the window (render textures are stored
     // upside down: negative source height).
     const bool sharpen = g_up.sharpenStops >= 0.0f;
@@ -366,4 +406,124 @@ bool suikodenUpscaleFsr()
 void suikodenUpscaleSetFsr(bool on)
 {
     g_up.fsr = on;
+}
+
+// SUIKODEN_WINDOW_GPU_STATS=1 (debug): GPU time of the window's picture draw (upscale or
+// colour pass, frame interpolation included) from OpenGL timer queries, with the window's
+// redraws and EASU passes, printed every two seconds as [WINGPU]. The draws are flushed
+// before and after the measured part, so batching differs slightly while it is on.
+#if defined(_WIN32)
+extern "C" __declspec(dllimport) void *__stdcall wglGetProcAddress(const char *);
+#endif
+namespace
+{
+    struct WindowGpuStats
+    {
+        bool tried = false, ok = false;
+        using GenQueries = void(__stdcall *)(int, unsigned int *);
+        using QueryOp = void(__stdcall *)(unsigned int, unsigned int);
+        using EndQuery = void(__stdcall *)(unsigned int);
+        using GetObjectUi = void(__stdcall *)(unsigned int, unsigned int, unsigned int *);
+        using GetObjectUi64 = void(__stdcall *)(unsigned int, unsigned int, unsigned long long *);
+        GenQueries genQueries = nullptr;
+        QueryOp beginQuery = nullptr;
+        EndQuery endQuery = nullptr;
+        GetObjectUi getUi = nullptr;
+        GetObjectUi64 getUi64 = nullptr;
+        static constexpr int kRing = 8;
+        unsigned int queries[kRing] = {};
+        bool pending[kRing] = {};
+        int next = 0;
+        bool open = false;
+        uint64_t redraws = 0, measured = 0, nanoseconds = 0, easuRunsBefore = 0, easuKeptBefore = 0, takes = 0, uploads = 0;
+        std::chrono::steady_clock::time_point last = std::chrono::steady_clock::now();
+    };
+    WindowGpuStats g_wg;
+    constexpr unsigned int kGlTimeElapsed = 0x88BF, kGlQueryResult = 0x8866, kGlQueryResultAvailable = 0x8867;
+
+    bool windowGpuStatsOn()
+    {
+        static const bool on = suikodenSwitchIs(suikoden_switch::WINDOW_GPU_STATS, "1");
+        if (!on)
+            return false;
+#if defined(_WIN32)
+        if (!g_wg.tried)
+        {
+            g_wg.tried = true;
+            g_wg.genQueries = reinterpret_cast<WindowGpuStats::GenQueries>(wglGetProcAddress("glGenQueries"));
+            g_wg.beginQuery = reinterpret_cast<WindowGpuStats::QueryOp>(wglGetProcAddress("glBeginQuery"));
+            g_wg.endQuery = reinterpret_cast<WindowGpuStats::EndQuery>(wglGetProcAddress("glEndQuery"));
+            g_wg.getUi = reinterpret_cast<WindowGpuStats::GetObjectUi>(wglGetProcAddress("glGetQueryObjectuiv"));
+            g_wg.getUi64 = reinterpret_cast<WindowGpuStats::GetObjectUi64>(wglGetProcAddress("glGetQueryObjectui64v"));
+            g_wg.ok = g_wg.genQueries && g_wg.beginQuery && g_wg.endQuery && g_wg.getUi && g_wg.getUi64;
+            if (g_wg.ok)
+                g_wg.genQueries(WindowGpuStats::kRing, g_wg.queries);
+            std::fprintf(stderr, "[WINGPU] timer queries %s\n", g_wg.ok ? "on" : "unavailable");
+        }
+#endif
+        return g_wg.ok;
+    }
+}
+
+void suikodenWindowGpuBegin()
+{
+    if (!windowGpuStatsOn())
+        return;
+    // Collect finished queries (never wait for one).
+    for (int i = 0; i < WindowGpuStats::kRing; ++i)
+    {
+        if (!g_wg.pending[i])
+            continue;
+        unsigned int available = 0;
+        g_wg.getUi(g_wg.queries[i], kGlQueryResultAvailable, &available);
+        if (!available)
+            continue;
+        unsigned long long ns = 0;
+        g_wg.getUi64(g_wg.queries[i], kGlQueryResult, &ns);
+        g_wg.nanoseconds += ns;
+        ++g_wg.measured;
+        g_wg.pending[i] = false;
+    }
+    ++g_wg.redraws;
+    const auto now = std::chrono::steady_clock::now();
+    const double seconds = std::chrono::duration<double>(now - g_wg.last).count();
+    if (seconds >= 2.0)
+    {
+        const double perMeasured = g_wg.measured ? g_wg.nanoseconds / 1e6 / static_cast<double>(g_wg.measured) : 0.0;
+        std::fprintf(stderr, "[WINGPU] redraws/s %.1f picture GPU ms/redraw %.3f GPU ms/s %.1f EASU runs/s %.1f kept/s %.1f pictures taken/s %.1f uploaded/s %.1f\n",
+                     g_wg.redraws / seconds, perMeasured, perMeasured * g_wg.redraws / seconds,
+                     (g_up.easuRuns - g_wg.easuRunsBefore) / seconds, (g_up.easuKept - g_wg.easuKeptBefore) / seconds,
+                     g_wg.takes / seconds, g_wg.uploads / seconds);
+        g_wg.redraws = g_wg.measured = g_wg.nanoseconds = g_wg.takes = g_wg.uploads = 0;
+        g_wg.easuRunsBefore = g_up.easuRuns;
+        g_wg.easuKeptBefore = g_up.easuKept;
+        g_wg.last = now;
+    }
+    const int slot = g_wg.next;
+    if (g_wg.pending[slot])
+        return; // ring full: this redraw is not measured
+    rlDrawRenderBatchActive();
+    g_wg.beginQuery(kGlTimeElapsed, g_wg.queries[slot]);
+    g_wg.open = true;
+}
+
+void suikodenWindowGpuEnd()
+{
+    if (!g_wg.open)
+        return;
+    rlDrawRenderBatchActive();
+    g_wg.endQuery(kGlTimeElapsed);
+    g_wg.open = false;
+    g_wg.pending[g_wg.next] = true;
+    g_wg.next = (g_wg.next + 1) % WindowGpuStats::kRing;
+}
+
+// The window loop took a new picture from the GPU renderer; uploaded = false when it repeated
+// the shown one byte for byte (tools/cmake/runtime-integration.cmake).
+void suikodenWindowGpuNoteTake(bool uploaded)
+{
+    if (!windowGpuStatsOn())
+        return;
+    ++g_wg.takes;
+    g_wg.uploads += uploaded ? 1u : 0u;
 }
