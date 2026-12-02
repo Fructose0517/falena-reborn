@@ -129,10 +129,16 @@
         <StackPanel>
           <CheckBox Name="HdInstall" FontWeight="SemiBold" Content="Install the HD texture pack" IsCheckedChanged="HdInstall_Changed"/>
           <TextBlock Name="HdHeading" Text="HD texture pack" FontWeight="SemiBold" IsVisible="False"/>
-          <DockPanel Name="HdSourceRow" Margin="26,8,0,0">
-            <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowsePack_Click"/>
-            <TextBox Name="HdSourceBox" FontSize="13" IsReadOnly="True"/>
-          </DockPanel>
+          <!-- Where the pack comes from: its author's link, or an archive the player has; either can be
+               picked again at any time (choosing a file does not lose the link). -->
+          <StackPanel Name="HdSourceRow" Margin="26,8,0,0">
+            <RadioButton Name="HdDownload" GroupName="hdsource" FontSize="13" IsChecked="True" IsCheckedChanged="HdSource_Changed"/>
+            <DockPanel Margin="0,4,0,0">
+              <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowsePack_Click"/>
+              <RadioButton Name="HdArchive" DockPanel.Dock="Left" GroupName="hdsource" FontSize="13" Content="Use an archive I already have:" Margin="0,0,10,0" IsCheckedChanged="HdSource_Changed"/>
+              <TextBox Name="HdSourceBox" FontSize="13" IsReadOnly="True" PlaceholderText="No archive chosen (.7z or .zip)"/>
+            </DockPanel>
+          </StackPanel>
           <TextBlock Name="HdStatus" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"/>
         </StackPanel>
       </Border>

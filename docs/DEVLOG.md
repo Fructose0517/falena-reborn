@@ -10294,3 +10294,11 @@ the same options, so it could only fail again. Now:
   on from the finished steps.
 - "Build the game" first checks that a ticked memory card import, Japanese disc image or chosen HD
   pack archive exists; if not, it stays on Options with the reason beside the buttons.
+- HD pack source (same test): after Browse the author's download could not be picked again (the
+  box only showed the archive). The source is now two choices under "Install the HD texture pack":
+  "Download from Panda_Venom's link (457 MB)" and "Use an archive I already have" with the path and
+  Browse; choosing a file picks the second, and either can be picked again at any time. With no link
+  in `hd-pack.json` only the archive choice shows. "Build the game" refuses the archive choice
+  without a file. Test switch `FALENA_SETUP_HD_ARCHIVE=<file>` picks an archive as Browse does
+  (screenshots of both states checked). The download label is a TextBlock: as a string, Avalonia
+  took the "_" of "Panda_Venom" for an access key and dropped it.

@@ -136,6 +136,7 @@ public partial class MainWindow : Window
         if (index == 2)
         {
             ShowHdPack();
+            HdTestArchive();
             if (string.IsNullOrEmpty(CardBox.Text))
             {
                 // PCSX2's default card; ticked only when it is there.
@@ -548,30 +549,52 @@ public partial class MainWindow : Window
         HdHeading.IsVisible = false;
         HdSourceRow.IsVisible = true;
         HdStatus.Margin = new Thickness(26, 6, 0, 0);
-        if (hdPackFile.Length > 0)
+        var canDownload = pack?.Url is { Length: > 0 };
+        HdDownload.IsVisible = canDownload;
+        // (a TextBlock: a string label would take the "_" of "Panda_Venom" for an access key)
+        HdDownload.Content = new TextBlock
         {
-            HdSourceBox.Text = hdPackFile;
-            HdStatus.Text = "Unpacked from this archive during the build.";
-        }
-        else if (pack?.Url is { Length: > 0 })
-        {
-            HdSourceBox.Text = pack.Author.Length > 0 ? $"Download from {pack.Author}'s link ({pack.Size / 1e6:0} MB)" : $"Download from its author's link ({pack.Size / 1e6:0} MB)";
-            HdStatus.Text = $"Version {pack.Version}, {pack.UnpackedSize / 1e9:0.0} GB once installed. Or Browse for the archive if you already have it.";
-        }
-        else
-        {
-            HdSourceBox.Text = "Choose the pack archive (.7z or .zip) with Browse";
-            HdStatus.Text = $"Download {pack?.File ?? "the pack"} from its author's page first: {pack?.Page ?? ""}";
-        }
+            Text = pack is { Author.Length: > 0 }
+                ? $"Download from {pack.Author}'s link ({pack.Size / 1e6:0} MB)" : $"Download from its author's link ({(pack?.Size ?? 0) / 1e6:0} MB)",
+        };
         if (!hdDefaultSet)
         {
             // Ticked by default when it can be downloaded; otherwise ticked by choosing an archive.
-            HdInstall.IsChecked = pack?.Url is { Length: > 0 };
+            HdInstall.IsChecked = canDownload;
+            HdDownload.IsChecked = canDownload;
+            HdArchive.IsChecked = !canDownload;
             hdDefaultSet = true;
+        }
+        HdSourceBox.Text = hdPackFile;
+        HdSourceRow.IsEnabled = HdInstall.IsChecked == true;
+        HdStatus.Text = HdArchive.IsChecked == true
+            ? (hdPackFile.Length > 0 ? "Unpacked from this archive during the build."
+               : canDownload ? "Choose the archive with Browse." : $"Download {pack?.File ?? "the pack"} from its author's page first, then choose it with Browse: {pack?.Page ?? ""}")
+            : $"Version {pack?.Version}, {(pack?.UnpackedSize ?? 0) / 1e9:0.0} GB once installed.";
+    }
+
+    // Test switch: FALENA_SETUP_HD_ARCHIVE=<file> picks an archive on the Options page as Browse does.
+    void HdTestArchive()
+    {
+        if (Environment.GetEnvironmentVariable("FALENA_SETUP_HD_ARCHIVE") is { Length: > 0 } file && hdPackFile.Length == 0)
+        {
+            hdPackFile = file;
+            HdArchive.IsChecked = true;
+            ShowHdPack();
         }
     }
 
-    void HdInstall_Changed(object? sender, RoutedEventArgs e) { }
+    void HdInstall_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (hdDefaultSet)
+            ShowHdPack();
+    }
+
+    void HdSource_Changed(object? sender, RoutedEventArgs e)
+    {
+        if (hdDefaultSet)
+            ShowHdPack();
+    }
 
     async void BrowsePack_Click(object? sender, RoutedEventArgs e)
     {
@@ -579,6 +602,7 @@ public partial class MainWindow : Window
         {
             hdPackFile = file;
             HdInstall.IsChecked = true;
+            HdArchive.IsChecked = true;
             ShowHdPack();
         }
     }
@@ -588,8 +612,8 @@ public partial class MainWindow : Window
     {
         if (HdInstalled || HdInstall.IsChecked != true)
             return null;
-        if (hdPackFile.Length > 0)
-            return hdPackFile;
+        if (HdArchive.IsChecked == true)
+            return hdPackFile.Length > 0 ? hdPackFile : null;
         return HdPack.Read()?.Url is { Length: > 0 } ? "default" : null;
     }
 
@@ -626,8 +650,13 @@ public partial class MainWindow : Window
             return jp.Length == 0
                 ? "Choose your Japanese disc image for the voices, or untick them."
                 : $"The Japanese disc image was not found: {jp}. Choose it with Browse, or untick the voices.";
-        if (HdInstall.IsChecked == true && !HdInstalled && hdPackFile.Length > 0 && !File.Exists(hdPackFile))
-            return $"The HD texture pack archive was not found: {hdPackFile}. Choose it with Browse, or untick the pack.";
+        if (HdInstall.IsChecked == true && !HdInstalled && HdArchive.IsChecked == true)
+        {
+            if (hdPackFile.Length == 0)
+                return "Choose the HD texture pack archive with Browse, pick the download, or untick the pack.";
+            if (!File.Exists(hdPackFile))
+                return $"The HD texture pack archive was not found: {hdPackFile}. Choose it with Browse, pick the download, or untick the pack.";
+        }
         return null;
     }
 
