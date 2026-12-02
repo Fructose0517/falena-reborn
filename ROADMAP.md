@@ -270,7 +270,7 @@ where possible. Each is opened from the user's GitHub account, after the user ap
 
 | Order | Fix | Ours today | Status |
 | --- | --- | --- | --- |
-| 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | todo |
+| 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | PR open: ran-j/PS2Recomp#445 (2026-12-02, from the fork `Fructose0517/PS2Recomp`, branch `fix-movz-movn-64bit`; DEVLOG "Upstream PR: MOVZ/MOVN"). When merged and the pin moves: drop `fix_r5900_movzn` |
 | 2 | PHMADH translation | `project.py` rewrite (still needed on `ccc1655`) | todo |
 | 3 | GS triangle coverage by the top-left rule, sprite edge fixes | `gs-parallel-raster.cmake` (DEVLOG "Upstream move: GS"; the grey lines) | todo |
 | 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | todo |

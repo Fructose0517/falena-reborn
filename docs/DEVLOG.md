@@ -10055,3 +10055,23 @@ match the walking speed, which was already halved per update (`fix_fps60_walk_sp
 modes reaches the results screen at the same time (`battle60-fix-m0-2555` / `-m1-2556`); the victory
 camera chose a different angle in the two runs. Not checked: cutscenes, the world map, and whether other
 callers pass a step other than exactly 1/30 (callers were logged in the field only).
+
+## Upstream PR: MOVZ/MOVN (2026-12-02)
+
+First of the fixes to offer upstream (ROADMAP "Fixes to offer upstream", user decision 2026-12-01).
+- Fork `Fructose0517/PS2Recomp` (made today), clone in `private/upstream/fork` (remote `upstream` =
+  ran-j/PS2Recomp, whose `main` is still our pin `ccc1655`), branch `fix-movz-movn-64bit`.
+- Change: `ps2xRecomp/src/lib/special_translator.cpp` emits `SET_GPR_U64(ctx, rd, GPR_U64(ctx, rs))`
+  instead of the 128-bit `SET_GPR_VEC` copy; tests in `ps2xTest` for the generated text and for the
+  emitted statements keeping rd's upper 64 bits.
+- Upstream's test suite (`ps2x_tests`, built on Windows with the pinned MSVC and our
+  `msvc-gcc-attributes.h` force-included, as upstream does not compile on MSVC as is): 519 of 525
+  pass with the branch, both new ones included; the same 6 fail on unchanged `main` (517 of 523: the
+  VU0 macro-mapping test and four GS parallel-drawing tests).
+- On our game: the branch's translator (Linux build, `private/upstream/fork-recomp`) recompiled the
+  ELF into `private/upstream/movz-check/out` with our recompile config; after `fix_generated_tree`
+  all 13,440 files equal `private/generated` byte for byte, and `fix_r5900_movzn` found 0 sites
+  (1,020 MOVZ/MOVN in the output).
+- Upstream PR #135 (June, open, no comments) has the same fix inside a 22-file change; ours is only
+  this part and says so. Opened as ran-j/PS2Recomp#445 after the user approved the text
+  (`private/upstream/pr-movz-movn.md`).
