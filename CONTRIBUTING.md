@@ -43,6 +43,7 @@ and fixed) is in [docs/DEVLOG.md](docs/DEVLOG.md); code comments cite its sectio
 | `patches/ps2recomp/` | The small committed patch series applied to the PS2Recomp checkout |
 | `address-lists/` | Function ranges of the boot ELF and its 17 overlays (see its README) |
 | `launcher/FalenaSetup/` | The WPF setup window (`FalenaRebornSetup.exe`) over `setup.ps1` |
+| `launcher/FalenaSetup.Core/` | The setup's logic without a window, for every system (`Platform.cs` holds what differs) |
 | `third_party/` | Vendored code from transformers-armada-recomp (VU1 JIT, SPU2 model) |
 | `tests/` | Python tests, IOP tests, the VU1 replay harness and other test executables |
 

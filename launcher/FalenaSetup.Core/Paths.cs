@@ -3,26 +3,28 @@ using System.Text.Json;
 
 namespace FalenaSetup;
 
-/// <summary>Where the project and its outputs are, and the state setup.ps1 keeps (.setup.json).</summary>
+/// <summary>Where the project and its outputs are, and the state the build script keeps (.setup.json).</summary>
 public static class Paths
 {
-    // The project folder: the first folder above the exe that holds setup.ps1 (under
-    // launcher\FalenaSetup\bin\... while developing, or the exe placed in a project copy); otherwise
+    // The project folder: the first folder above the exe that holds the build script (setup.ps1 or
+    // setup.sh: Platform; under launcher/FalenaSetup/bin/... while developing, or the exe placed in a project copy); otherwise
     // the install folder, where the released exe downloads the project's files (SourceDownload).
     public static readonly string Root = FindRoot() ?? InstallRoot;
 
-    // %LOCALAPPDATA%\Falena-Reborn\game; FALENA_SETUP_INSTALL_DIR overrides it (tests).
+    // %LOCALAPPDATA%\Falena-Reborn\game (~/.local/share/Falena-Reborn/game on Linux); FALENA_SETUP_INSTALL_DIR overrides it (tests).
     public static string InstallRoot => Environment.GetEnvironmentVariable("FALENA_SETUP_INSTALL_DIR") is { Length: > 0 } d
         ? d : Path.Combine(LocalData, "game");
     public static bool HasSource => File.Exists(SetupScript);
 
-    public static string SetupScript => Path.Combine(Root, "setup.ps1");
+    public static string SetupScript => Path.Combine(Root, Platform.Current.SetupScriptName);
     public static string StateFile => Path.Combine(Root, ".setup.json");
-    public static string GameExe => Path.Combine(Root, @"build\windows-runtime\ps2xRuntime\FalenaReborn.exe");
-    public static string PlayScript => Path.Combine(Root, @"tools\play.ps1");
-    public static string SavesFolder => Path.Combine(Root, @"private\game\mc0");
+    public static string GameExe => Path.Combine(Root, Platform.Current.GameExe);
+    public static string PlayScript => Path.Combine(Root, Platform.Current.PlayScript);
+    public static string SavesFolder => Path.Combine(Root, "private", "game", "mc0");
+    /// <summary>The game's boot ELF, extracted from the disc by the build.</summary>
+    public static string GameElf => Path.Combine(Root, "private", "game", "SLUS_212.91");
     // The player's files: settings.ini, textures\, movies\ (runtime/suikoden5_paths.h), and the
-    // installed game in game\. Was %LOCALAPPDATA%\Suikoden5-PC until 2026-11-26 (MigrateOldData).
+    // installed game in game\ (on Linux: $XDG_DATA_HOME, as setup.sh). Was %LOCALAPPDATA%\Suikoden5-PC until 2026-11-26 (MigrateOldData).
     // FALENA_SETUP_DATA_DIR overrides it (tests).
     public static string LocalData => Environment.GetEnvironmentVariable("FALENA_SETUP_DATA_DIR") is { Length: > 0 } d
         ? d : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Falena-Reborn");
@@ -56,9 +58,9 @@ public static class Paths
     // The game's settings.ini (runtime/suikoden5_settings.cpp); SUIKODEN_SETTINGS points elsewhere (tests).
     public static string SettingsFile => Environment.GetEnvironmentVariable("SUIKODEN_SETTINGS") is { Length: > 0 } s && s != "0"
         ? s : Path.Combine(LocalData, "settings.ini");
-    public static string HdTextures => Path.Combine(LocalData, @"textures\SLUS-21291\replacements");
+    public static string HdTextures => Path.Combine(LocalData, "textures", "SLUS-21291", "replacements");
 
-    public static bool GameBuilt => File.Exists(GameExe) && File.Exists(Path.Combine(Root, @"private\game\SLUS_212.91"));
+    public static bool GameBuilt => File.Exists(GameExe) && File.Exists(GameElf);
 
     public static string? SavedIso()
     {
@@ -80,7 +82,7 @@ public static class Paths
         if (Environment.GetEnvironmentVariable("FALENA_SETUP_INSTALL_DIR") is { Length: > 0 })
             return null;
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir != null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "setup.ps1")))
+            if (File.Exists(Path.Combine(dir.FullName, Platform.Current.SetupScriptName)))
                 return dir.FullName;
         return null;
     }

@@ -10170,3 +10170,36 @@ Windows, Linux and later macOS, which would also give RecompLauncher a Linux pro
 Checked: `--check-only` with and without a missing tool (cmake hidden from PATH: `@@MISSING` lines,
 the Fedora command, exit 2), a missing disc (`@@FAIL`, exit 1), and the terminal output without the
 variable. Not checked: a full build with the variable set.
+
+## Setup window: a core library (2026-12-01)
+
+Second step toward the cross-platform setup window: everything of `launcher/FalenaSetup/` but the
+WPF window moved to `launcher/FalenaSetup.Core/` (plain `net8.0`, builds on any system), which the
+WPF project references. The WPF window behaves as before on Windows.
+
+- Moved unchanged in substance: `Cli.cs` (the RecompLauncher modes), `Paths.cs`, `IsoCheck.cs`,
+  `SourceDownload.cs`, `HdPack.cs`, `SettingsIni.cs`, `LogCollector.cs`, `VulkanCheck.cs`. New:
+  `ProcessLines.cs` (the window's `PumpLines`, which `Cli` borrowed from `MainWindow`),
+  `SetupOptions.cs` (what a build run is asked; one place for `-Iso`/`--iso` etc.), `AppInfo.cs`
+  (version and `SourceRef` from the running exe, as CI stamps the exe, not the library).
+- `Platform.cs` holds what differs: the build script and its host (`setup.ps1` in Windows
+  PowerShell, `setup.sh` through `bash` so a missing executable bit does not matter), the game's
+  path (`build/windows-runtime/...FalenaReborn.exe`, `build/linux-runtime/...FalenaReborn`), the play
+  script, the build's Python, the Vulkan loader's names (`vulkan-1.dll`, `libvulkan.so.1`, the
+  MoltenVK names for later; a `DllImport` resolver picks one), system summary lines (registry on
+  Windows; `/etc/os-release`, `/proc/cpuinfo`, `lspci` or `/sys/class/drm` on Linux), and showing
+  files (Explorer and Notepad on Windows; the desktop's default program on Linux). macOS uses the
+  Linux one until the game builds there.
+- `SourceDownload` sets the executable bits from the archive's Unix modes on Linux (`setup.sh`
+  runs `tools/build-linux.sh` directly).
+- The RecompLauncher marker (`.prepared`) text is unchanged on Windows, so existing installs are not
+  rebuilt for this.
+- CI: a `core-linux` job builds the library on Ubuntu with warnings as errors.
+
+Checked on Linux (Fedora 45, a test console referencing the library): paths and `setup.sh`
+arguments; `--check-only` run through the platform's host with `FALENA_SETUP_MACHINE=1` (exit 0);
+the Vulkan check (RTX 4090 and llvmpipe, both meeting the requirements); `system.txt`; `Cli.Play` and
+`Cli.Prepare` with a missing disc (exit 3 and 2); `SourceDownload.Fetch` from a local `git archive`
+zip (`setup.sh`, `play.sh`, `tools/build-linux.sh` executable, `README.md` not). The WPF project
+builds (cross-compiled on Linux with `EnableWindowsTargeting`). Not checked: the WPF window on
+Windows, `Cli.Prepare` through a full build.

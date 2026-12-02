@@ -141,7 +141,7 @@ public partial class MainWindow : Window
     }
 
     // The version CI stamps from the release tag (FalenaSetup.csproj <Version>), e.g. "0.1.0".
-    static string AppVersion => typeof(MainWindow).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
+    static string AppVersion => AppInfo.ShortVersion;
 
     UIElement SideStep(int i, int active)
     {
@@ -279,7 +279,7 @@ public partial class MainWindow : Window
         using (var logFile = new StreamWriter(System.IO.Path.Combine(LogCollector.LogsFolder, $"tools-check-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log")))
         {
             logFile.WriteLine("Falena Reborn Setup: -CheckOnly");
-            (code, _) = await RunScript(new[] { "-CheckOnly" }, line =>
+            (code, _) = await RunScript(new SetupOptions { CheckOnly = true }, line =>
             {
                 logFile.WriteLine(line);
                 if (line.StartsWith("@@MISSING ", StringComparison.Ordinal))
@@ -621,22 +621,22 @@ public partial class MainWindow : Window
         stopping = false;
         buildStarted = DateTime.Now;
         clock.Start();
-        var args = new List<string> { "-Iso", isoPath, "-Jobs", jobs.ToString() };
         var card = CardBox.Text.Trim().Trim('"');
-        if (ImportSaves.IsChecked == true && card.Length > 0)
-            args.AddRange(new[] { "-ImportCard", card });
-        if (needsInstall)
-            args.Add("-InstallPrerequisites");
-        if (HdPackArgument() is { } hd)
-            args.AddRange(new[] { "-HdPack", hd });
-        if (JapaneseIsoArgument() is { } jp)
-            args.AddRange(new[] { "-JapaneseIso", jp });
+        var options = new SetupOptions
+        {
+            Iso = isoPath,
+            Jobs = jobs,
+            ImportCard = ImportSaves.IsChecked == true && card.Length > 0 ? card : null,
+            InstallPrerequisites = needsInstall,
+            HdPack = HdPackArgument(),
+            JapaneseIso = JapaneseIsoArgument(),
+        };
         string? failure = null;
         // Every line of this run also goes to logs\setup-<date>.log ("Collect logs").
         Directory.CreateDirectory(LogCollector.LogsFolder);
         using var logFile = new StreamWriter(System.IO.Path.Combine(LogCollector.LogsFolder, $"setup-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log"));
         logFile.WriteLine($"Falena Reborn Setup: -Iso \"{isoPath}\" -Jobs {jobs}{(needsInstall ? " -InstallPrerequisites" : "")}");
-        var (code, _) = await RunScript(args, line =>
+        var (code, _) = await RunScript(options, line =>
         {
             logFile.WriteLine(line);
             if (line.StartsWith("@@STEP ", StringComparison.Ordinal))
@@ -794,16 +794,11 @@ public partial class MainWindow : Window
         base.OnClosing(e);
     }
 
-    // setup.ps1 with FALENA_SETUP_MACHINE=1; every output line goes to onLine on the UI thread.
-    async Task<(int Code, string Output)> RunScript(IEnumerable<string> args, Action<string> onLine)
+    // The build script with FALENA_SETUP_MACHINE=1; every output line goes to onLine on the UI thread.
+    async Task<(int Code, string Output)> RunScript(SetupOptions options, Action<string> onLine)
     {
-        var info = new ProcessStartInfo("powershell.exe")
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = Paths.Root,
-        };
-        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.SetupScript }.Concat(args))
-            info.ArgumentList.Add(a);
+        var info = Platform.Current.ScriptStart(Paths.SetupScript, Platform.Current.SetupArguments(options));
+        info.WorkingDirectory = Paths.Root;
         info.Environment["FALENA_SETUP_MACHINE"] = "1";
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         void Forward(string? text)
@@ -817,86 +812,33 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            onLine("@@FAIL Windows PowerShell could not be started: " + ex.Message);
+            onLine($"@@FAIL {Platform.Current.ScriptHostName} could not be started: " + ex.Message);
             return (-1, "");
         }
-        if (args.Contains("-Iso"))
+        if (options.Iso != null)
             setup = process;
-        var pumps = Task.WhenAll(PumpLines(process.StandardOutput.BaseStream, Forward), PumpLines(process.StandardError.BaseStream, Forward));
+        var pumps = Task.WhenAll(ProcessLines.Pump(process.StandardOutput.BaseStream, Forward), ProcessLines.Pump(process.StandardError.BaseStream, Forward));
         await process.WaitForExitAsync();
         await pumps;
         return (process.ExitCode, "");
-    }
-
-    // The script's output mixes encodings: winget and Python write UTF-8, Windows PowerShell and
-    // MSVC the console's OEM code page (French "Remarque : inclusion..."). The console stays OEM
-    // (a UTF-8 console made CMake write a wrong /showIncludes prefix, so Ninja lost header
-    // dependencies; DEVLOG "Clean-PC install test"), and each line is decoded as UTF-8 when
-    // valid, else with the OEM code page.
-    static readonly System.Text.Encoding StrictUtf8 = new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true);
-    static System.Text.Encoding? oem;
-    static string DecodeLine(byte[] bytes, int count)
-    {
-        try
-        {
-            return StrictUtf8.GetString(bytes, 0, count);
-        }
-        catch (System.Text.DecoderFallbackException)
-        {
-            if (oem == null)
-            {
-                System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
-                oem = System.Text.Encoding.GetEncoding(System.Globalization.CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
-            }
-            return oem.GetString(bytes, 0, count);
-        }
-    }
-    internal static async Task PumpLines(Stream stream, Action<string?> onLine)
-    {
-        // Lines end at \n, \r\n or a lone \r (winget's progress), like StreamReader.ReadLine.
-        var buffer = new byte[8192];
-        var line = new MemoryStream();
-        var afterCr = false;
-        int read;
-        while ((read = await stream.ReadAsync(buffer)) > 0)
-        {
-            for (var i = 0; i < read; i++)
-            {
-                var b = buffer[i];
-                if (b == (byte)'\n' && afterCr)
-                {
-                    afterCr = false;
-                    continue;
-                }
-                afterCr = b == (byte)'\r';
-                if (b == (byte)'\n' || b == (byte)'\r')
-                {
-                    onLine(DecodeLine(line.GetBuffer(), (int)line.Length));
-                    line.SetLength(0);
-                }
-                else
-                    line.WriteByte(b);
-            }
-        }
-        if (line.Length > 0)
-            onLine(DecodeLine(line.GetBuffer(), (int)line.Length));
     }
 
     // --- 5. Ready ----------------------------------------------------------------------------------
 
     void Play_Click(object sender, RoutedEventArgs e)
     {
-        var info = new ProcessStartInfo("powershell.exe") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Paths.Root };
-        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.PlayScript })
-            info.ArgumentList.Add(a);
-        Process.Start(info);
+        var info = Platform.Current.ScriptStart(Paths.PlayScript, Array.Empty<string>());
+        info.WorkingDirectory = Paths.Root;
+        // (the play script writes the game's output to logs\ itself; nothing here reads it)
+        info.RedirectStandardOutput = info.RedirectStandardError = false;
+        Process.Start(info)?.Dispose();
         WindowState = WindowState.Minimized;
     }
 
     void Saves_Click(object sender, RoutedEventArgs e)
     {
         Directory.CreateDirectory(Paths.SavesFolder);
-        Process.Start(new ProcessStartInfo("explorer.exe", $"\"{Paths.SavesFolder}\"") { UseShellExecute = true });
+        Platform.Current.Open(Paths.SavesFolder);
     }
 
     void BrowseCard_Click(object sender, RoutedEventArgs e)
@@ -917,7 +859,7 @@ public partial class MainWindow : Window
         {
             var zip = LogCollector.Collect();
             LogsNote.Text = $"Saved: {System.IO.Path.GetFileName(zip)} on your Desktop. Attach it to your bug report.";
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+            Platform.Current.Reveal(zip);
         }
         catch (Exception ex)
         {
@@ -939,11 +881,11 @@ public partial class MainWindow : Window
                   + "&pc=" + Uri.EscapeDataString(PcText());
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Platform.Current.Open(url);
             if (zip != null)
             {
                 LogsNote.Text = $"Saved: {System.IO.Path.GetFileName(zip)} on your Desktop. Drag it into the report's Logs box in your browser.";
-                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{zip}\"") { UseShellExecute = true });
+                Platform.Current.Reveal(zip);
             }
         }
         catch (Exception ex)
@@ -958,28 +900,18 @@ public partial class MainWindow : Window
         return source == "v" + AppVersion ? AppVersion : $"{AppVersion} (source {(source.Length == 40 ? source[..10] : source)})";
     }
 
-    // Windows version, graphics card and processor, read without WMI (the form's "PC" field).
+    // The system, graphics card and processor (the form's "PC" field).
     string PcText()
     {
-        string windows = "Windows", cpu = "";
-        try
-        {
-            using var nt = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
-            int.TryParse(nt?.GetValue("CurrentBuild") as string, out var build);
-            windows = $"Windows {(build >= 22000 ? "11" : "10")} {nt?.GetValue("DisplayVersion")} (build {build})";
-            using var p0 = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
-            cpu = (p0?.GetValue("ProcessorNameString") as string ?? "").Trim();
-        }
-        catch { }
         var card = gpu?.Best?.Name ?? gpu?.Gpus.FirstOrDefault()?.Name ?? "";
-        return string.Join(", ", new[] { windows, card, cpu }.Where(t => t.Length > 0));
+        return string.Join(", ", new[] { Platform.Current.SystemName(), card, Platform.Current.CpuName() }.Where(t => t.Length > 0));
     }
 
     void Notices_Click(object sender, RoutedEventArgs e)
     {
         var notices = System.IO.Path.Combine(Paths.Root, "THIRD_PARTY_NOTICES.md");
         if (File.Exists(notices))
-            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{notices}\"") { UseShellExecute = true });
+            Platform.Current.OpenText(notices);
     }
 
     void Rebuild_Click(object sender, RoutedEventArgs e) => ShowPage(1);
@@ -987,7 +919,7 @@ public partial class MainWindow : Window
     // --- Japanese voices on the Ready page (tools/jp_voices.py; DEVLOG "Japanese voices") ---------
     // Built from the player's own Japanese disc in about 10 s; no rebuild of the game needed.
 
-    static string VoicesArchive => System.IO.Path.Combine(Paths.LocalData, @"voices\ja\GEN5_ADX.AFS");
+    static string VoicesArchive => System.IO.Path.Combine(Paths.LocalData, "voices", "ja", "GEN5_ADX.AFS");
     static bool VoicesBuilt => File.Exists(System.IO.Path.ChangeExtension(VoicesArchive, ".json")) && File.Exists(VoicesArchive);
     static bool VoicesOn => SettingsIni.Get("SUIKODEN_VOICES") == "ja";
     bool voicesBusy;
@@ -1014,11 +946,8 @@ public partial class MainWindow : Window
 
     async Task BuildVoices(string iso)
     {
-        // (setup's portable Python; .venv from builds before 2026-11-30)
-        var python = System.IO.Path.Combine(Paths.Root, @".tools\python\python.exe");
-        if (!File.Exists(python))
-            python = System.IO.Path.Combine(Paths.Root, @".venv\Scripts\python.exe");
-        if (!File.Exists(python))
+        var python = Platform.Current.BuildPythons(Paths.Root).FirstOrDefault(File.Exists);
+        if (python == null)
         {
             ShowVoices("Build the game first (its Python environment is missing).");
             return;
@@ -1030,7 +959,7 @@ public partial class MainWindow : Window
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Paths.Root,
         };
-        foreach (var a in new[] { "-I", System.IO.Path.Combine(Paths.Root, @"tools\jp_voices.py"), "build", "--jp-iso", iso, "--out", VoicesArchive })
+        foreach (var a in new[] { "-I", System.IO.Path.Combine(Paths.Root, "tools", "jp_voices.py"), "build", "--jp-iso", iso, "--out", VoicesArchive })
             info.ArgumentList.Add(a);
         var last = "";
         try

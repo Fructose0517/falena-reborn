@@ -1,12 +1,11 @@
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
-using System.Reflection;
 
 namespace FalenaSetup;
 
 /// <summary>
-/// The released exe comes alone: setup.ps1 and the build scripts it runs are downloaded from the
+/// The released exe comes alone: the build script (setup.ps1, setup.sh) and the scripts it runs are downloaded from the
 /// project's GitHub source archive into the install folder (Paths.InstallRoot). The archive holds
 /// only the project's own files (no game code or data); the game is built from the player's disc.
 /// </summary>
@@ -16,15 +15,7 @@ public static class SourceDownload
 
     // The source this exe was built from: CI stamps the tag (releases) or the commit (main builds)
     // as SourceRef (FalenaSetup.csproj); a local build takes main.
-    public static string Ref
-    {
-        get
-        {
-            var stamped = typeof(SourceDownload).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-                .FirstOrDefault(a => a.Key == "SourceRef")?.Value;
-            return string.IsNullOrWhiteSpace(stamped) ? "main" : stamped.Trim();
-        }
-    }
+    public static string Ref => AppInfo.SourceRef ?? "main";
 
     // FALENA_SETUP_SOURCE_URL overrides the archive (tests): an http(s) URL or a local .zip path.
     static string Url => Environment.GetEnvironmentVariable("FALENA_SETUP_SOURCE_URL") is { Length: > 0 } u
@@ -56,7 +47,7 @@ public static class SourceDownload
         else
         {
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd("FalenaRebornSetup/" + typeof(SourceDownload).Assembly.GetName().Version);
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("FalenaRebornSetup/" + AppInfo.Version);
             using var response = await http.GetAsync(Url, HttpCompletionOption.ResponseHeadersRead, cancel);
             if (!response.IsSuccessStatusCode)
                 throw new IOException($"{Url} answered {(int)response.StatusCode} {response.ReasonPhrase}.");
@@ -101,8 +92,13 @@ public static class SourceDownload
             }
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             entry.ExtractToFile(target, overwrite: true);
+            // The scripts' executable bits (setup.sh runs tools/build-linux.sh directly): from the
+            // archive's Unix mode, which GitHub's archives carry.
+            if (!OperatingSystem.IsWindows() && (entry.ExternalAttributes >> 16 & 0x49) != 0)
+                File.SetUnixFileMode(target, File.GetUnixFileMode(target) | UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute);
         }
-        if (!File.Exists(Path.Combine(root, "setup.ps1")))
-            throw new IOException("The downloaded archive has no setup.ps1.");
+        var script = Platform.Current.SetupScriptName;
+        if (!File.Exists(Path.Combine(root, script)))
+            throw new IOException($"The downloaded archive has no {script}.");
     }
 }

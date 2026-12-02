@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- The setup window (DEVLOG "Setup window"): a front end over setup.ps1. It holds no game
+  <!-- The setup window (DEVLOG "Setup window"): a front end over setup.ps1. Its logic is in
+       ../FalenaSetup.Core (DEVLOG "Setup window: a core library"). It holds no game
        code or data. CI (.github/workflows/setup-exe.yml) publishes it self-contained with the
        .NET 8 SDK; with only an older SDK, build with -p:TargetFramework=net6.0-windows. -->
   <PropertyGroup>
@@ -15,6 +16,10 @@
     <!-- The source the released exe downloads (SourceDownload.cs): CI passes the tag or commit. -->
     <SourceRef Condition="'$(SourceRef)' == ''"></SourceRef>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Everything but the window: launcher/FalenaSetup.Core (the same on every system). -->
+    <ProjectReference Include="..\FalenaSetup.Core\FalenaSetup.Core.csproj" />
+  </ItemGroup>
   <ItemGroup>
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>SourceRef</_Parameter1>

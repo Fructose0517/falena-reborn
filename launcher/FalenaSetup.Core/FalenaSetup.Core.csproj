@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The setup's logic without a window (DEVLOG "Setup window: a core library"): disc check,
+       source download, the build through setup.ps1 or setup.sh, the windowless RecompLauncher modes
+       (Cli.cs), the GPU check, logs and settings.ini. Plain net8.0, so it builds on every system;
+       what differs between them is in Platform.cs. The windows (launcher/FalenaSetup, WPF) reference it. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FalenaSetup</RootNamespace>
+  </PropertyGroup>
+</Project>

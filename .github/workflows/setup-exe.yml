@@ -17,6 +17,18 @@ permissions:
   contents: write   # (the release on a tag)
 
 jobs:
+  # The setup's logic builds without Windows too (launcher/FalenaSetup.Core; DEVLOG "Setup window:
+  # a core library"): kept that way for the coming Linux and macOS window.
+  core-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Build FalenaSetup.Core
+        run: dotnet build launcher/FalenaSetup.Core/FalenaSetup.Core.csproj -c Release -warnaserror
+
   build:
     runs-on: windows-latest
     steps:
