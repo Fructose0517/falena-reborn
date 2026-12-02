@@ -18,7 +18,8 @@
 #                    that test directly (8:0 map select, 6:5 movie test, 7:2 battle viewer...);
 #                    skips the intro with one Start press, STEPS then run in the test
 #   --warp A:M       MAP test warp: area A, map M of private/notes/debugmenu/maps.txt (e.g.
-#                    32:0 Lordlake outside, 53:0 headquarters); STEPS then run on that map
+#                    32:0 Lordlake outside, 53:0 headquarters); STEPS then run on that map.
+#                    Both need a development build; a run whose debug room never opened exits 3
 #   --ee             EE sampler              --iop             IOP sampler
 #   --ee-watch A,B   EE words to print       --iop-watch A,B   IOP words to print
 #   --trace A,B      call tracer             --vram S,S        VRAM dumps at seconds
@@ -290,9 +291,18 @@ if ((${#bmps[@]})); then python3 -I "$root/tools/bmp2png.py" "${bmps[@]}" && rm 
 err="$out/stderr.log"
 echo "== $out"
 echo "missing targets: $(grep -c 'missing-target' "$err" || true)  unhandled RPC: $(grep -c 'trace:unhandled' "$err" || true)"
+# --warp / --debug-room work only in a development build; without it the steps ran on the title
+# screen's menu (refl-warp9-ws1-2442: CONTINUE selected, no warp).
+debug_room_missed=0
+if ((debug_room)) && ! grep -aq '\[DEBUGROOM\]' "$err"; then
+    debug_room_missed=1
+    echo "probe: the debug room did not open (no [DEBUGROOM] line): the steps ran on the title screen. Is the build a development build (FALENA_DEV, build-windows.ps1 -Dev)?" >&2
+fi
 grep -h 'warning\|Error' "$err" | cut -c1-160 | sort | uniq -c | sort -rn | head -5 || true
 grep 'EESAMPLE\] n=' "$err" | tail -1 | cut -c1-200 || true
 grep '\[PROFILE\]' "$err" | head -50 || true
 grep 'watch\|EESAMPLE\]   io' "$err" | sed 's/\[[A-Z]*SAMPLE\]   //' | tail -4 || true
 ls "$out" | grep -E '\.png$' | tr '\n' ' ' || true
 echo
+# A debug-room run whose room never opened is a failed run (sweeps check the exit status).
+if ((debug_room_missed)); then exit 3; fi

@@ -9546,8 +9546,8 @@ instead of at creation, so states made before the fix are right too. With that s
 rows 0-1 over the same screen rows as 4:3 (t 0 to 0.0232 at Q 0.0232; refl-state-ws1-2440 against
 refl-state-ws0-2441), and the guard's, the characters' and the door's mirror images start at their
 feet as in the clip. A freshly loaded map is the same case now (the quad is always made at 15.125).
-The debug warp could not be rerun: with a save on the card the title opens on CONTINUE and the
-route misses the debug room (refl-warp9-ws1-2442).
+The debug warp could not be rerun: the debug room did not open in refl-warp9-ws1-2442 (the cause
+given here first, a save on the card, was wrong: see "Debug warp: a run that missed the room").
 
 **Darker areas in the carpet hall (user report, same day): the original look.** In the long carpet
 hall (user state `private/states/user-palace-hall.state`) darker blocks slide over the floor while
@@ -9950,3 +9950,25 @@ file. With the game: `runlock-waiter-2495` waited 11 s for `runlock-untracked-24
 `runlock-first-2496`, printing its label. All four runs wrote their captures with no missing
 target. Not checked: `smoke.sh` with the lock (its inner runs rely on the same variable as the
 nested test).
+
+## Debug warp: a run that missed the room (2026-12-02)
+
+`refl-warp9-ws1-2442` (`--warp 2:9`, widescreen, GS recording) ended on the title screen with
+CONTINUE selected, and the note in "Palace floor reflection" blamed the save on the memory card.
+That was wrong: the same command with saves on the card reaches the palace map now
+(`warp-check-ws1-2499`), as do `--warp 33:0` (`warp-check-2498`) and `--warp 32:0`
+(`warp-check-2503`).
+
+What 2442 shows: no `[DEBUGROOM]` line at all, so `debugRoomPoll` never switched the main loop
+(the title's own `[TITLE]` lines appear, which a working warp never reaches), and the route's DOWN
+and Circle presses went to the title menu. The poll can only miss the title by not being asked:
+the main loop state (0x6E9218) goes 1, 4, 5 (intro and title fade), then 6 about 2.5 s after the
+Start press and stays there, also with keys pressed during the fade (`title-state-2500`,
+`title-early-keys-2501`). The main build folder stayed a development build that morning (the
+other session ran no configure, only an incremental rebuild at 10:44) and no other game ran at
+10:29. Not reproduced; the cause is unknown.
+
+`tools/probe.sh` now says so instead of leaving a capture of the title: a `--warp` or
+`--debug-room` run without a `[DEBUGROOM]` line prints "the debug room did not open ... Is the
+build a development build" and exits with status 3, so a sweep over maps sees the failure
+(`droom-miss-check-2502`, `--debug-room 0`: exit 3; `warp-check-2503`: exit 0).
