@@ -160,9 +160,22 @@ step "Fetching the recompiler and the GPU renderer"
 run "Fetching the sources" "$venv_python" tools/project.py bootstrap
 
 tools="$root/build/linux-tools"
-if [[ ! -x "$tools/ps2xRecomp/ps2_recomp" ]]; then
+# Recompiled code from another PS2Recomp revision (ps2recomp-revision.txt moved; bootstrap has just
+# moved the checkout): its recompiler and code are from the old revision, and the game build refuses
+# that code. Rebuild the recompiler, then recompile below (as setup.ps1 does).
+old_code=0
+if [[ -f private/generated/provenance.json ]]; then
+    pin="$(tr -d '[:space:]' < ps2recomp-revision.txt)"
+    built="$("$venv_python" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("upstream", ""))' \
+        private/generated/provenance.json)"
+    [[ "$built" == "$pin" ]] || old_code=1
+fi
+if ((old_code)) || [[ ! -x "$tools/ps2xRecomp/ps2_recomp" ]]; then
     step "Building the recompiler"
     run "Building the recompiler" tools/build-linux.sh --stage tools --jobs "$jobs"
+fi
+if ((old_code)); then
+    rm -rf private/generated private/generated-ovl
 fi
 if [[ ! -f private/game/disc-manifest.json ]]; then
     step "Checking and extracting your disc"
