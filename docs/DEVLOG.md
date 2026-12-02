@@ -9341,6 +9341,149 @@ with the user's settings (60 fps mode, frame interpolation, `SUIKODEN_FPS=1`): 5
 The cutscene with the drop was not reached; it needs the place it starts. Compare the Queen's
 audience (ROADMAP Known issues): VU1 work about 3.8x the usual there.
 
+## Setup: Visual Studio Installer exit code 87 (2026-12-02)
+
+Two player reports the same day, on different PCs: RecompLauncher (Windows 11 26H2, Ryzen 7 8700G,
+RTX 4080 SUPER: "every update released in the last few days has also failed") and GitHub issue #7
+(Windows 10 22H2, Ryzen 9 7950X3D, the reporter of "Setup stopped on two Visual Studio installs",
+now on v0.2.5). Both: the tools check lists "Visual Studio: C++ 14.51 and CMake tools (added to
+Visual Studio Build Tools 2026)", then `The Visual Studio Installer could not add the C++ parts (exit
+code 87).` So v0.2.4's fix let issue #7's PC through the check, and this is the next step.
+
+**Cause.** `Add-VisualStudioParts` (setup.ps1, the "vs-modify" path for a Visual Studio 2026 that
+lacks the pinned toolset or the CMake tools) ran the installed
+`Installer\setup.exe modify --installPath ... --passive --wait --norestart --add ...`. `--wait` is
+an option of the downloaded bootstrapper (`vs_BuildTools.exe`, which winget's install uses), not of
+the installed setup.exe: it stops at once, its log `%TEMP%\dd_installer_*.log` says `Warning:
+Failed to parse the command line arguments: L'option 'wait' est inconnue` and `Closing the installer
+with exit code 87`. Every PC on this path failed. It was never run before release: the development
+PC has the parts, and the sandbox runs install Build Tools 2026 from scratch with winget.
+
+**Fix.** No `--wait` (Start-Process -Wait waits for the installer). Also, since vswhere `-all` lists
+unfinished instances too: `Find-ModifiableVisualStudio` takes only an instance that is complete,
+needs no restart and whose folder exists; an unfinished one stops the check with what to do
+(restart the PC, or Repair/Uninstall it in the Visual Studio Installer) instead of a second Build
+Tools install into the same folder. When the installer fails, its warning and error lines from
+`dd_installer_*.log` go into setup's log.
+
+**Evidence** (setup-vs-modify-87-01, `result.txt`): on the development PC (installer 4.10.30), the
+v0.2.5 arguments give exit 87 and the "unknown option 'wait'" line; without `--wait` the same
+command line parses (it then stops with 5007, as expected for a path with no instance, unelevated).
+`test-vs2026.ps1` runs setup.ps1's new functions against faked vswhere instances under StrictMode
+Latest: no instance gives a fresh Build Tools install; a complete one (with or without an
+`isComplete` field) is modified; incomplete, restart-pending or missing-folder ones stop with the
+message; an incomplete one listed before a complete one is skipped.
+
+**Clean-PC run with the players' starting point** (sandbox-vs-modify-run16: `runner.ps1`,
+`runner.log`, `vswhere-before/after.json`, the installer's `dd_*.log`). Build Tools 2026 installed
+with only `VC.Tools.x86.x64` (no `VC\Tools\MSVC\14.51.*`, no CMake tools); setup.ps1's own functions
+then: `Find-VisualStudio` none, `Find-ModifiableVisualStudio` the BuildTools folder. The v0.2.5
+arguments give exit 87 with "L'option 'wait' est inconnue", as in both reports; the fixed
+`Add-VisualStudioParts` returns after 48 s with no installer process left, and the re-check finds
+`18\BuildTools` with toolset 14.51.36231 and CMake. Not run: the game build after it (run 14 covers a
+build on a Build Tools 2026 with these parts), a Visual Studio IDE edition (Community/Professional)
+instead of the Build Tools, and the unfinished-instance messages on a real unfinished install.
+
+**Second part: as transformers-armada-recomp repairs Visual Studio** (user decision 2026-12-02,
+after comparing with its `tools/setup_common.ps1`: `Install-VsCppTools`, `Get-VsToRepair`,
+`Test-WindowsSdk`). Run 16 showed one more gap: the modify added 14.51 and CMake but **no Windows
+SDK** (none of the `Windows1xSDK` packages in its `dd_installer_elevated_*.log`), so a player starting
+from the bare C++ tools would have stopped next at CMake's compiler test. Now:
+- `Get-FalenaVsComponents` (toolchain.ps1) takes the product: `Workload.VCTools` exists only in the
+  Build Tools; Community/Professional/Enterprise get `Workload.NativeDesktop`. Both also get
+  `Component.Windows11SDK.26100` (the development PC's SDK, new `SdkComponent`), and the modify
+  passes `--includeRecommended` like the winget override (in the IDE editions the x64 compiler is a
+  recommended part of the workload).
+- `Test-FalenaWindowsSdk`: `windows.h`, x64 `kernel32.lib` and `ucrt.lib` of a 10.x SDK. The tools
+  check needs it; an install with the toolset but no SDK gets the parts added to that same install,
+  and the re-check after installing needs it too.
+- `Find-VisualStudioToRepair`: a finished 2026 install first ("modify"), else an unfinished one,
+  which `setup.exe resume --installPath` finishes before the modify. Only an install waiting for a
+  restart, or whose folder is gone, stops the check with what to do.
+- Windows' permission question declined (Start-Process -Verb RunAs throws): a message saying so.
+- `Write-VisualStudioFindings` writes every 2026 install (product, complete, restart, folder) and
+  whether an SDK is there into setup's log when Visual Studio needs work.
+On the development PC's installer, `resume --installPath ... --passive --norestart` and a modify with
+`Workload.NativeDesktop --includeRecommended` both parse ("Parsed command line options", 5007 for the
+path with no instance). setup-vs-modify-87-02 (`test-vs-repair.ps1`, `result.txt`): setup.ps1 parses
+with 0 errors; with faked instances under StrictMode Latest, a complete Build Tools or Community is
+modified with VCTools or NativeDesktop, an incomplete one is resumed then modified, a complete one is
+preferred to an incomplete one, restart-pending and folder-gone ones stop with their message, and the
+SDK case modifies the install with the toolset; `Test-FalenaWindowsSdk` is false for headers only,
+true with the x64 libraries, and true on the development PC.
+
+**Clean-PC runs of the repair** (sandbox-vs-repair-run17, sandbox-vs-repair-run18: `runner.ps1`,
+`runner.log`, vswhere JSON per phase, the installer's `dd_*.log`).
+- Run 17 interrupted a Build Tools 2026 install (installer processes killed 27 s after the instance
+  appeared: complete False, MSVC 14.52 present, no SDK). `setup.ps1 -CheckOnly` lists "Visual
+  Studio: finish installing Visual Studio Build Tools 2026, add C++ 14.51, CMake tools and Windows
+  SDK". `-InstallPrerequisites` then ran `resume`, which stopped with **exit 1618**
+  (AnotherInstallationRunning: the pre-check "Your machine is busy installing a program other than
+  Visual Studio", in `dd_installer_elevated_*.log`): the killed install left Windows Installer busy.
+  The Community install started next failed with 1618 too. Setup's message then gave only the
+  exit code, since the reason was in the elevated log it did not read. Fixed: setup waits (up to 15
+  minutes) while Windows Installer's `Global\_MSIExecute` is held, retries a 1618 up to 3 times
+  10 s apart, reads every `dd_installer*.log` written since the start (elevated one included), and
+  for 1618 says to wait for the other install or restart the PC.
+- Run 18, same functions after the fix: Community 2026 installed with no workload, then
+  `Add-VisualStudioParts` (modify with `Workload.NativeDesktop`, `--includeRecommended`) added MSVC
+  14.51.36231, CMake and SDK 10.0.26100 in 7.4 minutes; `Get-FalenaVsInstances` finds Community
+  with toolset 14.51.36231 and CMake, `Test-FalenaWindowsSdk` True. A Build Tools install
+  interrupted the same way was then resumed and modified in 3.1 minutes (complete True, 14.51 and
+  CMake), and `setup.ps1 -CheckOnly` lists only Git and Python. In this run the busy check found
+  Windows Installer free after the cut (an msiexec process existed, the mutex was not held) and no
+  1618 happened, so the wait and the retry are still not shown on a real 1618.
+
+**Whole setup, as the reports had it** (sandbox-setup-space-run20: `runner.ps1`, `runner.log`,
+`prepare.out`). A clean sandbox with Build Tools 2026 holding only `VC.Tools.x86.x64` (no 14.51, no
+CMake tools, no SDK). Windows Installer's `Global\_MSIExecute` was held for the first 90 s. Then
+RecompLauncher's call: the run-15 setup exe with
+`--prepare --iso="C:\falena\in\Suikoden V.iso" --build-tools --hd-pack`,
+`RECOMPLAUNCHER_DATA=C:\Recomp Library\falena-reborn\recompdata` (a space, like the
+`E:\Games\Recomp Library\...` report) and this tree as the source zip. Setup printed "Windows
+Installer is busy with another installation: waiting for it to finish", then ran the modify
+(`VCTools`, `VC.CMake.Project`, `VC.14.51.x86.x64`, `Windows11SDK.26100`, `--includeRecommended`).
+The re-check found MSVC 14.51.36231, and the Visual Studio step took 25 minutes with the wait.
+The patch check passed in the folder with the space (`Applied 0001-iop-cdvdfsv-search-file.patch`).
+The HD pack was installed (7654 files), and the game linked: `FalenaReborn.exe` and `.prepared`
+present, "Done" at 59:01. Run 19 before it tested nothing, because of two mistakes in its runner:
+the disc path was not quoted, and the host's `tail -f` locked `runner.log`. Still not shown: a
+real 1618 retry, a declined permission prompt, and a restart-pending install.
+
+## Patch check: a folder with a space (2026-12-02)
+
+RecompLauncher report (v0.2.5, Windows 11 Pro 26H2, Ryzen 7 7800X3D, RTX 5070 Ti: the PC of "Setup
+stopped at the patch check"), game folder `E:\Games\Recomp Library\falena-reborn\recompdata\game`:
+"Building the game" stopped with `git apply 0001-iop-cdvdfsv-search-file.patch failed on the pinned
+PS2Recomp files:` and `error: <file>: No such file or directory` for every file the series touches,
+then `PS2Recomp does not match patches/ps2recomp`. v0.2.5's change did its job: it showed Git's
+message, where v0.2.4 showed only the clean-up's `Remove-Item ... in use`.
+
+**Cause.** `Test-PatchSeries` (`tools/build-windows.ps1`) writes each pristine file with
+`cmd /c "git -c safe.directory=$gitSource -C "$source" show <rev>:<path> > "<target>" 2>nul"`. The
+safe.directory value was not quoted: with a space in the path cmd split it, Git took the rest
+("Library/...") as its command (`git: 'space' is not a git command` in the reproduction), every
+`git show` failed, `2>nul` hid it, the empty placeholders were removed as "files the series
+creates", and `git apply` found none of the files. In every release since v0.1.0; the development
+PC, the sandbox (`C:\Users\WDAGUtilityAccount\...`) and every earlier report had no space in the path.
+So the v0.2.4 report's hidden cause was most likely this, not the CRLF series guessed in "Setup
+stopped at the patch check" (that fix stays: it was a real failure too).
+
+**Fix.** The value is quoted. `git show`'s stderr goes to a file; a failure for a file the series
+does not create (`new file mode` in the patch) stops the check with Git's message instead of being
+taken for a new file. No other `cmd /c` in the scripts; the other git calls pass the value as one
+PowerShell argument.
+
+**Evidence** (patch-check-space-01): `repro.ps1`, a one-file repository under `falena space test\Recomp
+Library\...`: the v0.2.5 command line exits 1 with `git: 'space' is not a git command` and writes
+nothing; quoted, it writes the pristine file. `test-check.ps1` (`result-check.txt`): a game folder
+`%TEMP%\falena space test\Recomp Library\game` with a clone of the pinned PS2Recomp plus the real
+series (12 files changed) and build-windows.ps1 cut after the check: v0.2.5's file prints the
+player's list exactly (`ps2xIOP/CMakeLists.txt`, `iop_cdvd.cpp`, ...: No such file or directory),
+the fixed file passes. Not run: a whole setup from a folder with a space (the later steps already
+quote their paths, but none was run there).
+
+
 ## Palace floor reflection: widened twice (2026-12-02, fix)
 
 The user sent a let's play clip of the same palace hall (PCSX2 or PS2, 4:3): there the

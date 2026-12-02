@@ -11,6 +11,9 @@ $FalenaToolchain = [pscustomobject]@{
     # MSVC toolset major.minor (cl 19.51); Enter-VsDevShell -vcvars_ver picks it.
     MsvcToolset   = "14.51"
     MsvcComponent = "Microsoft.VisualStudio.Component.VC.14.51.x86.x64"
+    # The Windows SDK the development PC builds with (10.0.26100). Without any SDK CMake's compiler
+    # test fails ("No CMAKE_C_COMPILER could be found"): setup adds it with the parts above.
+    SdkComponent  = "Microsoft.VisualStudio.Component.Windows11SDK.26100"
     # Visual Studio Build Tools 2026 (18.x) through winget; the bootstrapper always installs the
     # channel's current release, so the toolset component above is what pins the compiler.
     BuildToolsId  = "Microsoft.VisualStudio.BuildTools"
@@ -27,10 +30,31 @@ $FalenaToolchain = [pscustomobject]@{
     }
 }
 
-function Get-FalenaVsComponents {
-    # What setup installs or adds: the C++ workload, CMake tools and the pinned toolset.
-    @("Microsoft.VisualStudio.Workload.VCTools", "Microsoft.VisualStudio.Component.VC.CMake.Project",
-      $FalenaToolchain.MsvcComponent)
+function Get-FalenaVsComponents([string]$ProductId = "Microsoft.VisualStudio.Product.BuildTools") {
+    # What setup installs or adds: the C++ workload, CMake tools, the pinned toolset and the Windows SDK.
+    # The C++ workload has another name in each edition: VCTools exists only in the Build Tools,
+    # NativeDesktop ("Desktop development with C++") in Community, Professional and Enterprise
+    # (DEVLOG "Setup: Visual Studio Installer exit code 87").
+    $workload = if ($ProductId -eq "Microsoft.VisualStudio.Product.BuildTools") { "Microsoft.VisualStudio.Workload.VCTools" }
+                else { "Microsoft.VisualStudio.Workload.NativeDesktop" }
+    @($workload, "Microsoft.VisualStudio.Component.VC.CMake.Project", $FalenaToolchain.MsvcComponent,
+      $FalenaToolchain.SdkComponent)
+}
+
+function Test-FalenaWindowsSdk {
+    # Whether a Windows 10/11 SDK the build can use is installed: its headers and x64 libraries.
+    $roots = @(${env:ProgramFiles(x86)}, $env:ProgramFiles) | Where-Object { $_ } | ForEach-Object { Join-Path $_ "Windows Kits\10" }
+    foreach ($root in $roots) {
+        $include = Join-Path $root "Include"
+        if (-not (Test-Path -LiteralPath $include)) { continue }
+        foreach ($version in @(Get-ChildItem -LiteralPath $include -Directory -Filter "10.*" -ErrorAction SilentlyContinue)) {
+            $lib = Join-Path $root "Lib\$($version.Name)"
+            if ((Test-Path -LiteralPath (Join-Path $version.FullName "um\windows.h")) -and
+                (Test-Path -LiteralPath (Join-Path $lib "um\x64\kernel32.lib")) -and
+                (Test-Path -LiteralPath (Join-Path $lib "ucrt\x64\ucrt.lib"))) { return $true }
+        }
+    }
+    return $false
 }
 
 function Get-FalenaVsInstances {

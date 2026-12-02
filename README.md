@@ -92,7 +92,8 @@ Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in t
 (about 22 MB), always the same version and used only by the build: a Python already on the PC is
 left alone. Every PC builds the game with the same
 C++ compiler version (MSVC 14.51), the one the game is tested with: if you already have Visual
-Studio 2026, setup only adds that compiler to it. Git comes as a portable copy in the game's
+Studio 2026 (Build Tools or Community/Professional/Enterprise), setup only adds that compiler,
+the CMake tools and the Windows SDK to it, and finishes an install that was interrupted. Git comes as a portable copy in the game's
 folder, used only by the build. It asks first.
 
 ## Installing

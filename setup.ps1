@@ -10,7 +10,7 @@
        portable copy in .tools\mingit when the PC has none, Python always as this project's own
        portable copy in .tools\python (the pinned version; the PC's Python is not used), Visual
        Studio with winget (Build Tools is several GB; an existing 2026 install only gets the missing
-       parts added). Without it the script says what to install and stops.
+       parts added, the Windows SDK included, and an interrupted one is finished first). Without it the script says what to install and stops.
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
        the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
        recompiles the game's code from the shipped address lists (address-lists\) and builds
@@ -247,25 +247,157 @@ function Find-VisualStudio {
     $instance = Find-FalenaVisualStudio
     if ($instance) { return $instance.Path } else { return $null }
 }
-function Find-ModifiableVisualStudio {
-    # A Visual Studio 2026 (18) install that only lacks some of the parts: the installer adds them
-    # instead of a second install.
-    # (any 2026 instance, with or without C++ tools: a second Build Tools install would collide)
+function Get-VisualStudio2026 {
+    # Every Visual Studio 2026 (18) instance, finished or not (vswhere -all also lists installs that
+    # failed or wait for a restart), with what the installer needs to know to repair it.
     $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-    if (-not (Test-Path $vswhere)) { return $null }
-    $path = @(& $vswhere -all -products * -version "[18.0,19.0)" -property installationPath | Select-Object -First 1)
-    if ($path -and $path[0]) { return $path[0] } else { return $null }
-}
-function Add-VisualStudioParts([string]$path) {
-    $installer = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\setup.exe"
-    $arguments = @("modify", "--installPath", "`"$path`"", "--passive", "--wait", "--norestart")
-    foreach ($component in Get-FalenaVsComponents) { $arguments += @("--add", $component) }
-    # (the installer needs administrator rights: Windows asks, as for winget's install)
-    $process = Start-Process $installer -ArgumentList $arguments -Verb RunAs -Wait -PassThru
-    # (3010: done, a restart is recommended)
-    if ($process.ExitCode -ne 0 -and $process.ExitCode -ne 3010) {
-        Fail "The Visual Studio Installer could not add the C++ parts (exit code $($process.ExitCode))."
+    if (-not (Test-Path $vswhere)) { return @() }
+    $json = & $vswhere -all -products * -version "[18.0,19.0)" -format json
+    if (-not $json) { return @() }
+    # (piped from a variable so that the JSON array is enumerated: DEVLOG "Setup stopped on two
+    # Visual Studio installs")
+    $parsed = $json | Out-String | ConvertFrom-Json
+    $parsed | ForEach-Object {
+        $p = $_.PSObject.Properties
+        [pscustomobject]@{
+            Path           = $_.installationPath
+            Name           = if ($p['displayName']) { $_.displayName } else { "Visual Studio 2026" }
+            ProductId      = if ($p['productId']) { $_.productId } else { "" }
+            Version        = if ($p['installationVersion']) { $_.installationVersion } else { "" }
+            Complete       = -not ($p['isComplete'] -and $_.isComplete -eq $false)
+            RebootRequired = [bool]($p['isRebootRequired'] -and $_.isRebootRequired)
+            Exists         = [bool]($_.installationPath -and (Test-Path -LiteralPath $_.installationPath))
+        }
     }
+}
+function Find-VisualStudioToRepair([string]$path = "") {
+    # The Visual Studio 2026 install the installer can complete (as transformers-armada-recomp does),
+    # instead of a second Build Tools install that would collide with it, or $null:
+    #   - a finished one ("modify": add the parts; first, it needs nothing else);
+    #   - an unfinished one, after a failed or interrupted install ("resume" finishes it, then
+    #     "modify"). The installer refuses "modify" on it (DEVLOG "Setup: Visual Studio Installer
+    #     exit code 87").
+    # One waiting for a restart, or whose folder is gone, is left to Assert-NoUnfinishedVisualStudio.
+    # With -path: that install only (the one with the toolset that lacks the Windows SDK).
+    $all = @(Get-VisualStudio2026 | Where-Object { $_.Exists -and -not $_.RebootRequired -and (-not $path -or $_.Path -eq $path) })
+    $pick = @($all | Where-Object { $_.Complete } | Select-Object -First 1)
+    $action = "modify"
+    if (-not $pick) {
+        $pick = @($all | Where-Object { -not $_.Complete } | Select-Object -First 1)
+        $action = "resume"
+    }
+    if (-not $pick) { return $null }
+    $vs = $pick[0]
+    return [pscustomobject]@{ Path = $vs.Path; Name = $vs.Name; ProductId = $vs.ProductId; Action = $action }
+}
+function Assert-NoUnfinishedVisualStudio {
+    # A Visual Studio 2026 install that neither "modify" nor "resume" can complete: a second Build
+    # Tools install (same folder) cannot go on either, so say what the player has to do.
+    $unfinished = @(Get-VisualStudio2026 | Where-Object { $_.RebootRequired -or -not $_.Exists } | Select-Object -First 1)
+    if (-not $unfinished) { return }
+    $vs = $unfinished[0]
+    if ($vs.RebootRequired) {
+        Fail "$($vs.Name) is waiting for a restart of the PC to finish installing. Restart the PC, then run setup again."
+    }
+    Fail ("$($vs.Name) is listed by the Visual Studio Installer but its folder ($($vs.Path)) is gone. Open the " +
+        "Visual Studio Installer, choose More > Uninstall on it, then run setup again.")
+}
+function Write-VisualStudioFindings {
+    # Every Visual Studio 2026 install and the Windows SDK, into setup's log.
+    $all = @(Get-VisualStudio2026)
+    if (-not $all) { Write-Host "Visual Studio 2026: none found" }
+    foreach ($vs in $all) {
+        Write-Host ("Visual Studio 2026: {0} {1} ({2}) at {3}: complete {4}, restart needed {5}, folder exists {6}" -f
+            $vs.Name, $vs.Version, $vs.ProductId, $vs.Path, $vs.Complete, $vs.RebootRequired, $vs.Exists)
+    }
+    Write-Host "Windows SDK: $(if (Test-FalenaWindowsSdk) { 'found' } else { 'none usable' })"
+}
+function Show-VisualStudioInstallerErrors([datetime]$since) {
+    # The installer's own reason, from its logs in %TEMP% into setup's log: dd_installer_*.log (the
+    # command line) and dd_installer_elevated_*.log (the install itself, e.g. its pre-check
+    # "AnotherInstallationRunning").
+    $logs = @(Get-ChildItem $env:TEMP -Filter "dd_installer*.log" -ErrorAction SilentlyContinue |
+        Where-Object { $_.LastWriteTime -ge $since.AddSeconds(-5) } | Sort-Object LastWriteTime)
+    if (-not $logs) {
+        Write-Host "The Visual Studio Installer's logs (dd_installer*.log in the TEMP folder) were not found."
+        return
+    }
+    foreach ($log in $logs) {
+        Write-Host "From the Visual Studio Installer's log $($log.FullName):"
+        $keep = $false
+        Get-Content -LiteralPath $log.FullName -Encoding UTF8 | ForEach-Object {
+            # (a "Command line errors:" warning goes on over lines that do not start with "["; the
+            # usage list after "Failed to parse the command line" is left out)
+            if ($_ -match '^\[') {
+                $keep = $_ -match 'Command line errors'
+                if ($_ -match 'Warning:|Error|Failed pre-checks') { $_ }
+            } elseif ($keep -and $_.Trim()) { $_ }
+        } | Select-Object -Last 15 | ForEach-Object { Write-Host "  $_" }
+    }
+}
+function Test-WindowsInstallerBusy {
+    # Whether Windows Installer (msiexec) is in the middle of an install: it holds the global mutex
+    # _MSIExecute for as long. (Access denied means it exists, so busy too.)
+    $mutex = $null
+    try {
+        if ([System.Threading.Mutex]::TryOpenExisting("Global\_MSIExecute", [ref]$mutex)) { $mutex.Dispose(); return $true }
+        return $false
+    } catch [System.UnauthorizedAccessException] {
+        return $true
+    }
+}
+function Wait-WindowsInstaller([int]$minutes = 15) {
+    # Visual Studio's packages are MSIs: while another install runs (one interrupted a moment ago that
+    # Windows is still finishing, Windows Update, another program), its installer stops at once with
+    # exit code 1618 (sandbox-vs-repair-run17).
+    if (-not (Test-WindowsInstallerBusy)) { return }
+    Write-Host "Windows Installer is busy with another installation: waiting for it to finish (up to $minutes minutes)."
+    $deadline = (Get-Date).AddMinutes($minutes)
+    while ((Test-WindowsInstallerBusy) -and (Get-Date) -lt $deadline) { Start-Sleep 5 }
+}
+function Invoke-VisualStudioInstaller([string[]]$arguments, [string]$what) {
+    $installer = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\setup.exe"
+    for ($attempt = 1; ; $attempt++) {
+        Wait-WindowsInstaller
+        Write-Host "Visual Studio Installer: $($arguments -join ' ')"
+        $since = Get-Date
+        # (the installer needs administrator rights: Windows asks, as for winget's install)
+        try {
+            $process = Start-Process $installer -ArgumentList $arguments -Verb RunAs -Wait -PassThru
+        } catch {
+            # (1223: Windows' question was declined or closed, "The operation was canceled by the user")
+            Fail ("The Visual Studio Installer did not start: $($_.Exception.Message) It needs administrator " +
+                "rights to $what. Run setup again and answer Yes when Windows asks.")
+        }
+        # (3010: done, a restart is recommended)
+        if ($process.ExitCode -eq 0 -or $process.ExitCode -eq 3010) { return }
+        # (1618: another installation is in progress, Windows' own ERROR_INSTALL_ALREADY_RUNNING)
+        if ($process.ExitCode -eq 1618 -and $attempt -lt 3) {
+            Write-Host "Another installation was in progress (exit code 1618): trying again when it is done."
+            Start-Sleep 10
+            continue
+        }
+        Show-VisualStudioInstallerErrors $since
+        if ($process.ExitCode -eq 1618) {
+            Fail ("The Visual Studio Installer could not $what because another installation kept running " +
+                "(exit code 1618). Wait for it to finish (or restart the PC), then run setup again.")
+        }
+        Fail "The Visual Studio Installer could not $what (exit code $($process.ExitCode))."
+    }
+}
+function Add-VisualStudioParts($vs) {
+    # (no --wait: that is an option of the downloaded bootstrapper, vs_BuildTools.exe; this setup.exe
+    # refuses it, "Failed to parse the command line arguments: unknown option 'wait'", exit code 87,
+    # DEVLOG "Setup: Visual Studio Installer exit code 87". Start-Process -Wait waits for it.)
+    # (--includeRecommended as the winget install: in the IDE editions the x64 compiler itself is a
+    # recommended part of the C++ workload)
+    if ($vs.Action -eq "resume") {
+        Invoke-VisualStudioInstaller @("resume", "--installPath", "`"$($vs.Path)`"", "--passive", "--norestart") "finish installing $($vs.Name)"
+    }
+    $arguments = @("modify", "--installPath", "`"$($vs.Path)`"", "--passive", "--norestart")
+    foreach ($component in Get-FalenaVsComponents $vs.ProductId) { $arguments += @("--add", $component) }
+    $arguments += "--includeRecommended"
+    Invoke-VisualStudioInstaller $arguments "add the C++ parts"
 }
 
 Step "Checking the build tools" "tools-check"
@@ -277,14 +409,25 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 if (-not (Test-PortablePython)) {
     $missing += [pscustomobject]@{ Name = "Python $($FalenaToolchain.PythonVersion) (portable, for the build only)"; Size = "about 22 MB"; Id = "portable-python"; Override = "" }
 }
-if (-not (Find-VisualStudio)) {
-    $partsOnly = Find-ModifiableVisualStudio
+$repair = $null
+$found = Find-VisualStudio
+if (-not $found -or -not (Test-FalenaWindowsSdk)) {
+    Write-VisualStudioFindings
+    # (with the toolset but no Windows SDK: that install gets the SDK added)
+    $repair = if ($found) { Find-VisualStudioToRepair $found } else { Find-VisualStudioToRepair }
+    if (-not $repair) { Assert-NoUnfinishedVisualStudio }
+    if ($found -and -not $repair) {
+        Fail ("No usable Windows SDK is installed. Open the Visual Studio Installer, choose Modify on the Visual " +
+            "Studio in $found, tick the Windows 11 SDK (10.0.26100) under Individual components, then run setup again.")
+    }
+    $parts = "C++ $($FalenaToolchain.MsvcToolset), CMake tools and Windows SDK"
     $missing += [pscustomobject]@{
-        Name = if ($partsOnly) { "Visual Studio: C++ $($FalenaToolchain.MsvcToolset) and CMake tools (added to $($FalenaToolchain.BuildToolsName))" }
-               else { "$($FalenaToolchain.BuildToolsName) (C++ $($FalenaToolchain.MsvcToolset) and CMake tools)" }
-        Size = if ($partsOnly) { "up to 3 GB" } else { "about 7 GB" }
-        Id = if ($partsOnly) { "vs-modify" } else { $FalenaToolchain.BuildToolsId }
-        ModifyPath = $partsOnly
+        Name = if (-not $repair) { "$($FalenaToolchain.BuildToolsName) ($parts)" }
+               elseif ($repair.Action -eq "resume") { "Visual Studio: finish installing $($repair.Name), add $parts" }
+               else { "Visual Studio: $parts (added to $($repair.Name))" }
+        Size = if ($repair) { "up to 4 GB" } else { "about 7 GB" }
+        Id = if ($repair) { "vs-modify" } else { $FalenaToolchain.BuildToolsId }
+        Repair = $repair
         Override = "--wait --passive " + ((Get-FalenaVsComponents | ForEach-Object { "--add $_" }) -join " ") + " --includeRecommended"
     }
 }
@@ -310,7 +453,7 @@ if ($missing) {
         }
         if ($item.Id -eq "vs-modify") {
             Step "Installing $($item.Name)" "install"
-            Add-VisualStudioParts $item.ModifyPath
+            Add-VisualStudioParts $item.Repair
             continue
         }
         if ($item.Id -eq "portable-git") {
@@ -335,7 +478,8 @@ if ($missing) {
     if (-not (Test-PortablePython)) {
         Fail "Python was unpacked into $portablePython but does not start. Delete that folder and try again."
     }
-    if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Find-VisualStudio)) {
+    if (-not (Get-Command git -ErrorAction SilentlyContinue) -or -not (Find-VisualStudio) -or -not (Test-FalenaWindowsSdk)) {
+        Write-VisualStudioFindings
         Fail "The tools were installed but are not found yet. Open a new PowerShell window and run setup.ps1 again."
     }
 }
