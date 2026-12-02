@@ -613,8 +613,33 @@ public partial class MainWindow : Window
 
     // --- 4. Build ----------------------------------------------------------------------------------
 
+    // What would make the build stop on the way: checked here, before minutes of building.
+    string? OptionsProblem()
+    {
+        var card = (CardBox.Text ?? "").Trim().Trim('"');
+        if (ImportSaves.IsChecked == true && !File.Exists(card))
+            return card.Length == 0
+                ? "Choose the PCSX2 memory card to import saves from, or untick the import."
+                : $"The memory card was not found: {card}. Choose it with Browse, or untick the import.";
+        var jp = (JpIsoBox.Text ?? "").Trim().Trim('"');
+        if (JpVoices.IsChecked == true && !File.Exists(jp))
+            return jp.Length == 0
+                ? "Choose your Japanese disc image for the voices, or untick them."
+                : $"The Japanese disc image was not found: {jp}. Choose it with Browse, or untick the voices.";
+        if (HdInstall.IsChecked == true && !HdInstalled && hdPackFile.Length > 0 && !File.Exists(hdPackFile))
+            return $"The HD texture pack archive was not found: {hdPackFile}. Choose it with Browse, or untick the pack.";
+        return null;
+    }
+
     async void Build_Click(object? sender, RoutedEventArgs e)
     {
+        if (OptionsProblem() is { } problem)
+        {
+            OptionsError.Text = problem;
+            Shot("3-options-refused");
+            return;
+        }
+        OptionsError.Text = "";
         var preset = PresetOriginal.IsChecked == true ? SettingsIni.Preset.Original
             : PresetSmooth.IsChecked == true ? SettingsIni.Preset.Smooth : SettingsIni.Preset.Enhanced;
         try
@@ -630,6 +655,10 @@ public partial class MainWindow : Window
         ShowPage(3);
         _ = RunBuild();
     }
+
+    // After a failed or stopped build: back to the options (a wrong memory card or disc can be fixed
+    // there), not the same build again. Finished steps are kept, so the next build carries on.
+    void Retry_Click(object? sender, RoutedEventArgs e) => ShowPage(2);
 
     async Task RunBuild()
     {

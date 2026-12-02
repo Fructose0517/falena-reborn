@@ -10285,3 +10285,12 @@ release), the CI workflow itself (runs on push), a fresh full build under Recomp
 Its other notes match this branch: shared `prepare.args` and `start.args` for every system, an
 empty `--jp-iso=` ignored, "Read dialogue aloud" (Windows speech) shown on Linux too because
 launcher settings have no per-system filter.
+
+**User test, 2026-12-02 (Linux, fresh install from a source zip):** the build stopped after three
+minutes at "Importing your PCSX2 saves": the import was ticked with
+`~/.config/PCSX2/memcards/Mcd001.ps2`, which was not there. "Try again" then ran the same build with
+the same options, so it could only fail again. Now:
+- "Try again" (after a failed or stopped build) returns to the Options page; the next build carries
+  on from the finished steps.
+- "Build the game" first checks that a ticked memory card import, Japanese disc image or chosen HD
+  pack archive exists; if not, it stays on Options with the reason beside the buttons.

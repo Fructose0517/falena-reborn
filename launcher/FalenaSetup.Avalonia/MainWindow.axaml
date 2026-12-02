@@ -165,10 +165,14 @@
       </StackPanel>
       </StackPanel>
       </ScrollViewer>
-      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button Theme="{StaticResource Secondary}" Content="Back" Margin="0,0,12,0" Click="Back_Click"/>
-        <Button Theme="{StaticResource Primary}" Content="Build the game" Click="Build_Click"/>
-      </StackPanel>
+      <DockPanel Grid.Row="2">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom">
+          <Button Theme="{StaticResource Secondary}" Content="Back" Margin="0,0,12,0" Click="Back_Click"/>
+          <Button Theme="{StaticResource Primary}" Content="Build the game" Click="Build_Click"/>
+        </StackPanel>
+        <!-- What stops the build before it starts (a memory card or disc image that is not there) -->
+        <TextBlock Name="OptionsError" FontSize="13" Foreground="{StaticResource Bad}" VerticalAlignment="Center" Margin="0,0,20,0"/>
+      </DockPanel>
     </Grid>
 
     <!-- 4. Building -->
@@ -194,7 +198,7 @@
       <DockPanel Grid.Row="4" Margin="0,14,0,0">
         <TextBlock Name="BuildError" FontSize="13" Foreground="{StaticResource Bad}" VerticalAlignment="Center" MaxWidth="480" HorizontalAlignment="Left"/>
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-          <Button Name="BuildRetry" Theme="{StaticResource Primary}" Content="Try again" Margin="0,0,12,0" IsVisible="False" Click="Build_Click"/>
+          <Button Name="BuildRetry" Theme="{StaticResource Primary}" Content="Try again" Margin="0,0,12,0" IsVisible="False" Click="Retry_Click"/>
           <Button Name="BuildStop" Theme="{StaticResource Secondary}" Content="Stop" Click="Stop_Click"/>
         </StackPanel>
       </DockPanel>
