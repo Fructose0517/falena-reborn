@@ -812,6 +812,59 @@ GENERATED_FIXES = (
 )
 
 
+def generated_fixes_id() -> str:
+    """Fingerprint of the rewrites fix_generated_tree applies to translated code.
+
+    Recorded with each generated tree ("fixes" in provenance.json); setup.ps1 refreshes
+    a tree whose fingerprint differs (`recompile --update`, `recompile-overlay`), so a
+    changed or new rewrite reaches folders set up before it without a PS2Recomp move
+    (DEVLOG "Generated code follows rewrite changes"). It hashes the source of
+    fix_generated_tree, of every fixer and of the functions, patterns and constants
+    they use, found through their code objects: no version number to remember.
+    """
+    import inspect
+    import types
+    module = sys.modules[__name__]
+    parts: list[str] = []
+    seen: set[str] = set()
+
+    def names(code: types.CodeType) -> list[str]:
+        found = list(code.co_names)
+        for const in code.co_consts:
+            if isinstance(const, types.CodeType):
+                found += names(const)
+        return found
+
+    def visit(name: str) -> None:
+        if name in seen or not hasattr(module, name):
+            return
+        seen.add(name)
+        value = getattr(module, name)
+        if isinstance(value, types.FunctionType) and value.__module__ == module.__name__:
+            parts.append(inspect.getsource(value).replace("\r\n", "\n"))
+            for inner in names(value.__code__):
+                visit(inner)
+        elif isinstance(value, re.Pattern):
+            parts.append(f"{name}={value.pattern!r}/{value.flags}")
+        elif isinstance(value, (str, int, float, tuple, frozenset)):
+            parts.append(f"{name}={stable(value)}")
+
+    def stable(value) -> str:
+        # Functions inside a table (GENERATED_FIXES) by name, their source added: a plain
+        # repr would carry memory addresses.
+        if isinstance(value, types.FunctionType):
+            visit(value.__name__)
+            return value.__name__
+        if isinstance(value, tuple):
+            return "(" + ", ".join(stable(v) for v in value) + ")"
+        if isinstance(value, frozenset):
+            return "{" + ", ".join(sorted(stable(v) for v in value)) + "}"
+        return repr(value)
+
+    visit("fix_generated_tree")
+    return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
+
+
 def fix_generated_tree(output: Path) -> dict[str, int]:
     totals = {name: 0 for name, _, _ in GENERATED_FIXES}
     for path in sorted(output.glob("*.cpp")):
@@ -932,6 +985,7 @@ def recompile(tools: Path, ghidra_csv: Path | None = None, update: bool = False)
                         config_sha256=sha256(config),
                         ghidra_csv_sha256=sha256(ghidra_csv) if ghidra_csv else None,
                         runtime_stub_count=len(runtime_stubs),
+                        fixes=generated_fixes_id(),
                         diagnostics=counts), indent=2) + "\n", encoding="utf-8"
     )
     for name, fixed in fix_generated_tree(output).items():
@@ -1046,6 +1100,8 @@ def recompile_overlay(tools: Path, stem: str) -> None:
     for name, fixed in fix_generated_tree(staging).items():
         print(f"{stem}: corrected {fixed} {name}")
     functions = prefix_overlay_tree(staging, stem)
+    (staging / "provenance.json").write_text(
+        json.dumps(dict(fixes=generated_fixes_id(), diagnostics=counts), indent=2) + "\n", encoding="utf-8")
     if final.exists():
         sync = sync_generated(staging, final)
     else:
@@ -1064,6 +1120,7 @@ def main() -> None:
     prep = commands.add_parser("prepare")
     prep.add_argument("source", type=Path, help="Your local ZIP or ISO")
     commands.add_parser("extract-iop-cdvdfsv")
+    commands.add_parser("fixes-id", help="print the fingerprint of the generated-code rewrites")
     recomp = commands.add_parser("recompile")
     recomp.add_argument("--tools", type=Path, default=ROOT / "build" / "tools")
     recomp.add_argument("--ghidra-csv", type=Path)
@@ -1082,6 +1139,8 @@ def main() -> None:
         prepare(args.source)
     elif args.command == "extract-iop-cdvdfsv":
         extract_iop_cdvdfsv()
+    elif args.command == "fixes-id":
+        print(generated_fixes_id())
     elif args.command == "recompile":
         recompile(args.tools, args.ghidra_csv, args.update)
     elif args.command == "recompile-overlay":

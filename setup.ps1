@@ -549,13 +549,27 @@ if (-not (Test-Path private\overlays\batle.elf)) {
     Step "Unpacking the game's code overlays" "overlays"
     Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
 }
+# The rewrites applied to the recompiled code (tools/project.py fixes-id) are recorded with it: when
+# a new version changes them, the code is refreshed in place and only the changed files rebuild
+# (DEVLOG "Generated code follows rewrite changes").
+$fixes = (& $python tools\project.py fixes-id | Select-Object -Last 1)
+if ($LASTEXITCODE -ne 0 -or -not $fixes) { Fail "Could not read the recompiler's rewrite list (tools\project.py fixes-id)." }
+function Get-Fixes([string]$provenance) {
+    if (-not (Test-Path $provenance)) { return $null }
+    return (Get-Content $provenance -Raw | ConvertFrom-Json).fixes
+}
 if (-not (Test-Path private\generated\provenance.json)) {
     if (Test-Path private\generated) { Remove-Item -Recurse -Force private\generated } # (an interrupted run)
     Step "Recompiling the game's code" "recompile"
     Invoke-Checked { & $python tools\project.py recompile --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Recompiling"
+} elseif ((Get-Fixes private\generated\provenance.json) -ne $fixes) {
+    Remove-Item -Recurse -Force private\generated.staging -ErrorAction SilentlyContinue # (an interrupted run)
+    Step "Updating the recompiled game code" "recompile"
+    Invoke-Checked { & $python tools\project.py recompile --update --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Updating the recompiled code"
 }
 foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
-    if (-not (Test-Path (Join-Path private\generated-ovl $csv.BaseName))) {
+    $ovl = Join-Path private\generated-ovl $csv.BaseName
+    if (-not (Test-Path $ovl) -or (Get-Fixes (Join-Path $ovl provenance.json)) -ne $fixes) {
         Step "Recompiling overlay $($csv.BaseName)" "overlay"
         Invoke-Checked { & $python tools\project.py recompile-overlay $csv.BaseName --tools $tools } "Recompiling $($csv.BaseName)"
     }

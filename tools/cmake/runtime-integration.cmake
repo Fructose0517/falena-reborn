@@ -604,7 +604,9 @@ namespace
         static const char *spec = suikodenSwitch(suikoden_switch::VU1_CORPUS_AT);
         // "+SECONDS" counts from the first VU1 call seen (useful after a state load).
         static const bool relative = spec && spec[0] == '+';
-        static const double at = spec ? std::strtod(spec + (relative ? 1 : 0), nullptr) : -1.0;
+        // Unset is "" (never null): before, "" read as second 0 and every probe recorded 1000
+        // calls (50 MB written on the EE thread; DEVLOG "Lowest tier: probe overhead").
+        static const double at = spec && spec[0] ? std::strtod(spec + (relative ? 1 : 0), nullptr) : -1.0;
         static const uint64_t base = vsyncTick;
         SuikodenVu1Corpus &corpus = suikodenVu1Corpus();
         static bool opened = false;

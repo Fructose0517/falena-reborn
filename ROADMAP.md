@@ -58,6 +58,7 @@ with audio.
 | VU1/GS host performance (also needed for full speed) | done: VU1 JIT + paraLLEl-GS; full speed at 30 fps, ~52-60 fps in 60 fps mode (section 3) |
 | VU1 snapshot + offline disassembler/simulator (`--vu1-snapshot`, `tools/vu_*.py`) | done |
 | EE data watchpoint (`--write-watch`, `--write-watch-values`), read watchpoint (`--read-watch`), GS texture decoder (`tools/analysis/gs_texdump.py`) | done |
+| Probe runs that time the game like a player's PC (2026-12-02) | done (DEVLOG "Lowest tier: probe overhead"): probes no longer record a 50 MB VU1 corpus when `SUIKODEN_VU1_CORPUS_AT` is unset (it read "" as second 0); timing runs read a local copy of the disc image (`SUIKODEN_PROBE_ISO=/mnt/d/Falena-Reborn-probe/Suikoden V.iso`) instead of `private/disc/` over `\\wsl.localhost`. Together they were ~45% of the game thread at 50% CPU clock. Timing runs need the PC to themselves: no other game window (sessions or hand play) during a batch. Todo: make the local copy the probe default when it exists |
 | DMA chain / scratchpad DMA log (`--dma-log`) | done |
 
 Save-state plan: snapshot only at an EE scheduler boundary (all guest threads
@@ -83,7 +84,7 @@ the next N frames against an uninterrupted run.
 | GS queue as vector, CLUT loads in band order, scheduler fast paths | done: harbour ~24 flips/s in the w20-w60 window (attempt 449) |
 | Texture uploads without a full barrier (~1,400/s, most frequent remaining) | todo; GS is no longer the limit (attempt 450) |
 | VIF1/VU1/GS front end on its own thread (EE thread is now the limit: ~1.1 s of each 2 s in VIF1 kicks) | todo; structural, as transformers-armada-recomp (GIF_STAT catch-up) |
-| IOP emulation on its own thread (~12% of the EE thread) | todo; structural |
+| IOP emulation on its own thread (~12% of the EE thread; ~25% with the SPU2 model in a battle at 50% CPU clock, `prof2-cpu50-battle-2457`) | todo; structural. The biggest remaining gain for the lowest CPU tier (DEVLOG "Lowest tier: probe overhead") |
 | On-screen FPS overlay (F3, `SUIKODEN_SHOW_FPS=1`): players see only the number of pictures shown per second, top right (DEVLOG "Frame-rate counter"); development runs keep the detailed line | done |
 | GS rasterisation on a worker thread (`runtime/suikoden5_gs_async.cpp`) | done; with the VU1 work 3.2x VU1 throughput at the harbour (attempt 365); batching the queue was slower (373/374) |
 | VU1+VIF1 on a worker thread (MTVU-style) | set aside: the game reads GIF_STAT right after each VIF1 kick, so it would sync immediately (attempts 375-377) |
@@ -93,7 +94,7 @@ the next N frames against an uninterrupted run.
 | VU1 JIT from transformers-armada-recomp (`tools/cmake/vu1-jit.cmake`, xbyak) | done, default: harbour VIF1-kick time 1.68 s → 0.30 s per 2 s window, VU1 calls +45% (attempts 424/425); `SUIKODEN_VU1_JIT=OFF` restores the lean engine |
 | C++ exception unwinding for checkpoints/waits (`_NLG_Return2` in profiles) | todo |
 | GPU (hardware) GS renderer instead of the software rasterizer | done: paraLLEl-GS, the default renderer (GPU only, 16x supersampling; plan below) |
-| Hardware tiers: how the game runs on weaker PCs (user question, 2026-12-02) | first look (DEVLOG "Hardware tiers"): weaker GPUs simulated on this PC (the Ryzen's Radeon through `VK_LOADER_DRIVERS_DISABLE=*nv*`, RTX clocks locked with `nvidia-smi -lgc`). Supersampling is nearly the whole GPU cost; with the defaults the Radeon gets ~14 flips/s in the palace. CPU tiers (affinity, power-plan clock cap): the clock decides, not the cores (4 cores without SMT hold 60 fps mode); 30 fps mode needs ~75% of this Ryzen 7 9800X3D (~3.5 GHz), 60 fps mode the full clock. README Requirements has a minimum/recommended table (2026-12-02, estimates: CPU and GPU models mapped from the slowed-down runs, none tested). Todo: a real older PC (IPC, cache) to confirm the table, forest/Lordlake, memory use, CPU-side speed work if the line is too high; see QoL 19 |
+| Hardware tiers: how the game runs on weaker PCs (user question, 2026-12-02) | first look (DEVLOG "Hardware tiers"): weaker GPUs simulated on this PC (the Ryzen's Radeon through `VK_LOADER_DRIVERS_DISABLE=*nv*`, RTX clocks locked with `nvidia-smi -lgc`). Supersampling is nearly the whole GPU cost; with the defaults the Radeon gets ~14 flips/s in the palace. CPU tiers (affinity, power-plan clock cap): the clock decides, not the cores (4 cores without SMT hold 60 fps mode); 30 fps mode needs ~56% of this Ryzen 7 9800X3D (~2.6 GHz), 60 fps mode ~85% or more (re-measured after the probe's own costs were removed, DEVLOG "Lowest tier: probe overhead"); the remaining big cost at the lowest tier is the IOP and sound model on the game thread (~25%), see "IOP emulation on its own thread". README Requirements has a minimum/recommended table (2026-12-02, estimates: CPU and GPU models mapped from the slowed-down runs, none tested). Todo: a real older PC (IPC, cache) to confirm the table, forest/Lordlake, memory use, CPU-side speed work if the line is too high; see QoL 19 |
 
 ### GPU renderer plan: paraLLEl-GS (2026-11-23)
 

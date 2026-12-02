@@ -9722,3 +9722,62 @@ is finished (user decision; ROADMAP QoL 19).
 only integrated graphics, the setup window end to end, Medium/Low in the field and battles (frame
 rates there are in "Hardware tiers", measured with the switch), narrowed text in long dialogue at
 Low.
+
+## Lowest tier: probe overhead, and the CPU tiers measured again (2026-12-02, user request)
+
+User request: improve performance on the lowest hardware tier. The tier that fails is the CPU one
+(DEVLOG "Hardware tiers": at 50% clock the battle ran at 70% speed). Profiled first, at 50% clock in
+30 fps mode (`--profile`, power plan cap as before).
+
+**The probe itself was most of the cost.** In `prof-cpu50-palace-2451` the game thread (EE, IOP,
+SPU2, VIF on one host thread) spent 29.5% of its samples in `NtWriteFile` and 16.7% in `NtReadFile`
+(battle `prof-cpu50-battle-2450`: 34.5% `NtReadFile`, 6.9% `NtWriteFile`).
+- Writes: every probe wrote a 50 MB `vu1-corpus.bin`. `suikodenVu1CorpusBegin`
+  (`tools/cmake/runtime-integration.cmake`) tested `spec ?` but `suikodenSwitch()` returns "" when
+  a switch is unset, so "" read as "from second 0" and 1000 VU1 calls were recorded whenever
+  `SUIKODEN_VRAM_DUMP_DIR` is set (every probe). At 18 fps those calls span seconds of the run.
+  Fixed: `spec && spec[0]`. Players never wrote the file (both switches are debug tier), so this
+  changes nothing for them except a skipped check.
+- Reads: probes read the disc image from `private/disc/` over `\\wsl.localhost`. A copy now sits
+  at `D:\Falena-Reborn-probe\Suikoden V.iso` (sha256 3965dbfe...); runs below use
+  `SUIKODEN_PROBE_ISO=/mnt/d/Falena-Reborn-probe/Suikoden V.iso`, as a player's local disk.
+- The other `suikodenSwitch` reads tested as pointers were checked (a grep over `runtime/` and
+  `tools/cmake/`): all others compare with a value or test `v[0]`, so "" stays off.
+- So the CPU tables in "Hardware tiers" are pessimistic: they include both costs. The GPU tables
+  are not affected in their conclusions (the GPU was the limit there).
+
+**Re-measured** (same harness `private/notes/hardware-tiers/tier-cpu.sh`, all 8 cores, corpus fix,
+local disc image; the other session paused its probes, overlaps checked by run times):
+
+| Clock | Mode | Scene | flips/s median (min) | VBlanks/s | Attempt (before the fix) |
+|---|---|---|---|---|---|
+| 50% | 30 fps | palace | 31.4 (26.8) | 59.6 | lowtier-fixed-palace-2453 (23.5) |
+| 50% | 30 fps | battle | 27.8 (26.3) | 55.4 | lowtier-fixed-battle-2456 (20.2, 41.7 VBlanks/s) |
+| 56% | 30 fps | palace | 39.5 (34.3) | 59.9 | lowtier-fixed56-palace-2463 |
+| 56% | 30 fps | battle | 30.0 (29.8) | 59.9 | lowtier-fixed56-battle-2462 |
+| 62% | 30 fps | palace | 45.4 (33.4) | 59.9 | lowtier-fixed62-palace-2461 (30.0) |
+| 62% | 30 fps | battle | 30.0 (30.0) | 59.9 | lowtier-fixed62-battle-2460 (29.2, 218 underruns) |
+| 62% | 60 fps | palace | 47.1 (39.4) | | lowtier-fixed62-60fps-palace-2467 |
+| 62% | 60 fps | battle | 41.0 (38.2) | | lowtier-fixed62-60fps-battle-2466 |
+| 75% | 60 fps | palace | 58.9 (47.8) | | lowtier-fixed75-60fps-palace-2465 (44.4) |
+| 75% | 60 fps | battle | 52.7 (49.7) | | lowtier-fixed75-60fps-battle-2464 (38.8) |
+
+(`lowtier-fixed-battle-2454` overlapped a hand-played game of the other session and is not used.)
+Underruns at 56% and above: 0-2 in each run's summary, all during the state load.
+
+- 30 fps mode now holds full speed down to 56% (~2.6 GHz of the 9800X3D; was 75%); at 50% the
+  palace keeps time and the battle runs at ~92% speed (55.4 VBlanks/s, 486 underruns).
+- 60 fps mode: ~53-59 at 75%, so about 85% or more for a steady 60.
+- README Requirements updated: minimum about a Ryzen 5 3600 / Core i5-10400 (was 5600X /
+  i5-12400), recommended Ryzen 5 7600 / Core i5-13600K (was 7800X3D / i5-14600K). Same reasoning as
+  before (Zen 5 ~1.3x Zen 3 per clock, Zen 3 ~1.2x Zen 2 / Skylake-class), still estimates.
+
+**What is left to speed up** (`prof2-cpu50-battle-2457`, 186 samples at 50% clock; the full-clock
+profile `prof3-full-battle-2459` is mostly the game's own task scheduler 0x229470 looping between
+frames, so it does not show the limit): the game thread is flat. Game code ~29%, IOP emulation
+with the SPU2 model ~24%, the EE scheduler/checkpoints ~12%, VIF/VU1 ~10%, GS/present ~8%. No
+single function above ~3%. The dispatch path (`hasFunction` then `lookupFunction`, both a dense
+table read) is upstream code and worth at most a few percent. The one large step is the IOP (and
+SPU2) on its own thread (ROADMAP Performance, "todo; structural"): on the 4+ core CPUs of this
+tier it would take about a quarter of the game thread's work off it. Not started: it changes IOP
+timing, where the palace freezes came from (DEVLOG "Palace freeze: ...").

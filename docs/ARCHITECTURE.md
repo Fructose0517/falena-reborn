@@ -62,7 +62,11 @@ re-implemented several of these areas itself (its own SPU2, threaded GS backend,
 pin moved from `e563698` to `ccc1655` on 2026-12-01 as a merge, area by area (ROADMAP section 5,
 "PS2Recomp upstream move"; DEVLOG "Upstream move: the pin moves to ccc1655"). `project.py bootstrap`
 moves an existing checkout to a new pin, and `setup.ps1` then rebuilds the recompiler and
-recompiles when `private/generated/provenance.json` names another revision. Library functions
+recompiles when `private/generated/provenance.json` names another revision. The rewrites
+`fix_generated_tree` applies to the translated code (R5900 corrections, widescreen, 60 fps...) are
+fingerprinted (`project.py fixes-id`, recorded as `fixes` in `private/generated/provenance.json` and
+`private/generated-ovl/<overlay>/provenance.json`); when it differs, `setup.ps1` refreshes that tree
+in place (`recompile --update`, `recompile-overlay`) so only changed files rebuild. Library functions
 upstream's analyzer newly replaces with its own stubs stay translated unless chosen otherwise
 (`GUEST_SEMANTICS` in `tools/project.py`).
 

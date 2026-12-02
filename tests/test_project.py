@@ -4,6 +4,7 @@ import shutil
 import struct
 import subprocess
 import os
+import re
 import tempfile
 import unittest
 import zipfile
@@ -359,3 +360,20 @@ class WidescreenFixTest(unittest.TestCase):
         self.assertIn("label_265ee8:\n    if (g_suikodenWidescreen) {", out)
         self.assertIn("ADD32(GPR_U32(ctx, 21), 16u + 4u * i)", out)
         self.assertIn("f *= 0.75f;", out)
+
+
+class GeneratedFixesIdTest(unittest.TestCase):
+    def test_is_stable(self):
+        self.assertEqual(project.generated_fixes_id(), project.generated_fixes_id())
+        self.assertRegex(project.generated_fixes_id(), r"^[0-9a-f]{16}$")
+
+    def test_follows_a_fixer_constant(self):
+        before = project.generated_fixes_id()
+        with patch.object(project, "_WIDESCREEN_FOV_NEW", project._WIDESCREEN_FOV_NEW + " "):
+            self.assertNotEqual(project.generated_fixes_id(), before)
+        self.assertEqual(project.generated_fixes_id(), before)
+
+    def test_follows_a_fixer_pattern(self):
+        before = project.generated_fixes_id()
+        with patch.object(project, "_WIDESCREEN_MIRROR_QUAD_SITE", re.compile("changed")):
+            self.assertNotEqual(project.generated_fixes_id(), before)

@@ -77,7 +77,7 @@ pack.*
 
 | | Minimum (30 fps, the default) | Recommended (60 fps mode) |
 | --- | --- | --- |
-| Processor | 4 cores, fast per core: about a Ryzen 5 5600X or Core i5-12400 | Ryzen 7 7800X3D, Core i5-14600K or faster |
+| Processor | 4 cores, fast per core: about a Ryzen 5 3600 or Core i5-10400 | Ryzen 5 7600, Core i5-13600K or faster |
 | Graphics | A dedicated card, about a GeForce RTX 3060 or Radeon RX 6600 | GeForce RTX 4070 / Radeon RX 7800 XT or faster |
 
 These are estimates: the game was measured only on one PC (Ryzen 7 9800X3D, RTX 5070 Ti) slowed
