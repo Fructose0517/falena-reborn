@@ -9,13 +9,16 @@
 // volume bars detached. While the page is shown the original 0x3D4200 is not run; the page reads
 // the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
-// which writes settings.ini and applies live changes on the window thread.
+// which writes settings.ini and applies live changes on the window thread. The last entry, "Quit
+// game" (user request 2026-12-02: a way to the quit dialog from a controller), asks like the
+// window's X button (runtime/suikoden5_resume.cpp).
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +37,7 @@ bool suikodenSettingPendingRestart(int i);
 bool suikodenSettingNeedsRestart(int i);
 std::string suikodenSettingValue(int i);
 void suikodenSettingChange(int i, int step);
+extern std::atomic<bool> g_suikodenCloseAsk; // runtime/suikoden5_savestate.cpp: one close request (the quit dialog)
 
 namespace
 {
@@ -69,7 +73,7 @@ namespace
 
     // The options on the page, top to bottom: the settings model's entries in registry order
     // (runtime/switches.json, DEVLOG "Switch registry"), without those whose required switch is off
-    // (Auto-save without SUIKODEN_RESUME=1). Entries: the options, then "Back". More than the
+    // (Auto-save without SUIKODEN_RESUME=1). Entries: the options, then "Back" and "Quit game". More than the
     // screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the entry on
     // the first row).
     const std::vector<const char *> &settingsList()
@@ -85,7 +89,11 @@ namespace
     }
     int entryCount()
     {
-        return int(settingsList().size()) + 1;
+        return int(settingsList().size()) + 2;
+    }
+    const char *extraLabel(int entry) // the entries after the options
+    {
+        return entry == int(settingsList().size()) ? "Back" : "Quit game";
     }
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
@@ -271,7 +279,7 @@ namespace
                 help = "4x needs Picture quality High."; // replaces the restart note: the box fits ~50 characters
         }
         else
-            help = "Return to Options.";
+            help = g_page.cursor == int(settingsList().size()) ? "Return to Options." : "Close the game (asks first).";
         help += "   L1/R1: back";
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
@@ -302,12 +310,14 @@ namespace
             const int entry = g_page.top + row;
             const bool back = entry >= int(settingsList().size());
             writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
-            setText(g, obj, back ? std::string("Back") : rowText(g, obj, entry));
+            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry));
             g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
         }
         for (const int v : kValues)
             setText(g, text(rdram, v), "");
         bars(g, false);
+        // Value boxes of the last rows only while they show an option ("Back" and "Quit game" have none).
+        rowBox(g, 0, g_page.top + 8 < int(settingsList().size()));
         if (rows == 10)
             rowBox(g, 1, g_page.top + 9 < int(settingsList().size()));
     }
@@ -552,8 +562,15 @@ namespace
         }
         if (!onOption && (pressed & kCross))
         {
-            leavePage(g);
-            return;
+            if (g_page.cursor == int(settingsList().size()))
+            {
+                leavePage(g);
+                return;
+            }
+            // Quit game: the quit dialog opens over the page and pauses the game; "Keep playing"
+            // returns here.
+            g.call(kSound, 0x15u);
+            g_suikodenCloseAsk.store(true, std::memory_order_release);
         }
         if (redraw)
             drawPage(g);

@@ -10267,3 +10267,26 @@ table of 8 addresses at 0x6DAA40, `jr v0`); Ghidra ended that function at the `j
 recompile replaces the generated code the overnight map sweep uses, so it waits for the sweep and
 goes in with what it finds (`private/notes/gap-346f9c/README.txt`). Story battles that take case 1,
 2 or 7 freeze the same way for players until then.
+
+## Quit game on the PC Settings page (2026-12-02, contributor request)
+
+The quit dialog could only be opened with the keyboard or the window's X button. The PC Settings
+page (`runtime/suikoden5_options_page.cpp`) now ends with "Back" and "Quit game"; Cross on "Quit
+game" sets `g_suikodenCloseAsk`, the same single close request as the script step `closeask`, so the
+dialog opens over the page, pauses the game, and "Keep playing" returns to the page.
+- The value box the page builds for row 8 is now made only while that row shows an option (it
+  stood empty beside "Back").
+- Checked headless on Linux (gamescope `--backend headless`, development build, scripted input):
+  the title's Options screen (10 rows) with `SUIKODEN_QUIT_AUTO=keep` and the in-game one (9 rows,
+  from the contributor's Lordlake save) with `=quit`.
+- Open: in the 9-row variant "Back" lands on a row that has the game's own value box, which stays
+  (empty).
+
+**Battle speed on the PC Settings page needed several presses (contributor report, same day).** The page
+changes a setting on the game thread and queues its live part for the window thread
+(`g_pendingLive`); the battle speed's value label reads the live speed back (L2 in battle changes it
+too), so the redraw straight after a press reset the choice to the old speed before the queued
+change ran, and a press only stuck when the window thread got in first. `apply()` in
+`runtime/suikoden5_menu.cpp` now sets the battle speed at once on either thread (one atomic).
+Checked by the contributor with a GameSir G7 Pro on Linux: every press changes the value; "Quit game" opens the dialog
+and both answers work.
