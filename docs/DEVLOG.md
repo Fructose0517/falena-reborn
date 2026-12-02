@@ -9533,3 +9533,49 @@ How the models were picked (reasoning, not measurement):
   minimum is not set lower. The Radeon iGPU fails the default picture (QoL 19).
 - Memory and disk: memory use not measured, so no row (disk stays as it was).
 Not tested on any of the named PCs; to be corrected from player reports.
+
+## Low picture setting: Picture quality High / Medium / Low (2026-12-02, user request)
+
+Built on user request the same day as the measurements ("Hardware tiers"), before ROADMAP section 5
+is finished (user decision; ROADMAP QoL 19).
+
+**Change.**
+- `SUIKODEN_PGS_SS` moves from the debug tier to the player tier: *Picture quality* in PC Settings >
+  Graphics (after Rendering resolution), settings.ini and RecompLauncher (`picture_quality`), choices
+  High (x16, the default, unchanged), Medium (x4), Low (x1); applies at the next start. Player builds
+  read it now (debug switches read as unset there). The values 2 and 8 still work from settings.ini.
+- The 4x rendering resolution keeps needing x16 (it is the 16 samples laid out, DEVLOG "4x output"):
+  Medium gives the 2x picture, Low the PS2's own 640x448, enlarged by the window. The PC Settings
+  help line says "4x needs Picture quality High." on both rows when 4x is chosen with Medium or Low
+  (`suikodenSettingValue`, new in `runtime/suikoden5_menu.cpp`; the line replaces the restart note,
+  the box fits about 50 characters).
+- Frame interpolation's second renderer samples at most as much as the real frames
+  (`min(4, x)`; before, x4 always, more than the real frames at Low).
+- Setup (`launcher/FalenaSetup`): when the graphics check's best usable GPU is integrated
+  (`Best.Discrete == false`), the options page adds "Integrated graphics: Picture quality will be
+  set to Medium..." to its graphics line, and Build writes `SUIKODEN_PGS_SS=4` unless the player has
+  any quality set (`SettingsIni.ApplyIntegratedGpuQuality`). Medium rather than Low: ~50 flips/s in
+  60 fps mode on the 2-CU Radeon, so 30 fps with room and a sharper picture. The presets are
+  unchanged (the quality is not part of them, so `Current()` still finds the player's preset).
+
+**Checked.**
+- Started as players start it (FalenaReborn.exe directly with the disc image, `SUIKODEN_SETTINGS` a
+  temp file, nothing else; dev build): no line gives `supersampling x16`, `SUIKODEN_PGS_SS=4` x4,
+  `=1` x1 (`[PGS]` log lines; Windows temp `falena-pq\run-*.err`, not archived).
+- PC Settings page (new game: title, name "A", the Options screen, R1): `pq-title-2446` shows the
+  row "Picture quality: Medium (x4)"; `pq-page-2447` and `-2449` the help line on Rendering
+  resolution, then Low (x1) marked `*` (next start) and written to the test settings.ini
+  (`SUIKODEN_PGS_SS=1`).
+- Low on the Radeon with frame interpolation (`pq-low-igpu-2448`, `VK_LOADER_DRIVERS_DISABLE=*nv*`):
+  both renderers on the Radeon, the second one starts, 59.4-60 flips/s on the menus; the captures
+  are 640x448, name entry and PC Settings text readable in 16:9 (softer and more jagged than High).
+- Setup: compiled (net6.0 copy, as CONTRIBUTING); `--check-gpu` lists the RTX (discrete) and the
+  Radeon (integrated) normally, only the Radeon with the NVIDIA driver hidden, so `OnlyIntegratedGpu`
+  is false here and true on an iGPU-only PC. The Build button's write was not run (it writes the
+  player's real settings.ini).
+- Python tests: 59 OK (`test_switches`: README phrase "picture quality", reader constants).
+
+**Not checked:** a player build (only the tier constant differs, `Tier::Player`), a real PC with
+only integrated graphics, the setup window end to end, Medium/Low in the field and battles (frame
+rates there are in "Hardware tiers", measured with the switch), narrowed text in long dialogue at
+Low.

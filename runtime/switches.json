@@ -72,6 +72,14 @@
     "readme": "rendering resolution",
     "launcher": {"id": "resolution"}
   }},
+  {"name": "SUIKODEN_PGS_SS", "tier": "player", "about": "Supersampling of the GPU renderer: samples per PS2 pixel, 16 (default), 4 or 1 (2 and 8 also read). Nearly the whole GPU cost: integrated GPUs need 4 or 1 (DEVLOG \"Hardware tiers\", \"Low picture setting\"). The 4x rendering resolution needs 16; 4 gives the 2x picture, 1 the PS2's own size, enlarged by the window. Shadow mode defaults to 1. (runtime/suikoden5_pgs.cpp)", "setting": {
+    "group": "Graphics",
+    "label": "Picture quality",
+    "choices": [["High (x16)", ""], ["Medium (x4)", "4"], ["Low (x1)", "1"]],
+    "live": "Restart",
+    "readme": "picture quality",
+    "launcher": {"id": "picture_quality", "help": "Smoothing of edges and fine detail. Medium for integrated graphics, Low for the slowest. Rendering resolution 4x needs High."}
+  }},
   {"name": "SUIKODEN_HD_TEXTURES", "tier": "player", "about": "Use the installed HD texture pack (DEVLOG \"HD textures\").", "setting": {
     "group": "Graphics",
     "label": "HD textures",
@@ -265,7 +273,6 @@
   {"name": "SUIKODEN_PGS_BATCH", "tier": "debug", "about": "SUIKODEN_PGS_BATCH=0 sends one job per packet. (runtime/suikoden5_pgs.cpp)"},
   {"name": "SUIKODEN_PGS_DUMP_AT", "tier": "debug", "about": "SUIKODEN_PGS_DUMP_AT=S,D: everything sent to paraLLEl-GS from emulated second S for D seconds, as a GS dump (<dump dir>/pgs-dump.gs) that tools/pgs/pgs_replay replays. (runtime/suikoden5_pgs.cpp)"},
   {"name": "SUIKODEN_PGS_FRAME_CONTEXTS", "tier": "debug", "about": "Granite frame contexts of the GPU renderer (default 8; DEVLOG \"60 fps: performance\") (runtime/suikoden5_pgs.cpp)."},
-  {"name": "SUIKODEN_PGS_SS", "tier": "debug", "about": "SUIKODEN_PGS_SS=1|2|4|8|16, default 16 when the GPU draws (free on an RTX 5070 Ti at 30 fps, and the most even narrowed text in widescreen), 1 in shadow mode. (runtime/suikoden5_pgs.cpp)"},
   {"name": "SUIKODEN_PGS_SS_TEXTURES", "tier": "debug", "about": "SUIKODEN_PGS_SS_TEXTURES=0 turns it off): narrowed 2D in widescreen keeps every texel column (12 texels on 9 pixels = 36 samples at 16x, 3 per texel) instead of losing a column in four. (runtime/suikoden5_pgs.cpp)"},
   {"name": "SUIKODEN_PRESENT_DUMP_AT", "tier": "debug", "about": "SUIKODEN_PRESENT_DUMP_AT=\"START,DURATION\" (emulated seconds): poll the frame latched for the window and append every new latch to present-frames.bin as {u64 vsyncTick, u32 width, u32 height, RGBA}. (runtime/suikoden5_diagnostics.cpp)"},
   {"name": "SUIKODEN_PRIM_LOG_TBP", "tier": "debug", "about": "SUIKODEN_PRIM_LOG_TBP=HEX[,HEX...] (diagnosis): once per (texture, primitive type, FST, vertex count, flatness), how draws sampling those texture addresses are made. (runtime/suikoden5_widescreen_hud.cpp)"},

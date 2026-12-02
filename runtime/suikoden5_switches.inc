@@ -9,6 +9,7 @@
 {"Display", "Upscaling", "SUIKODEN_UPSCALE", {{"FSR 1", ""}, {"Bilinear", "bilinear"}}, Live::Upscale, nullptr},
 {"Display", "Show frame rate", "SUIKODEN_SHOW_FPS", {{"Off", ""}, {"On", "1"}}, Live::ShowFps, nullptr},
 {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart, nullptr},
+{"Graphics", "Picture quality", "SUIKODEN_PGS_SS", {{"High (x16)", ""}, {"Medium (x4)", "4"}, {"Low (x1)", "1"}}, Live::Restart, nullptr},
 {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart, nullptr},
 {"Graphics", "Colours", "SUIKODEN_COLOURS", {{"Original", ""}, {"Vibrant", "vibrant"}}, Live::Colours, nullptr},
 {"Graphics", "Colour blindness", "SUIKODEN_COLOUR_BLIND", {{"Off", ""}, {"Protanopia", "protan"}, {"Deuteranopia", "deutan"}, {"Tritanopia", "tritan"}}, Live::ColourBlind, nullptr},

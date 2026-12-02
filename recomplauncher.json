@@ -166,6 +166,18 @@
       "defaults": {"SUIKODEN_PGS_4X": ""}
     },
     {
+      "id": "picture_quality",
+      "label": "Picture quality",
+      "group": "Graphics",
+      "help": "Smoothing of edges and fine detail. Medium for integrated graphics, Low for the slowest. Rendering resolution 4x needs High.",
+      "choices": [
+        {"label": "High (x16)", "set": {"SUIKODEN_PGS_SS": ""}},
+        {"label": "Medium (x4)", "set": {"SUIKODEN_PGS_SS": "4"}},
+        {"label": "Low (x1)", "set": {"SUIKODEN_PGS_SS": "1"}}
+      ],
+      "defaults": {"SUIKODEN_PGS_SS": ""}
+    },
+    {
       "id": "hd",
       "label": "HD textures",
       "group": "Graphics",

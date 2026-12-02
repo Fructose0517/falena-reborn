@@ -829,7 +829,9 @@ namespace
             // (2560x1792, the scanout program per device in tools/cmake/parallel-gs.cmake), so thin
             // detail matches the real frames (DEVLOG "Frame interpolation: blinking grass").
             ParallelGS::GSOptions options2 = p.options;
-            int factor = 4;
+            // Never more than the real frames: at Picture quality Medium/Low (SUIKODEN_PGS_SS 4/1,
+            // DEVLOG "Low picture setting") the in-between pictures follow it down.
+            int factor = std::min(4, static_cast<int>(p.options.super_sampling));
             if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
                 factor = std::atoi(v);
             if (factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16)

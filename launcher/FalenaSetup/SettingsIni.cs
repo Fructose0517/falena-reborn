@@ -33,6 +33,19 @@ public static class SettingsIni
     public static void Apply(Preset preset) => Set(Values(preset));
 
     /// <summary>
+    /// With only integrated graphics, Picture quality Medium (SUIKODEN_PGS_SS=4): the default x16
+    /// supersampling runs at ~14 fps on one (DEVLOG "Hardware tiers", "Low picture setting").
+    /// A quality the player chose (any value set) is kept. True when it was set now.
+    /// </summary>
+    public static bool ApplyIntegratedGpuQuality()
+    {
+        if (Get("SUIKODEN_PGS_SS").Length > 0)
+            return false;
+        Set(new Dictionary<string, string> { ["SUIKODEN_PGS_SS"] = "4" });
+        return true;
+    }
+
+    /// <summary>
     /// The preset settings.ini holds now (Enhanced when none of the preset's keys is set), or null
     /// when its picture settings are a mix of no preset (changed on the PC Settings page). Setting
     /// up again starts on it, so a player's earlier choice is kept (DEVLOG "Setup window: the

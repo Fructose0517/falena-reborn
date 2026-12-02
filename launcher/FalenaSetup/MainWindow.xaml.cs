@@ -460,11 +460,17 @@ public partial class MainWindow : Window
         }
         GpuText.Text = gpu != null ? VulkanCheck.Describe(gpu)
             : "The graphics card could not be checked (its driver stopped while asked). The game will try it when it starts; if it cannot use it, it uses its CPU renderer (much slower).";
+        if (OnlyIntegratedGpu)
+            GpuText.Text += "\nIntegrated graphics: Picture quality will be set to Medium (PC Settings > Graphics; Low if it is still slow).";
         var ok = gpu?.Best != null;
         GpuPanel.Background = new SolidColorBrush(ok ? Color.FromRgb(0x12, 0x20, 0x1A) : Color.FromRgb(0x24, 0x1D, 0x10));
         GpuPanel.BorderBrush = new SolidColorBrush(ok ? Color.FromRgb(0x2E, 0x4A, 0x3A) : Color.FromRgb(0x5A, 0x4A, 0x26));
         GpuText.Foreground = new SolidColorBrush(ok ? Color.FromRgb(0xA9, 0xC2, 0xB3) : Color.FromRgb(0xF0, 0xC9, 0x87));
     }
+
+    // The renderer would run on integrated graphics (no usable dedicated card): the default x16
+    // supersampling is too slow there (DEVLOG "Low picture setting").
+    bool OnlyIntegratedGpu => gpu?.Best is { Discrete: false };
 
     static bool HdInstalled => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any();
     static string HdText() => HdInstalled
@@ -572,6 +578,8 @@ public partial class MainWindow : Window
                 SettingsIni.Apply(chosen);
             if (JapaneseIsoArgument() != null)
                 SettingsIni.Set(new Dictionary<string, string> { ["SUIKODEN_VOICES"] = "ja" });
+            if (OnlyIntegratedGpu)
+                SettingsIni.ApplyIntegratedGpuQuality();
         }
         catch (Exception ex)
         {

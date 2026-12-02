@@ -32,6 +32,7 @@ std::string suikodenSettingLabel(int i);
 std::string suikodenSettingValueLabel(int i);
 bool suikodenSettingPendingRestart(int i);
 bool suikodenSettingNeedsRestart(int i);
+std::string suikodenSettingValue(int i);
 void suikodenSettingChange(int i, int step);
 
 namespace
@@ -261,6 +262,13 @@ namespace
         {
             const int index = suikodenSettingIndex(settingsList()[size_t(g_page.cursor)]);
             help = suikodenSettingNeedsRestart(index) ? "Applies at the next start." : "Applies now.";
+            // The 4x rendering resolution keeps the 16 samples of Picture quality High: with Medium
+            // or Low the game shows the 2x (or the PS2's own) picture (DEVLOG "Low picture setting").
+            const std::string name = suikodenSettingName(index);
+            const char *res = suikoden_switch::PGS_4X.name, *quality = suikoden_switch::PGS_SS.name;
+            if ((name == res || name == quality) && suikodenSettingValue(suikodenSettingIndex(res)).empty() &&
+                !suikodenSettingValue(suikodenSettingIndex(quality)).empty())
+                help = "4x needs Picture quality High."; // replaces the restart note: the box fits ~50 characters
         }
         else
             help = "Return to Options.";

@@ -516,6 +516,16 @@ std::string suikodenSettingValueLabel(int i)
         item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1; // L2 in battle changes it too
     return item.choices[size_t(item.current)].label;
 }
+// The value the option is set to now (written to settings.ini; "" = the default).
+std::string suikodenSettingValue(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    if (i < 0 || size_t(i) >= g_items.size())
+        return {};
+    const Item &item = g_items[size_t(i)];
+    return item.choices[size_t(item.current)].value;
+}
 int suikodenSettingCount()
 {
     std::lock_guard<std::recursive_mutex> lock(g_modelMutex);

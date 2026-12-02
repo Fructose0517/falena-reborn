@@ -83,8 +83,9 @@ pack.*
 These are estimates: the game was measured only on one PC (Ryzen 7 9800X3D, RTX 5070 Ti) slowed
 down on purpose, not yet on the PCs named above. What counts is the speed of each processor core,
 not their number: more than 4 cores change nothing. Integrated graphics (in the processor) are too
-slow for the default picture today; a lighter picture setting for them is planned. If your PC is
-near the minimum, keep 30 fps and send us how it runs (F3 shows the frame rate).
+slow for the default picture: setup sets *Picture quality* to Medium when it finds only those (PC
+Settings > Graphics; Low if it is still slow). If your PC is near the minimum, keep 30 fps and send
+us how it runs (F3 shows the frame rate).
 
 Setup installs the free developer tools the build needs if they are missing: Visual Studio Build
 Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in the game's folder
@@ -154,7 +155,7 @@ added: Settings > Time & language > Speech > Add voices, English.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
-rendering resolution, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
+rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
 (protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, overall volume and the
 voice language, reading unvoiced dialogue aloud and the speech speed. Music, effect and voice
 volumes stay on the game's own Options screen. They are saved in
