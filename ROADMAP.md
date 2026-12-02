@@ -274,11 +274,12 @@ where possible. Each is opened from the user's GitHub account, after the user ap
 | Order | Fix | Ours today | Status |
 | --- | --- | --- | --- |
 | 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | PR open: ran-j/PS2Recomp#445 (2026-12-02, from the fork `Fructose0517/PS2Recomp`, branch `fix-movz-movn-64bit`; DEVLOG "Upstream PR: MOVZ/MOVN"). When merged and the pin moves: drop `fix_r5900_movzn` |
-| 2 | PHMADH translation | `project.py` rewrite (still needed on `ccc1655`) | todo |
-| 3 | GS triangle coverage by the top-left rule, sprite edge fixes | `gs-parallel-raster.cmake` (DEVLOG "Upstream move: GS"; the grey lines) | todo |
-| 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | todo |
-| 5 | IOP DelayThread latency and timer period | `iop-cd-buffer.cmake` (DEVLOG "Upstream move: IOP kernel and RPC") | todo |
-| 6 | CDVDFSV search-file RPC (`sceCdSearchFile` on the IOP) | `patches/ps2recomp/0001` | todo |
+| 2 | PHMADH translation | `project.py` rewrite (still needed on `ccc1655`) | covered by open upstream #322 (MMI HI/LO family, same formula; conflicts with `ccc1655`): not offered separately for now |
+| 3 | GS triangle coverage by the top-left rule, sprite edge fixes | `gs-parallel-raster.cmake` (DEVLOG "Upstream move: GS"; the grey lines) | covered by open upstream #364 (top-left rule), #377/#281 (sprite UVs): not offered. Note: #364 tests coverage at the pixel corner (PCSX2), ours at the centre (x*16+8): possible half-pixel difference in the CPU renderer, not checked |
+| 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | PR open: #446 (2026-12-02; upstream's Windows CI fails on `main` without it) |
+| 5 | IOP DelayThread latency and timer period | `iop-cd-buffer.cmake` (DEVLOG "Upstream move: IOP kernel and RPC") | PRs open: #447 timer period, #448 DelayThread latency (2026-12-02) |
+| 6 | CDVDFSV search-file RPC (`sceCdSearchFile` on the IOP) | `patches/ps2recomp/0001` | overlaps open upstream #403 (same SID, empty reply only): wait for it |
+| - | Upstream CI build fixes (found 2026-12-02) | not carried by us | PRs open: #449 `<cstring>` in a test (Linux jobs), #450 ImGuiFileDialog pin (Studio) |
 | - | COP1 operand checks (`audit_fpu.py`) | a check, not a fix: offer as a recompiler test if upstream wants one | later |
 
 Not offered: game-specific code (overrides, HD movies, voices, text-to-speech, the Suikoden V

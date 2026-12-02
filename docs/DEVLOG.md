@@ -10084,3 +10084,31 @@ First of the fixes to offer upstream (ROADMAP "Fixes to offer upstream", user de
 - Upstream PR #135 (June, open, no comments) has the same fix inside a 22-file change; ours is only
   this part and says so. Opened as ran-j/PS2Recomp#445 after the user approved the text
   (`private/upstream/pr-movz-movn.md`).
+
+## Upstream PRs: build fixes and IOP timing (2026-12-02)
+
+A helper session prepared the next fixes on the fork (branches in `private/upstream/fork`,
+worktrees `private/upstream/wt-*`, texts `private/upstream/pr-*.md`); the user approved the texts and
+they were opened as separate PRs on ran-j/PS2Recomp:
+- #446 MSVC fallback for `always_inline`/`flatten` (`PS2_FORCE_INLINE`, `PS2_FLATTEN` in
+  `types.h`): upstream's Windows CI job fails on `main` (`ccc1655`) on exactly these errors. Built
+  the way that job builds (Visual Studio generator, `--config Release`): `ps2x_tests` 523 of 523.
+- #447 IOP timer period counted from the match (as our `iop-timer-period` build-copy patch; an
+  overflow now uses the full counter range); #448 DelayThread wake-up latency 1,466 cycles (as ours,
+  without our switch). Each with a new test that fails on `main`; the IOP test suite passes (Linux,
+  GCC 13.3).
+- #449 `#include <cstring>` in `code_generator_tests.cpp` (both Linux CI jobs fail without it),
+  #450 ImGuiFileDialog pinned to `d0e97b2` (its `master` dropped the API `ps2xStudio` uses).
+- Not offered: PHMADH (upstream #322 has the same formula), GS top-left rule and sprite UVs (#364,
+  #377, #281), CDVDFSV search (#403 overlaps). #364 tests coverage at the pixel corner as PCSX2
+  does, ours at the centre: a possible half-pixel difference in the CPU renderer, not checked.
+
+**Correction to the MOVZ/MOVN PR's test note.** #445 reported 6 failures "on unchanged `main`". They
+came from the test build, not from upstream: our script replaced `CMAKE_CXX_FLAGS` with
+`/EHsc /FI...`, dropping CMake's `/DWIN32 /D_WINDOWS /GR` (the VU0 macro-mapping test then fails),
+and a Ninja Release build gets `EnableFastReleaseMode`'s `/fp:fast /arch:AVX2 /GL` (four GS
+parallel-drawing tests fail; attribution to `/fp:fast` likely, not proven). Built the CI way,
+`main` with the MSVC fix passes all 523.
+The #445 branch with #446 on top, built the CI way (`private/upstream/wt-verify-445`, branch
+`local-verify-445`, not pushed): 525 of 525, the two MOVZ/MOVN tests included; only `ps2xStudio`
+fails to build (17 C2039 in `GUI.cpp`, the ImGuiFileDialog API that #450 pins).
