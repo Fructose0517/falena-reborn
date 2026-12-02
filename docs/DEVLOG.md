@@ -10081,6 +10081,37 @@ Also passing on Linux: the IOP tests (3/3, `tests/iop-cd-buffer`) and the EE ker
 (`suikoden_priority_test`, built from `build/linux-runtime`: guest-call resume, priority, ResumeThread,
 INTC, DI/EI).
 
-Not yet checked: playing past the title by hand (controller and keyboard input, saving), the
-sound by ear, `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the Steam
-Deck, AMD/Intel GPUs.
+Not yet checked: `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the
+Steam Deck, AMD/Intel GPUs. Played by the user since: see "Linux play test" below.
+
+## Linux play test and controllers without a mapping (2026-12-01, user report)
+
+The user played the Linux build (clean clone of `linux-build` on `main` `14920a2`, PS2Recomp
+`ccc1655`; Fedora 45, RTX 4090, 120 Hz screen) from New Game through the harbour to Lordlake: picture
+and sound good, movies and voices played, saved at the Lordlake save point and loaded the save after
+a restart. MangoHud showed 120 presents per second with dips to about 100 (window presents, not game
+frames).
+
+**Controller: seen but no input.** A GameSir G7 Pro (USB, `3537:1022`) did nothing in the game; the
+keyboard worked. The quit dialog's log named the controller, so raylib reported it available.
+A probe against the game's raylib/GLFW showed GLFW had **no gamepad mapping** for its GUID
+`03000000373500002210000010010000` (`glfwJoystickIsGamepad` false) while `IsGamepadAvailable` was
+true: raylib marks any present joystick available, but takes buttons and axes only from
+`glfwGetGamepadState`, which needs a mapping. So every button read as released, on every path
+(`ps2_pad.cpp`, the menus, the quit dialog). Windows hides this for XInput pads, which need no
+mapping. SDL_GameControllerDB has this pad for Windows and Mac OS X but not Linux; on Linux it is a
+plain HID device (hid-generic) whose raw numbering matches the Mac OS X line exactly (buttons 0-14,
+hat 0, sticks on axes 0-3, triggers on axes 5 and 4 resting at -1; recorded with the probe).
+
+**Fix** (`runtime/suikoden5_gamepad.cpp`, called right after `InitWindow` in
+`tools/cmake/runtime-integration.cmake`): `SetGamepadMappings` with, in order (later lines replace
+earlier ones for the same GUID): a built-in Linux line for the GameSir G7 Pro;
+`<data folder>/gamecontrollerdb.txt` when present (SDL_GameControllerDB's file, or a player's own
+line); and `SDL_GAMECONTROLLERCONFIG`, which Steam sets for the controllers it knows (Steam Input,
+Steam Deck). GLFW skips lines for other platforms, so Windows is unchanged. A `[PAD]` line in the log
+says what was loaded.
+
+Checked: GLFW reports the pad as a gamepad with the line (probe: `gamepad-mapping=yes`); the user
+played with the controller only (stick and d-pad walking, menu, shoulder buttons, R3 dialogue log);
+the log shows the quit dialog driven by D-pad, Circle and Cross. Not checked: other controllers, a
+`gamecontrollerdb.txt` file, Steam's variable.

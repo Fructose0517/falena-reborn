@@ -140,7 +140,11 @@ Fedora, Debian/Ubuntu and Arch), then, from a clone of this project:
 `--jobs`; `./setup.sh --help`) and, like it, keeps finished steps when run again. `--hd-pack` unpacks
 the pack's .7z archive with the `7z` command (package `7zip`, or `p7zip-full` on Debian/Ubuntu). The first build
 takes about 10 minutes on a 24-thread PC with GCC. Your settings, HD textures and voices live in
-`~/.local/share/Falena-Reborn` (`$XDG_DATA_HOME/Falena-Reborn`), game logs in `logs/`. The Linux
+`~/.local/share/Falena-Reborn` (`$XDG_DATA_HOME/Falena-Reborn`), game logs in `logs/`. A controller
+that does nothing on Linux has no gamepad mapping: put its line from
+[SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (or the whole
+`gamecontrollerdb.txt`) in that folder as `gamecontrollerdb.txt`; Steam's controller settings also
+reach the game. The Linux
 build is newer and less tested than the Windows one: please report what you find.
 
 ## Playing

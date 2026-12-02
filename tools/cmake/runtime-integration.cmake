@@ -147,6 +147,9 @@ function(suikoden_attach_generated_code)
             // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (DEVLOG "Rename: Falena Reborn").
             (void)title;
             InitWindow(width, HOST_WINDOW_HEIGHT, "Falena Reborn");
+            // Controller mappings for pads GLFW has none for (runtime/suikoden5_gamepad.cpp).
+            void suikodenLoadGamepadMappings();
+            suikodenLoadGamepadMappings();
         }
         InitAudioDevice();
 ]=])
@@ -1101,7 +1104,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_text.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_dialogue_log.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_speech.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_speech.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_gamepad.cpp")
     # Headers outside runtime/ that include runtime headers by bare name (tools/cmake/disc-voices.h,
     # from runtime/suikoden5_savestate.cpp): MSVC also searches the directories of the files that
     # included them, GCC and Clang only the header's own directory and the include path.
