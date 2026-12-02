@@ -1,0 +1,128 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FalenaSetup.App"
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <!-- Colours of the mock-up (design canvas "Falena Reborn Setup"), as the WPF window's App.xaml. -->
+    <SolidColorBrush x:Key="Ground" Color="#11161C"/>
+    <SolidColorBrush x:Key="Side" Color="#0B0F13"/>
+    <SolidColorBrush x:Key="Panel" Color="#161D24"/>
+    <SolidColorBrush x:Key="Line" Color="#253039"/>
+    <SolidColorBrush x:Key="Field" Color="#3A4650"/>
+    <SolidColorBrush x:Key="Text" Color="#E8E4D8"/>
+    <SolidColorBrush x:Key="Bright" Color="#F3EFE4"/>
+    <SolidColorBrush x:Key="Muted" Color="#B4BDC4"/>
+    <SolidColorBrush x:Key="Faint" Color="#9AA5AE"/>
+    <SolidColorBrush x:Key="Gold" Color="#D9B25C"/>
+    <SolidColorBrush x:Key="GoldText" Color="#1A1408"/>
+    <SolidColorBrush x:Key="Good" Color="#6CCB96"/>
+    <SolidColorBrush x:Key="Warn" Color="#E9B65C"/>
+    <SolidColorBrush x:Key="Bad" Color="#E58E7F"/>
+    <!-- Georgia and Segoe UI on Windows; the nearest common fonts elsewhere, Inter (shipped) last. -->
+    <FontFamily x:Key="Display">Georgia, Noto Serif, DejaVu Serif, Liberation Serif</FontFamily>
+    <FontFamily x:Key="Body">Segoe UI, Noto Sans, Cantarell, DejaVu Sans, fonts:Inter#Inter</FontFamily>
+    <FontFamily x:Key="Mono">Consolas, Cascadia Mono, Noto Sans Mono, DejaVu Sans Mono, Liberation Mono</FontFamily>
+
+    <!-- Fluent's text fields, in the window's colours. -->
+    <SolidColorBrush x:Key="TextControlBackground" Color="#0B0F13"/>
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#0E1318"/>
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#0B0F13"/>
+    <SolidColorBrush x:Key="TextControlBorderBrush" Color="#3A4650"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="#4A5862"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="#D9B25C"/>
+    <SolidColorBrush x:Key="TextControlForeground" Color="#E8E4D8"/>
+    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="#E8E4D8"/>
+    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="#E8E4D8"/>
+
+    <ControlTheme x:Key="Primary" TargetType="Button">
+      <Setter Property="Background" Value="{StaticResource Gold}"/>
+      <Setter Property="Foreground" Value="{StaticResource GoldText}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Padding" Value="22,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#b"><Setter Property="Background" Value="#F0CE7E"/></Style>
+      <Style Selector="^:disabled /template/ Border#b"><Setter Property="Opacity" Value="0.45"/></Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="Secondary" TargetType="Button">
+      <Setter Property="Background" Value="#1C252D"/>
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Padding" Value="18,0"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="b" Background="{TemplateBinding Background}" BorderBrush="#4A5862" BorderThickness="1" CornerRadius="6" Padding="{TemplateBinding Padding}">
+            <ContentPresenter Content="{TemplateBinding Content}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ Border#b"><Setter Property="Background" Value="#26313A"/></Style>
+      <Style Selector="^:disabled /template/ Border#b"><Setter Property="Opacity" Value="0.45"/></Style>
+    </ControlTheme>
+
+    <ControlTheme x:Key="LinkButton" TargetType="Button">
+      <Setter Property="Foreground" Value="{StaticResource Gold}"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="HorizontalAlignment" Value="Left"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <ControlTemplate>
+          <!-- (a transparent background: the whole text is clickable, not only its strokes) -->
+          <Border Background="{TemplateBinding Background}">
+            <TextBlock Name="t" Text="{TemplateBinding Content}" Foreground="{TemplateBinding Foreground}"
+                       FontSize="{TemplateBinding FontSize}" TextDecorations="Underline" TextWrapping="NoWrap"/>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:pointerover /template/ TextBlock#t"><Setter Property="Foreground" Value="#F0CE7E"/></Style>
+      <Style Selector="^:disabled /template/ TextBlock#t"><Setter Property="Opacity" Value="0.45"/></Style>
+    </ControlTheme>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme/>
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{StaticResource Body}"/>
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="FontSize" Value="14"/>
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="TextWrapping" Value="Wrap"/>
+    </Style>
+    <Style Selector="TextBlock.title">
+      <Setter Property="FontFamily" Value="{StaticResource Display}"/>
+      <Setter Property="FontSize" Value="30"/>
+      <Setter Property="Foreground" Value="{StaticResource Bright}"/>
+      <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+    <Style Selector="TextBlock.lead">
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="LineHeight" Value="21"/>
+    </Style>
+    <Style Selector="TextBox">
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Height" Value="44"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="CornerRadius" Value="4"/>
+    </Style>
+    <Style Selector="CheckBox, RadioButton">
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="FontSize" Value="14"/>
+    </Style>
+  </Application.Styles>
+</Application>

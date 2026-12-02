@@ -40,9 +40,17 @@ components the build uses, where they come from and their licences (checked 2026
 | [pycdlib](https://github.com/clalancette/pycdlib) (Python, installed by pip) | LGPL-2 (package metadata: "LGPLv2") |
 | [py7zr](https://github.com/miurahr/py7zr) (Python, installed by pip; unpacks the HD texture pack) | LGPL-2.1-or-later |
 
-## Setup window (`launcher/FalenaSetup/`)
+## Setup window (`launcher/FalenaSetup.Avalonia/`)
 
-Uses the .NET runtime and WPF (MIT), installed on the PC; it bundles no third-party code.
+Built with these NuGet packages, bundled into its published program:
+
+- [Avalonia](https://github.com/AvaloniaUI/Avalonia) 12 (Avalonia, Avalonia.Desktop,
+  Avalonia.Themes.Fluent and their platform packages): MIT License.
+- [Inter](https://github.com/rsms/inter) font (Avalonia.Fonts.Inter): SIL Open Font License 1.1.
+- [SkiaSharp](https://github.com/mono/SkiaSharp) and [HarfBuzzSharp](https://github.com/mono/SkiaSharp)
+  with their native Skia and HarfBuzz libraries: MIT License (Skia: BSD 3-Clause; HarfBuzz: Old MIT).
+- [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus) (Linux desktop integration): MIT License.
+- The .NET runtime (MIT), when published self-contained.
 
 ## Not part of this project
 

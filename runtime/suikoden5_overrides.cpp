@@ -35,6 +35,13 @@ void suikoden5RecordPad(uint16_t pressed);
 void suikoden5CountPadRead(uint64_t vsyncTick);
 void suikoden5PadAxes(uint8_t *axes);
 
+// Defined in other files. Declared here, at file scope: a declaration inside a function of the
+// anonymous namespace below names a function with internal linkage, which GCC and Clang do not
+// link to the real one (MSVC did).
+void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
+void suikoden5BattleHintApply(PS2Runtime &runtime);  // runtime/suikoden5_battle_hint.cpp
+void suikoden5TextApply(PS2Runtime &runtime);        // runtime/suikoden5_text.cpp
+
 namespace ps2x::iop::detail
 {
     bool suikodenSpu2Enabled(); // runtime/suikoden5_spu2_glue.cpp
@@ -361,11 +368,8 @@ namespace
 
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
-        void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
         suikoden5OptionsPageApply(runtime);
-        void suikoden5BattleHintApply(PS2Runtime &runtime); // runtime/suikoden5_battle_hint.cpp
         suikoden5BattleHintApply(runtime);
-        void suikoden5TextApply(PS2Runtime &runtime); // runtime/suikoden5_text.cpp
         suikoden5TextApply(runtime);
         if (const char *v = suikodenSwitch(suikoden_switch::TEXT_LANGUAGE); v && v[0] >= '1' && v[0] <= '4' && v[1] == 0)
         {

@@ -39,9 +39,11 @@ and fixed) is in [docs/DEVLOG.md](docs/DEVLOG.md); code comments cite its sectio
 | `tools/analysis/` | Investigation tools: GS dump parsing, texture and frame dumps, FPU audit, IOP timing, IRX disassembly |
 | `tools/movies/` | Optional AI upscaling of the game's movies (local only) |
 | `tools/*.ps1`, `tools/probe.sh` | Windows build, play, and the one-command debug run |
+| `setup.sh`, `play.sh`, `tools/build-linux.sh` | The native Linux build and launch (DEVLOG "Native Linux build") |
 | `patches/ps2recomp/` | The small committed patch series applied to the PS2Recomp checkout |
 | `address-lists/` | Function ranges of the boot ELF and its 17 overlays (see its README) |
-| `launcher/FalenaSetup/` | The WPF setup window (`FalenaRebornSetup.exe`) over `setup.ps1` |
+| `launcher/FalenaSetup.Avalonia/` | The setup window and RecompLauncher program (`FalenaRebornSetup`, Avalonia) over `setup.ps1` or `setup.sh` |
+| `launcher/FalenaSetup.Core/` | The setup's logic without a window, for every system (`Platform.cs` holds what differs) |
 | `third_party/` | Vendored code from transformers-armada-recomp (VU1 JIT, SPU2 model) |
 | `tests/` | Python tests, IOP tests, the VU1 replay harness and other test executables |
 
@@ -78,6 +80,23 @@ the `\\wsl$` path). After re-exporting function ranges from Ghidra, run
 `tools/project.py recompile --ghidra-csv private/config/instruction-ranges.csv --update` and copy the
 lists into `address-lists/`.
 
+### On Linux
+
+The game also builds natively with GCC or Clang (DEVLOG "Native Linux build"). `./setup.sh --iso <your
+disc image>` does everything from scratch; for day-to-day work:
+
+```sh
+tools/build-linux.sh --stage tools        # the recompiler, once (build/linux-tools)
+tools/build-linux.sh --dev                # configure and build the game as a development build
+cmake --build build/linux-runtime --target ps2EntryRunner   # incremental rebuild
+```
+
+The game is `build/linux-runtime/ps2xRuntime/FalenaReborn`; `./play.sh` starts it with the disc image
+setup.sh remembered. Code shared with Windows has to compile with both MSVC and GCC: no MSVC-only
+keywords (`__stdcall`, `__forceinline`) without a guard, and no function declarations inside
+functions of an anonymous namespace (they get internal linkage and do not link under GCC).
+`tools/probe.sh` and `tools/smoke.sh` still drive the Windows build from WSL.
+
 ## Testing
 
 ```sh
@@ -85,7 +104,9 @@ lists into `address-lists/`.
 cmake -S tests/iop-cd-buffer -B build/iop-cd-buffer -G Ninja && cmake --build build/iop-cd-buffer && ctest --test-dir build/iop-cd-buffer
 ```
 
-`suikoden_priority_test.exe` in the Windows build directory is the EE kernel regression test, and
+`suikoden_priority_test.exe` in the Windows build directory is the EE kernel regression test (on
+Linux: `cmake --build build/linux-runtime --target suikoden_priority_test`, then run it from
+`build/linux-runtime/ps2xRuntime`), and
 `suikoden_vu1_replay` replays recorded VU1 calls against the reference interpreter.
 
 Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a battle, a movie ending,
@@ -159,6 +180,6 @@ commit: `git add` puts them in the index every checkout of that folder commits f
 
 ## Reporting a problem
 
-The setup window's "Something wrong?" card (or `FalenaRebornSetup.exe --collect-logs`) zips the
+The setup window's "Something wrong?" card (or `FalenaRebornSetup --collect-logs`) zips the
 logs without any game data. Please say what you did, what you expected and what happened; a save
 state or memory card save of the spot helps, but share it privately: it contains game data.

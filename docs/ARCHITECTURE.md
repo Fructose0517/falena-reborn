@@ -24,7 +24,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 - **Overlays.** `OVL/*.ROM` are LZSS-packed code loaded at `0xA51600` (battle, menus...). Each is
   recompiled on its own; the runtime picks the table by the overlay id (`runtime/suikoden5_overlays.cpp`,
   DEVLOG "Overlays").
-- **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`)
+- **Players build it themselves.** `setup.ps1` (`setup.sh` on Linux, and the setup window in `launcher/FalenaSetup.Avalonia/` over either)
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
   is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
   takes the compiler from `tools/toolchain.ps1` (MSVC 14.51, Build Tools 2026; DEVLOG "Pinned
@@ -44,6 +44,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 | GS (graphics) | The game's GIF packets go to paraLLEl-GS (Vulkan) on a worker thread; a CPU rasteriser remains as fallback and reference | `runtime/suikoden5_pgs.cpp`, `runtime/suikoden5_gs_async.cpp`, `tools/cmake/parallel-gs.cmake`; DEVLOG "GPU renderer: paraLLEl-GS" |
 | Window | raylib/OpenGL window: picture latch at VBlank, FSR 1 upscaling, colour pass, 16:9 handling, overlays (dialogue log, quit dialog, toasts) | `tools/cmake/runtime-integration.cmake` (window loop), `runtime/suikoden5_upscale.cpp`, `suikoden5_colour.cpp`, `suikoden5_widescreen_*.cpp`, `suikoden5_game_ui.cpp` |
 | Frame interpolation | Optional in-between pictures drawn from GS packets on a second paraLLEl-GS instance; the window times them by the VBlanks between frame ends (`suikodenPgsMidSpan`); x4 by default (2x picture), `SUIKODEN_INTERP_SS=16` gives the 4x output shrunk on the GPU to the window size (`suikodenPgsSetMidTarget`) | `runtime/suikoden5_interp.cpp`, `suikoden5_framegen.cpp`; DEVLOG "Frame interpolation from GS packets" |
+| Controllers | raylib reads pads through GLFW's gamepad API; on Linux, mappings for pads GLFW has none for are added after the window opens (a built-in list, `gamecontrollerdb.txt` in the data folder, Steam's `SDL_GAMECONTROLLERCONFIG`). Windows is unchanged | `runtime/suikoden5_gamepad.cpp`; DEVLOG "Linux play test and controllers without a mapping" |
 | Movies | MPEG decode as HLE (FFmpeg) behind the game's own libmpeg calls | `tools/cmake/ee-mpeg-nodata.cmake`; DEVLOG "The boat scene is a movie background" |
 | Disc | Reads from the player's ISO through the disc's own CD service | `tools/cmake/ee-cd-image.cmake`, `experimental-cdvd-service.cmake`, `iop-cd-buffer.cmake` |
 | Dialogue capture | Every dialogue line the game shows, with its speaker, for the dialogue log (L / R3) and text-to-speech (Windows SAPI on its own thread; voiced lines are marked in the event script, FF B5 before show-message; fallback: the voice clips the disc reads) | `runtime/suikoden5_text.cpp`, `suikoden5_dialogue_log.cpp`, `suikoden5_speech.cpp`, `tools/cmake/disc-voices.h`; DEVLOG "Dialogue log", "Text-to-speech" |
@@ -82,7 +83,7 @@ startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
 
 ## Development builds and debugging
 
-- `tools/build-windows.ps1 -Dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
+- `tools/build-windows.ps1 -Dev` / `tools/build-linux.sh --dev` (`FALENA_DEV`): hotkeys (F1 menu, F4 fast-forward, F5/F9 states...),
   debug switches and PS2Recomp's ImGui "Runtime Debugger" window (`PS2X_ENABLE_DEBUG_UI`, shown at
   start, F1 hides it). Player builds have none of them.
 - `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and

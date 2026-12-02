@@ -39,6 +39,13 @@
 
 extern "C" void *glfwGetProcAddress(const char *procname); // raylib's GLFW
 
+// OpenGL's calling convention (APIENTRY): __stdcall on Windows, the default elsewhere.
+#ifdef _WIN32
+#define SUIKODEN_GLAPI __stdcall
+#else
+#define SUIKODEN_GLAPI
+#endif
+
 namespace
 {
     using GLenum = unsigned int;
@@ -51,13 +58,13 @@ namespace
 
     struct Gl
     {
-        void(__stdcall *genTextures)(GLsizei, GLuint *) = nullptr;
-        void(__stdcall *bindTexture)(GLenum, GLuint) = nullptr;
-        void(__stdcall *texParameteri)(GLenum, GLenum, GLint) = nullptr;
-        void(__stdcall *compressedTexImage2D)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *) = nullptr;
-        GLenum(__stdcall *getError)() = nullptr;
-        void(__stdcall *getTexImage)(GLenum, GLint, GLenum, GLenum, void *) = nullptr;
-        void(__stdcall *deleteTextures)(GLsizei, const GLuint *) = nullptr;
+        void(SUIKODEN_GLAPI *genTextures)(GLsizei, GLuint *) = nullptr;
+        void(SUIKODEN_GLAPI *bindTexture)(GLenum, GLuint) = nullptr;
+        void(SUIKODEN_GLAPI *texParameteri)(GLenum, GLenum, GLint) = nullptr;
+        void(SUIKODEN_GLAPI *compressedTexImage2D)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *) = nullptr;
+        GLenum(SUIKODEN_GLAPI *getError)() = nullptr;
+        void(SUIKODEN_GLAPI *getTexImage)(GLenum, GLint, GLenum, GLenum, void *) = nullptr;
+        void(SUIKODEN_GLAPI *deleteTextures)(GLsizei, const GLuint *) = nullptr;
         bool load()
         {
             genTextures = reinterpret_cast<decltype(genTextures)>(glfwGetProcAddress("glGenTextures"));

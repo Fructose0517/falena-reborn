@@ -26,12 +26,26 @@ public static class VulkanCheck
         public Gpu? Best => Gpus.Where(g => g.Ok).OrderByDescending(g => g.Discrete).FirstOrDefault();
     }
 
-    [DllImport("vulkan-1.dll")] static extern int vkCreateInstance(IntPtr createInfo, IntPtr allocator, out IntPtr instance);
-    [DllImport("vulkan-1.dll")] static extern void vkDestroyInstance(IntPtr instance, IntPtr allocator);
-    [DllImport("vulkan-1.dll")] static extern int vkEnumeratePhysicalDevices(IntPtr instance, ref uint count, IntPtr[]? devices);
-    [DllImport("vulkan-1.dll")] static extern void vkGetPhysicalDeviceProperties(IntPtr device, IntPtr properties);
-    [DllImport("vulkan-1.dll")] static extern void vkGetPhysicalDeviceFeatures2(IntPtr device, IntPtr features);
-    [DllImport("vulkan-1.dll")] static extern void vkGetPhysicalDeviceProperties2(IntPtr device, IntPtr properties);
+    // The Vulkan loader: vulkan-1.dll, libvulkan.so.1, ... (Platform.VulkanLibraries), found by the
+    // resolver below; none there throws DllNotFoundException, as a missing vulkan-1.dll did.
+    const string Loader = "vulkan";
+
+    static VulkanCheck() => NativeLibrary.SetDllImportResolver(typeof(VulkanCheck).Assembly, (name, assembly, path) =>
+    {
+        if (name != Loader)
+            return IntPtr.Zero;
+        foreach (var file in Platform.Current.VulkanLibraries)
+            if (NativeLibrary.TryLoad(file, assembly, path, out var handle))
+                return handle;
+        return IntPtr.Zero;
+    });
+
+    [DllImport(Loader)] static extern int vkCreateInstance(IntPtr createInfo, IntPtr allocator, out IntPtr instance);
+    [DllImport(Loader)] static extern void vkDestroyInstance(IntPtr instance, IntPtr allocator);
+    [DllImport(Loader)] static extern int vkEnumeratePhysicalDevices(IntPtr instance, ref uint count, IntPtr[]? devices);
+    [DllImport(Loader)] static extern void vkGetPhysicalDeviceProperties(IntPtr device, IntPtr properties);
+    [DllImport(Loader)] static extern void vkGetPhysicalDeviceFeatures2(IntPtr device, IntPtr features);
+    [DllImport(Loader)] static extern void vkGetPhysicalDeviceProperties2(IntPtr device, IntPtr properties);
 
     const uint ApiVersion12 = (1u << 22) | (2u << 12);
     const uint ApiVersion13 = (1u << 22) | (3u << 12);

@@ -1,7 +1,7 @@
-# Builds the setup window (launcher/FalenaSetup, FalenaRebornSetup.exe) on GitHub's Windows
-# machines: on every change to it on main (artifact), and as a release asset when a v* tag is pushed.
-# The exe holds no game code or data: on the player's PC it runs setup.ps1, which builds the game
-# from their own disc (DEVLOG "Setup window", "GitHub Actions").
+# Builds the setup program (launcher/FalenaSetup.Avalonia, FalenaRebornSetup) for Windows and Linux:
+# on every change to it on main (artifacts), and as release assets when a v* tag is pushed. It holds
+# no game code or data: on the player's PC it runs setup.ps1 or setup.sh, which build the game from
+# their own disc (DEVLOG "Setup window", "GitHub Actions", "Setup window in Avalonia").
 name: Setup program
 
 on:
@@ -16,8 +16,11 @@ on:
 permissions:
   contents: write   # (the release on a tag)
 
+env:
+  PROJECT: launcher/FalenaSetup.Avalonia/FalenaSetup.Avalonia.csproj
+
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -29,13 +32,13 @@ jobs:
       - name: Publish FalenaRebornSetup.exe (self-contained, one file)
         shell: pwsh
         run: |
-          # The exe downloads the project's files from the same tag (releases) or commit
-          # (launcher/FalenaSetup/SourceDownload.cs); a v1.2.3 tag also sets its version.
+          # The program downloads the project's files from the same tag (releases) or commit
+          # (launcher/FalenaSetup.Core/SourceDownload.cs); a v1.2.3 tag also sets its version.
           $extra = @("-p:SourceRef=${{ github.sha }}")
           if ("${{ github.ref }}" -like "refs/tags/v*") {
             $extra = @("-p:SourceRef=${{ github.ref_name }}", "-p:Version=$("${{ github.ref_name }}".Substring(1))")
           }
-          dotnet publish launcher/FalenaSetup/FalenaSetup.csproj -c Release -r win-x64 `
+          dotnet publish $env:PROJECT -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true `
             -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out @extra
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -61,17 +64,82 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: FalenaRebornSetup
+          name: FalenaRebornSetup-Windows
           path: |
             out/FalenaRebornSetup.exe
             out/FalenaReborn-*-Windows-x64.zip
 
-      - name: Draft release (v* tags; published by hand after a check)
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
+  # Ubuntu 22.04: the program then runs with glibc 2.35 and newer (recomplauncher.json "system").
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build with warnings as errors (the library and the window)
+        run: |
+          dotnet build launcher/FalenaSetup.Core/FalenaSetup.Core.csproj -c Release -warnaserror
+          dotnet build "$PROJECT" -c Release -warnaserror
+
+      - name: Publish FalenaRebornSetup (self-contained, one file)
+        run: |
+          extra="-p:SourceRef=${{ github.sha }}"
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            extra="-p:SourceRef=${{ github.ref_name }} -p:Version=${GITHUB_REF_NAME#v}"
+          fi
+          dotnet publish "$PROJECT" -c Release -r linux-x64 \
+            --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o out $extra
+          ls -l out/FalenaRebornSetup
+
+      - name: "Check it starts (--check-gpu: no GPU or Vulkan here, so it reports none and exits 3)"
+        run: |
+          mkdir -p out/check
+          code=0
+          FALENA_SETUP_LOGS_TO="$PWD/out/check" timeout 120 out/FalenaRebornSetup --check-gpu || code=$?
+          cat out/check/gpu-check.txt
+          [[ $code == 0 || $code == 3 ]]
+
+      # A tarball, not a zip: it keeps the program's executable bit (RecompLauncher takes
+      # .tar.gz on Linux and picks the asset by the words "Linux" and "x64" in its name).
+      - name: RecompLauncher and player archive (the program with recomplauncher.json beside it)
+        run: |
+          version=dev
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then version="${{ github.ref_name }}"; fi
+          mkdir -p out/tar
+          cp out/FalenaRebornSetup recomplauncher.json out/tar/
+          chmod 755 out/tar/FalenaRebornSetup
+          tar -C out/tar -czf "out/FalenaReborn-$version-Linux-x64.tar.gz" FalenaRebornSetup recomplauncher.json
+          ls -l out/*.tar.gz
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: FalenaRebornSetup-Linux
+          path: out/FalenaReborn-*-Linux-x64.tar.gz
+
+  release:
+    name: Draft release (v* tags; published by hand after a check)
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $notes = "docs/release-notes/${{ github.ref_name }}.md"
-          if (Test-Path $notes) { $extra = @("--notes-file", $notes) } else { $extra = @("--generate-notes") }
-          gh release create "${{ github.ref_name }}" out/FalenaRebornSetup.exe "out/FalenaReborn-${{ github.ref_name }}-Windows-x64.zip" --draft --title "Falena Reborn ${{ github.ref_name }}" @extra
+          notes="docs/release-notes/${{ github.ref_name }}.md"
+          if [[ -f "$notes" ]]; then extra=(--notes-file "$notes"); else extra=(--generate-notes); fi
+          gh release create "${{ github.ref_name }}" out/FalenaRebornSetup.exe \
+            "out/FalenaReborn-${{ github.ref_name }}-Windows-x64.zip" \
+            "out/FalenaReborn-${{ github.ref_name }}-Linux-x64.tar.gz" \
+            --draft --title "Falena Reborn ${{ github.ref_name }}" "${extra[@]}"

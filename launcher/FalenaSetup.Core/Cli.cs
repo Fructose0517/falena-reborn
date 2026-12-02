@@ -9,7 +9,7 @@ namespace FalenaSetup;
 /// arguments and without RECOMPLAUNCHER_DATA the setup window behaves as before.
 ///
 ///   --prepare --iso=PATH [--build-tools] [--hd-pack] [--jp-iso=PATH]
-///       builds the game with setup.ps1 and prints "progress F text" lines; exit 0 when built.
+///       builds the game with the build script (setup.ps1, setup.sh) and prints "progress F text" lines; exit 0 when built.
 ///   --play --iso=PATH
 ///       starts the built game with that disc image; its output goes to logs\play-DATE.log.
 ///
@@ -34,6 +34,17 @@ public static class Cli
         Default("SUIKODEN_DATA_DIR", data);
     }
 
+    /// <summary>
+    /// Inside RecompLauncher's Flatpak (Linux): its sandbox has no compiler, CMake or FFmpeg headers
+    /// and cannot start programs installed on the PC (RecompLauncher's docs/FLATPAK.md), so the game
+    /// can neither be built nor run there. Both modes stop with exit code 5 (recomplauncher.json).
+    /// </summary>
+    static bool InFlatpak => !OperatingSystem.IsWindows() &&
+        (Environment.GetEnvironmentVariable("FLATPAK_ID") is { Length: > 0 } || File.Exists("/.flatpak-info"));
+
+    const string FlatpakMessage = "The Flatpak version of RecompLauncher can't build or run Falena Reborn (its sandbox has no compiler). "
+        + "Use RecompLauncher's AppImage or .deb version, or FalenaRebornSetup from the game's releases.";
+
     static string? Value(string[] args, string name) =>
         args.FirstOrDefault(a => a.StartsWith(name + "=", StringComparison.Ordinal)) is { } a ? a[(name.Length + 1)..].Trim('"') : null;
 
@@ -50,7 +61,7 @@ public static class Cli
         Console.Out.Flush();
     }
 
-    // The build's steps (setup.ps1's "@@STEP id") as parts of the progress bar.
+    // The build's steps (the build script's "@@STEP id") as parts of the progress bar.
     static readonly (string Id, double Start, string Text)[] Steps =
     {
         ("tools-check", 0.00, "Checking the build tools"),
@@ -75,6 +86,11 @@ public static class Cli
 
     public static async Task<int> Prepare(string[] args)
     {
+        if (InFlatpak)
+        {
+            Say(FlatpakMessage);
+            return 5;
+        }
         var iso = Value(args, "--iso");
         if (iso == null || !File.Exists(iso))
         {
@@ -82,14 +98,16 @@ public static class Cli
             return 2;
         }
         var jpIso = Value(args, "--jp-iso");
-        var options = new List<string> { "-Iso", iso, "-Jobs", Math.Max(1, Environment.ProcessorCount - 2).ToString() };
-        if (args.Contains("--build-tools"))
-            options.Add("-InstallPrerequisites");
-        if (args.Contains("--hd-pack"))
-            options.AddRange(new[] { "-HdPack", "default" });
-        if (jpIso is { Length: > 0 } && File.Exists(jpIso))
-            options.AddRange(new[] { "-JapaneseIso", jpIso });
-        var made = $"{typeof(Cli).Assembly.GetName().Version} {SourceDownload.Ref}|{string.Join("|", options.Where(o => o != "-InstallPrerequisites" && !o.All(char.IsDigit)))}";
+        var setup = new SetupOptions
+        {
+            Iso = iso,
+            Jobs = Math.Max(1, Environment.ProcessorCount - 2),
+            InstallPrerequisites = args.Contains("--build-tools") && Platform.Current.CanInstallPrerequisites,
+            HdPack = args.Contains("--hd-pack") ? "default" : null,
+            JapaneseIso = jpIso is { Length: > 0 } && File.Exists(jpIso) ? jpIso : null,
+        };
+        var options = Platform.Current.SetupArguments(setup);
+        var made = $"{AppInfo.Version} {SourceDownload.Ref}|{string.Join("|", options.Where(o => o != "-InstallPrerequisites" && !o.All(char.IsDigit)))}";
         if (Paths.GameBuilt && SourceDownload.UpToDate() && File.Exists(Marker) && File.ReadAllText(Marker) == made)
         {
             Say("progress 1 Already built");
@@ -111,19 +129,16 @@ public static class Cli
             return 1;
         }
 
-        var info = new ProcessStartInfo("powershell.exe")
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            WorkingDirectory = Paths.Root,
-        };
-        foreach (var a in new[] { "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", Paths.SetupScript }.Concat(options))
-            info.ArgumentList.Add(a);
+        var info = Platform.Current.ScriptStart(Paths.SetupScript, options);
+        info.WorkingDirectory = Paths.Root;
         info.Environment["FALENA_SETUP_MACHINE"] = "1";
         Directory.CreateDirectory(LogCollector.LogsFolder);
         using var log = new StreamWriter(Path.Combine(LogCollector.LogsFolder, $"setup-{DateTime.Now:yyyy-MM-dd_HH-mm-ss}.log"));
         log.WriteLine($"Falena Reborn Setup (RecompLauncher): {string.Join(" ", options)}");
         string? failure = null;
+        string? installCommand = null; // (setup.sh: the distribution's package command for missing tools)
         int step = 0;
+        double stepFraction = 0; // (never backwards: build-linux.sh runs ninja more than once in a step)
         var gate = new object();
         void OnLine(string? line)
         {
@@ -139,6 +154,7 @@ public static class Cli
                     if (i >= 0)
                     {
                         step = i;
+                        stepFraction = 0;
                         Say(FormattableString.Invariant($"progress {Steps[i].Start:0.000} {Steps[i].Text}"));
                     }
                     return;
@@ -148,13 +164,18 @@ public static class Cli
                     failure = line[7..].Trim();
                     return;
                 }
+                if (line.StartsWith("@@INSTALL-COMMAND ", StringComparison.Ordinal))
+                {
+                    installCommand = line[18..].Trim();
+                    return;
+                }
                 if (line.StartsWith("@@", StringComparison.Ordinal))
                     return;
                 // "[n/total]" lines of the compiles move the bar inside their step.
                 var m = Regex.Match(line, @"^\[(\d+)/(\d+)\]");
                 if (m.Success && step + 1 < Steps.Length)
                 {
-                    var fraction = double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value));
+                    var fraction = stepFraction = Math.Max(stepFraction, double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value)));
                     var next = Steps.Skip(step + 1).First(s => s.Start > Steps[step].Start).Start;
                     Say(FormattableString.Invariant($"progress {Steps[step].Start + (next - Steps[step].Start) * fraction:0.000} {Steps[step].Text}"));
                 }
@@ -168,11 +189,11 @@ public static class Cli
         }
         catch (Exception ex)
         {
-            Say("Windows PowerShell could not be started: " + ex.Message);
+            Say($"{Platform.Current.ScriptHostName} could not be started: " + ex.Message);
             return 1;
         }
-        var pumps = Task.WhenAll(MainWindow.PumpLines(process.StandardOutput.BaseStream, OnLine),
-                                 MainWindow.PumpLines(process.StandardError.BaseStream, OnLine));
+        var pumps = Task.WhenAll(ProcessLines.Pump(process.StandardOutput.BaseStream, OnLine),
+                                 ProcessLines.Pump(process.StandardError.BaseStream, OnLine));
         await process.WaitForExitAsync();
         await pumps;
         log.WriteLine($"exit code {process.ExitCode}");
@@ -180,6 +201,9 @@ public static class Cli
         {
             // (the player reads the last lines first: the reason goes last)
             Say(failure ?? $"The build stopped with code {process.ExitCode}. The full log is in {LogCollector.LogsFolder}.");
+            // (last: the command that gets the player going again)
+            if (installCommand != null)
+                Say("Install the missing build tools in a terminal, then set up again: " + installCommand);
             return process.ExitCode != 0 ? process.ExitCode : 1;
         }
         File.WriteAllText(Marker, made);
@@ -189,6 +213,11 @@ public static class Cli
 
     public static async Task<int> Play(string[] args)
     {
+        if (InFlatpak)
+        {
+            Say(FlatpakMessage);
+            return 5;
+        }
         var iso = Value(args, "--iso");
         if (!Paths.GameBuilt)
             return 2;
@@ -199,8 +228,8 @@ public static class Cli
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(Paths.GameExe)!,
         };
-        info.ArgumentList.Add(Path.Combine(Paths.Root, @"private\game\SLUS_212.91"));
-        // As tools/play.ps1: the runtime reads the disc through the image and the disc's CD service.
+        info.ArgumentList.Add(Paths.GameElf);
+        // As tools/play.ps1 and play.sh: the runtime reads the disc through the image and the disc's CD service.
         info.Environment["SUIKODEN_DISC_IMAGE"] = iso;
         info.Environment["SUIKODEN_EXPERIMENTAL_CDVD"] = "1";
         Directory.CreateDirectory(LogCollector.LogsFolder);
@@ -223,7 +252,7 @@ public static class Cli
             await Task.WhenAll(Copy(process.StandardOutput.BaseStream), Copy(process.StandardError.BaseStream), process.WaitForExitAsync());
             Environment.ExitCode = process.ExitCode;
         }
-        // The 10 newest runs are kept (as tools/play.ps1).
+        // The 10 newest runs are kept (as tools/play.ps1 and play.sh).
         foreach (var old in Directory.GetFiles(LogCollector.LogsFolder, "play-*.log").OrderByDescending(f => f).Skip(10))
             try { File.Delete(old); } catch (IOException) { }
         return Environment.ExitCode;

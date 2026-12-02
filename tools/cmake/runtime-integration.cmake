@@ -10,6 +10,18 @@ option(FALENA_DEV "Development build: hotkeys and debug switches" OFF)
 if(FALENA_DEV OR FALENA_DEBUG_KEYS)
     add_compile_definitions(FALENA_DEV=1)
 endif()
+# GCC and Clang (the Linux build, tools/build-linux.sh) only compile SSE4.1 intrinsics
+# (_mm_extract_epi32 and others in the runtime) for a target that has them; MSVC x64 accepts them
+# without a flag. x86-64-v2 (SSE4.2, POPCNT) is every x86-64 CPU since about 2009, the Steam Deck
+# included.
+if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
+    add_compile_options(-march=x86-64-v2)
+endif()
+# The build-copy patches declare functions inside function bodies on purpose
+# (`bool suikodenSkipActive();` in PS2Runtime::run), which GCC and Clang report as -Wvexing-parse.
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-vexing-parse>)
+endif()
 include("${CMAKE_CURRENT_LIST_DIR}/callback-stack.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/iop-cd-buffer.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ee-cd-image.cmake")
@@ -135,6 +147,12 @@ function(suikoden_attach_generated_code)
             // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (DEVLOG "Rename: Falena Reborn").
             (void)title;
             InitWindow(width, HOST_WINDOW_HEIGHT, "Falena Reborn");
+#ifndef _WIN32
+            // Controller mappings for pads GLFW has none for (runtime/suikoden5_gamepad.cpp; Linux
+            // only until it is tested on Windows).
+            void suikodenLoadGamepadMappings();
+            suikodenLoadGamepadMappings();
+#endif
         }
         InitAudioDevice();
 ]=])
@@ -1089,7 +1107,12 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_text.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_dialogue_log.cpp"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_speech.cpp")
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_speech.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_gamepad.cpp")
+    # Headers outside runtime/ that include runtime headers by bare name (tools/cmake/disc-voices.h,
+    # from runtime/suikoden5_savestate.cpp): MSVC also searches the directories of the files that
+    # included them, GCC and Clang only the header's own directory and the include path.
+    target_include_directories(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Link-time optimisation of the runtime libraries only (DEVLOG "60 fps: compiler
     # optimisation"): /GL on ps2_runtime and ps2_iop, /LTCG at the game's link. The translated

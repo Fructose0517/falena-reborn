@@ -12,6 +12,7 @@
 // SUIKODEN_DIALOGUE_LOG=0 turns the capture (and so the log) off. Script step dlog opens it, writes
 // dialogue-log.png into SUIKODEN_VRAM_DUMP_DIR after 1 s and closes it after 2 s (probes).
 #include "suikoden5_switch.h"
+#include "suikoden5_paths.h" // suikodenSystemFont
 #include "raylib.h"
 #include "rlgl.h"
 
@@ -127,12 +128,7 @@ namespace
     {
         if (const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG_FONT); v && *v)
             return v;
-        const char *windir = std::getenv("WINDIR");
-        const std::string fonts = std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\";
-        for (const char *name : {"segoeui.ttf", "calibri.ttf", "arial.ttf"})
-            if (std::filesystem::exists(fonts + name))
-                return fonts + name;
-        return {};
+        return suikodenSystemFont({"segoeui.ttf", "calibri.ttf", "arial.ttf"}, "sans-serif");
     }
 
     const Font &font(int size)

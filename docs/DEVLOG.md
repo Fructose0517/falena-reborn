@@ -10018,3 +10018,294 @@ a fixed 15 s for the load, two captures.
 Pilot: `map-sweep-01` (1:0 Sol-Falena city outside, 9:4 Godwin castle arena basement, 32:0 Lordlake
 outside 1) and `map-sweep-02` (33:0 Withered Forest): all ok at 29.97 flips/s, no missing code.
 The arena basement is late-game content not run before. The full sweep is planned overnight.
+
+## Native Linux build (2026-11-29, ROADMAP section 5 item 9)
+
+The game now builds and runs natively on Linux (Fedora 45, GCC 16.2, RTX 4090 with NVIDIA 620,
+KDE Plasma on Wayland). The recompiler side already ran on Linux (DEVLOG "Building from the ISO
+alone"); only the game build was Windows-only.
+
+New files:
+- `tools/build-linux.sh`: the counterpart of `tools/build-windows.ps1` (stages `tools` and
+  `runtime`, `--dev`, `--lto`, `--jobs`), output `build/linux-runtime/ps2xRuntime/FalenaReborn`. The
+  upstream check is `tools/project.py verify-upstream [--translator-only]` (new subcommand around
+  the existing `verify_upstream`), so the rules match the Python side rather than a second copy.
+- `setup.sh` and `play.sh`: `setup.ps1` and `Play.bat`/`tools/play.ps1` for Linux, same steps,
+  same `.setup.json`, same options. `setup.sh` installs nothing: it lists the missing tools and
+  prints the packages for Fedora, Debian/Ubuntu and Arch.
+
+What GCC needed that MSVC let through:
+- SSE4.1 intrinsics (`_mm_extract_epi32`, `_mm_extract_epi64`) only compile for a target that has
+  them: `-march=x86-64-v2` for non-MSVC x86-64 builds (`tools/cmake/runtime-integration.cmake`;
+  every x86-64 CPU since about 2009, the Steam Deck included).
+- `tools/cmake/disc-voices.h` includes `suikoden5_switch.h` by bare name; MSVC also searches the
+  directories of the files that included it, GCC does not: `runtime/` is now on `ps2EntryRunner`'s
+  include path.
+- `__stdcall` on the GL function pointers of `runtime/suikoden5_game_ui.cpp`: now
+  `SUIKODEN_GLAPI`, empty outside Windows.
+- Function declarations inside functions of an anonymous namespace (`suikoden5OptionsPageApply`,
+  `suikoden5BattleHintApply`, `suikoden5TextApply` in `suikoden5_overrides.cpp`,
+  `suikodenPgsCopyVram`/`suikodenPgsTakeFrame` in `suikoden5_diagnostics.cpp`) name functions with
+  internal linkage, which do not link to the real definitions: moved to file scope.
+
+Linux differences in the runtime:
+- Data folder (`runtime/suikoden5_paths.h`): `$XDG_DATA_HOME/Falena-Reborn`, by default
+  `~/.local/share/Falena-Reborn`, where Windows uses `%LOCALAPPDATA%\Falena-Reborn`. Without it the
+  game had no settings.ini, HD textures or quick resume (no `LOCALAPPDATA` on Linux).
+- Fonts for the dialogue log and the title subtitle (`suikodenSystemFont`): fontconfig's match for
+  `sans-serif` / `sans-serif:bold` (`fc-match`; Noto Sans here) in place of Segoe UI, Calibri...
+- PS2Recomp's ImGui "Runtime Debugger" (`PS2X_ENABLE_DEBUG_UI`, upstream default ON, visible by
+  default) is built only with `--dev`: it opened over the game and takes F1, the game's own menu.
+- FFmpeg comes from the system (pkg-config, upstream's non-Windows path); raylib's GLFW is X11, so
+  on Wayland desktops the window runs under XWayland. The profiler and minidumps stay Windows-only
+  (their `#ifdef _WIN32` was already there).
+
+Checked: `./setup.sh --iso ...` on this tree (tools check, recompiler build, finished steps
+skipped, game build; the first full game build took about 9 minutes with 20 jobs), `./play.sh`
+for 95 s: Vulkan device on the RTX 4090, audio through miniaudio/PulseAudio (PipeWire) with
+`[AUDIO] playing the SPU2 output at 48000 Hz`, the intro movie played in 16:9 with 4:3 pillarboxing
+(window captures at 15 s steps), no missing translated functions or unhandled RPCs; the only warning
+is the known `unhandled import modload:22`. Python tests 54 of 55: `test_hd_pack` needs py7zr,
+which has no wheel for Python 3.15 yet (its C parts need `Python.h`, from python3-devel); GCC's
+`-Wvexing-parse` is off for the build-copy patches' local declarations.
+
+HD pack without py7zr: `tools/hd_pack.py` unpacks a .7z with the `7z` command (7-Zip's `7z`/`7zz`,
+p7zip's `7z`/`7za`) when py7zr does not import, through a member list file (thousands of names pass
+the command-line limit); 7-Zip 26 lists folders by their `D` attribute with `-ba`, p7zip by
+`Folder = +`, and both are read. Its default destination follows the game's data folder on Linux.
+`setup.sh` tries pip for py7zr only when neither is there. Checked: `tests/test_hd_pack.py`
+(`test_7z_command_without_py7zr`, py7zr hidden) and `setup.sh --hd-pack` with a test .7z
+(`FALENA_SETUP_DATA_DIR` in a scratch folder).
+
+Also passing on Linux: the IOP tests (3/3, `tests/iop-cd-buffer`) and the EE kernel regression test
+(`suikoden_priority_test`, built from `build/linux-runtime`: guest-call resume, priority, ResumeThread,
+INTC, DI/EI).
+
+Not yet checked: `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the
+Steam Deck, AMD/Intel GPUs. Played by the user since: see "Linux play test" below.
+
+## Linux play test and controllers without a mapping (2026-12-01, user report)
+
+The user played the Linux build (clean clone of `linux-build` on `main` `14920a2`, PS2Recomp
+`ccc1655`; Fedora 45, RTX 4090, 120 Hz screen) from New Game through the harbour to Lordlake: picture
+and sound good, movies and voices played, saved at the Lordlake save point and loaded the save after
+a restart. MangoHud showed 120 presents per second with dips to about 100 (window presents, not game
+frames).
+
+**Controller: seen but no input.** A GameSir G7 Pro (USB, `3537:1022`) did nothing in the game; the
+keyboard worked. The quit dialog's log named the controller, so raylib reported it available.
+A probe against the game's raylib/GLFW showed GLFW had **no gamepad mapping** for its GUID
+`03000000373500002210000010010000` (`glfwJoystickIsGamepad` false) while `IsGamepadAvailable` was
+true: raylib marks any present joystick available, but takes buttons and axes only from
+`glfwGetGamepadState`, which needs a mapping. So every button read as released, on every path
+(`ps2_pad.cpp`, the menus, the quit dialog). Windows hides this for XInput pads, which need no
+mapping. SDL_GameControllerDB has this pad for Windows and Mac OS X but not Linux; on Linux it is a
+plain HID device (hid-generic) whose raw numbering matches the Mac OS X line exactly (buttons 0-14,
+hat 0, sticks on axes 0-3, triggers on axes 5 and 4 resting at -1; recorded with the probe).
+
+**Fix** (`runtime/suikoden5_gamepad.cpp`, called right after `InitWindow` in
+`tools/cmake/runtime-integration.cmake`): `SetGamepadMappings` with, in order (later lines replace
+earlier ones for the same GUID): a built-in Linux line for the GameSir G7 Pro;
+`<data folder>/gamecontrollerdb.txt` when present (SDL_GameControllerDB's file, or a player's own
+line); and `SDL_GAMECONTROLLERCONFIG`, which Steam sets for the controllers it knows (Steam Input,
+Steam Deck). GLFW skips lines for other platforms, so Windows is unchanged. A `[PAD]` line in the log
+says what was loaded.
+
+Checked: GLFW reports the pad as a gamepad with the line (probe: `gamepad-mapping=yes`); the user
+played with the controller only (stick and d-pad walking, menu, shoulder buttons, R3 dialogue log);
+the log shows the quit dialog driven by D-pad, Circle and Cross. Not checked: other controllers, a
+`gamecontrollerdb.txt` file, Steam's variable.
+
+## Review of the Linux PR: test programs, Windows controllers (2026-12-02)
+
+From the review of the Linux PR (Fructose0517/falena-reborn#8):
+
+- The controller commit broke the test programs' link: the patched window code calls
+  `suikodenLoadGamepadMappings()`, and `suikoden_priority_test`, `suikoden_vu1_replay`,
+  `suikoden_gs_replay` and `suikoden_gs_rasterization_test` take the game's hooks from
+  `tests/runtime-hook-stubs.cpp`, which had no version of it (`undefined reference` on Linux;
+  the "tests pass on Linux" note above predates the controller commit). The stubs now have an
+  empty one.
+- The mappings are Linux only for now: `runtime/suikoden5_gamepad.cpp` builds to nothing on
+  Windows and the window code calls it under `#ifndef _WIN32`. On Windows they would also change
+  how pads that work today are read (`gamecontrollerdb.txt`, Steam Input's
+  `SDL_GAMECONTROLLERCONFIG`), untested there.
+
+Checked on Linux after the change: the game links; `suikoden_priority_test` passes (guest-call
+resume, priority, ResumeThread, INTC, DI/EI); `suikoden_gs_rasterization_test` passes;
+`suikoden_gs_replay` links and prints its usage. `suikoden_vu1_replay` does not compile on Linux,
+before or after this change, for another reason: it includes `runtime/suikoden5_vu1_lean.h`, which
+needs the `ps2_vu1.h` copy that befriends `SuikodenVu1Upper`, and that copy is made only with
+`SUIKODEN_VU1_JIT=OFF` (the default is ON). A JIT-off configure stops earlier still: `vu1-lean.cmake`
+looks for `tools/runtime/suikoden5_vu1_upper_stub.cpp` (its `project_root` is `tools/cmake/..`).
+Not changed here.
+
+## Linux PR on v0.3.0: setup.sh follows rewrite changes (2026-12-02)
+
+Rebased onto main after v0.3.0. Main's setup.ps1 now refreshes recompiled code whose rewrite
+fingerprint (`tools/project.py fixes-id`, recorded in `provenance.json`) differs from the current one
+(DEVLOG "Generated code follows rewrite changes"); setup.sh does the same now (`recompile --update`
+for the main tree, `recompile-overlay` for an overlay whose fingerprint differs), so a Linux folder
+gets fixes such as the widescreen reflection one. The Linux lines of the release notes moved from
+v0.3.0 (released) to `docs/release-notes/v0.3.1.md`.
+
+## setup.sh: the setup window's progress lines (2026-12-01)
+
+First step toward one cross-platform setup window (an Avalonia port of `launcher/FalenaSetup/` for
+Windows, Linux and later macOS, which would also give RecompLauncher a Linux program to run):
+`setup.sh` now writes the same machine-readable lines as `setup.ps1` when `FALENA_SETUP_MACHINE=1`.
+
+- `@@STEP <id>` with `setup.ps1`'s ids (`tools-check`, `venv`, `fetch`, `recompiler`, `disc`,
+  `saves`, `overlays`, `recompile`, `overlay`, `cddriver`, `hdpack`, `voices`, `build`, `done`), so
+  `Cli.cs`'s progress weights apply unchanged. `install` never comes: setup.sh installs nothing.
+  "Preparing Python for the build scripts" is now a step on every run (the pip install runs every
+  time), as in setup.ps1.
+- `@@MISSING <name>|` per missing tool, with no size (the distribution's packages).
+- `@@INSTALL-COMMAND <command>` (new, Linux only): the dnf/apt/pacman command for what is missing,
+  on one line; a window can show it but not run it without root. The existing windows ignore
+  unknown `@@` lines.
+- `@@FAIL <text>`; a failed command then says "try again" instead of "run ./setup.sh again".
+- Step lines are colored only on a terminal: the window matches their `[mm:ss] ` start.
+
+Checked: `--check-only` with and without a missing tool (cmake hidden from PATH: `@@MISSING` lines,
+the Fedora command, exit 2), a missing disc (`@@FAIL`, exit 1), and the terminal output without the
+variable. Not checked: a full build with the variable set.
+
+## Setup window: a core library (2026-12-01)
+
+Second step toward the cross-platform setup window: everything of `launcher/FalenaSetup/` but the
+WPF window moved to `launcher/FalenaSetup.Core/` (plain `net8.0`, builds on any system), which the
+WPF project references. The WPF window behaves as before on Windows.
+
+- Moved unchanged in substance: `Cli.cs` (the RecompLauncher modes), `Paths.cs`, `IsoCheck.cs`,
+  `SourceDownload.cs`, `HdPack.cs`, `SettingsIni.cs`, `LogCollector.cs`, `VulkanCheck.cs`. New:
+  `ProcessLines.cs` (the window's `PumpLines`, which `Cli` borrowed from `MainWindow`),
+  `SetupOptions.cs` (what a build run is asked; one place for `-Iso`/`--iso` etc.), `AppInfo.cs`
+  (version and `SourceRef` from the running exe, as CI stamps the exe, not the library).
+- `Platform.cs` holds what differs: the build script and its host (`setup.ps1` in Windows
+  PowerShell, `setup.sh` through `bash` so a missing executable bit does not matter), the game's
+  path (`build/windows-runtime/...FalenaReborn.exe`, `build/linux-runtime/...FalenaReborn`), the play
+  script, the build's Python, the Vulkan loader's names (`vulkan-1.dll`, `libvulkan.so.1`, the
+  MoltenVK names for later; a `DllImport` resolver picks one), system summary lines (registry on
+  Windows; `/etc/os-release`, `/proc/cpuinfo`, `lspci` or `/sys/class/drm` on Linux), and showing
+  files (Explorer and Notepad on Windows; the desktop's default program on Linux). macOS uses the
+  Linux one until the game builds there.
+- `SourceDownload` sets the executable bits from the archive's Unix modes on Linux (`setup.sh`
+  runs `tools/build-linux.sh` directly).
+- The RecompLauncher marker (`.prepared`) text is unchanged on Windows, so existing installs are not
+  rebuilt for this.
+- CI: a `core-linux` job builds the library on Ubuntu with warnings as errors.
+
+Checked on Linux (Fedora 45, a test console referencing the library): paths and `setup.sh`
+arguments; `--check-only` run through the platform's host with `FALENA_SETUP_MACHINE=1` (exit 0);
+the Vulkan check (RTX 4090 and llvmpipe, both meeting the requirements); `system.txt`; `Cli.Play` and
+`Cli.Prepare` with a missing disc (exit 3 and 2); `SourceDownload.Fetch` from a local `git archive`
+zip (`setup.sh`, `play.sh`, `tools/build-linux.sh` executable, `README.md` not). The WPF project
+builds (cross-compiled on Linux with `EnableWindowsTargeting`). Not checked: the WPF window on
+Windows, `Cli.Prepare` through a full build.
+
+## Setup window in Avalonia (2026-12-02)
+
+Third step toward one setup window for every system: `launcher/FalenaSetup.Avalonia/`, an
+Avalonia 12 port of the WPF window over `FalenaSetup.Core`, built as `FalenaRebornSetup`. It
+has the same five pages, texts, colours, test switches and windowless modes (`--prepare`, `--play`,
+`--collect-logs`, `--check-gpu`; without a window their results go to stdout). The WPF window stays
+the released one until the Windows checks of the next step.
+
+- Styles: the WPF button templates are `ControlTheme`s (`Primary`, `Secondary`, `LinkButton`);
+  Fluent's dark theme with its text-field brushes set to the window's colours. Fonts: Georgia and
+  Segoe UI where they exist, else Noto/DejaVu, Inter (bundled) last.
+- Per system, from `Platform` (core): the build tools listed (`BuildTools`: Windows' winget, Git,
+  Python, Visual Studio; Linux's Git, Python, CMake and Ninja, C++ compiler, pkg-config,
+  libraries), whether the script can install them, PCSX2's card (Documents on Windows;
+  `~/.config/PCSX2` or its Flatpak on Linux), free space on the mount that holds the game (`Disk`).
+- Linux tools page: what is missing stays missing (setup.sh installs nothing), so Continue stays off
+  and the page shows setup.sh's `@@INSTALL-COMMAND` with a Copy button; Check again re-runs the check.
+- Message boxes (a failed settings save, "Stop the build?" on close) are a small `Dialog` window.
+- The Options page scrolls between its title and its buttons: with Linux fonts (taller than Segoe
+  UI) its contents did not fit the 810-pixel window and the buttons were cut off.
+- `.prepared`, `.source-ref` and `.source-download.zip` (the setup's markers in the project folder)
+  are git-ignored: a clone that ran `--prepare` showed `.prepared` as a new file.
+- Licences of the bundled packages: THIRD_PARTY_NOTICES.md. CI builds the project on Ubuntu.
+- The progress inside a step no longer goes backwards (window and `--prepare`): `build-linux.sh`
+  runs ninja more than once in the "build" step, and each run's `[n/total]` restarted the bar.
+
+Checked on Linux (Fedora 45, KDE Wayland through XWayland, RTX 4090), with the screenshot switches:
+the disc check of the US image and auto mode through Build tools (all installed) and Options (GPU
+check: RTX 4090, GPU renderer available); the Ready page; the tools page with `cmake` hidden from
+`PATH` (CMake and Ninja "Missing: cmake", "1 package", the `dnf` command, Continue off).
+`FalenaRebornSetup --prepare --iso=...` on the built tree: every step's progress lines, "progress 1
+Built", exit 0 in 23 s, `.prepared` written. Not checked: a build from the window's Build page, Play,
+the file choosers, Report a problem, a fresh build from a downloaded source; anything on Windows.
+
+## Setup window in Avalonia: released for Windows and Linux, WPF removed (2026-12-02)
+
+Fourth step: the Avalonia program (`launcher/FalenaSetup.Avalonia/`) replaces the WPF one, and
+RecompLauncher gets a Linux build. `launcher/FalenaSetup/` (WPF) is gone; its logic lives on in
+`FalenaSetup.Core`.
+
+- CI (`.github/workflows/setup-exe.yml`): a `windows` job publishes `FalenaRebornSetup.exe` and
+  `FalenaReborn-<tag>-Windows-x64.zip` as before (now from the Avalonia project); a `linux` job on
+  Ubuntu 22.04 (glibc 2.35) builds with warnings as errors, publishes `FalenaRebornSetup`
+  (self-contained, one compressed file, about 46 MB) and packs `FalenaReborn-<tag>-Linux-x64.tar.gz`
+  with `recomplauncher.json` (a tarball keeps the executable bit; RecompLauncher's guide
+  takes `.tar.gz` on Linux and picks assets by "Linux"/"x64" in the name). A `release` job drafts the
+  release with all three assets on a v* tag. No bare Linux program is released, so the launcher
+  cannot take it for the archive.
+- `recomplauncher.json` (through `tools/switches.py`): `program` lists `FalenaRebornSetup.exe`, then
+  `FalenaRebornSetup` (the launcher runs the first that exists; each archive holds one); the HD
+  pack option also on Linux; `system.linux` glibc 2.35, Vulkan 1.2. `build_tools` stays
+  Windows-only: on Linux a missing tool stops `--prepare`, whose last line is now the distribution's
+  install command (RecompLauncher shows the last lines), and setup.sh's own message says "try again".
+- `--collect-logs` and `--check-gpu` show their result in a message window again (the WPF exe used a
+  message box; a program started from Explorer has no console), except with `FALENA_SETUP_LOGS_TO`.
+- `tests/test_switches.py`: its launcher checks globbed `launcher/FalenaSetup/*.cs`, which found
+  nothing after the core move and so passed without checking; they now read every `launcher/*/*.cs`
+  (an empty list fails) plus `setup.sh` and `play.sh`.
+- Docs: README (Linux install from the archive), CONTRIBUTING, ARCHITECTURE, ROADMAP,
+  THIRD_PARTY_NOTICES.
+
+Checked on Linux: the Linux archive built as CI does, unpacked elsewhere (executable bit kept), run as
+RecompLauncher would (`RECOMPLAUNCHER_DATA`): `--play` before a build exits 2; `--prepare` with no
+disc exits 2; `--prepare` with `cmake` hidden from `PATH` downloads the source (a local zip,
+`FALENA_SETUP_SOURCE_URL`; `setup.sh` executable), stops at the tools check, last line the `dnf`
+command; `--collect-logs` saves the zip; `--check-gpu` opens its message window. 55 Python tests pass.
+Not checked: anything on Windows (the program, the winget install path, the clean-PC test before a
+release), the CI workflow itself (runs on push), a fresh full build under RecompLauncher on Linux.
+
+**From the other Linux RecompLauncher attempt** (branch `claude/clever-mayer-1f88b6`, commit
+`470b3a1`: a bash `FalenaReborn.sh` as the Linux program, not taken; this branch's
+`FalenaRebornSetup` is kept, user decision 2026-12-02). Two of its findings carried over:
+- RecompLauncher's Flatpak cannot build or run the game (its sandbox has no compiler, CMake or
+  FFmpeg headers and cannot start programs installed on the PC; RecompLauncher's
+  `docs/FLATPAK.md`). `--prepare` and `--play` stop at once with exit code 5 when `FLATPAK_ID` is
+  set or `/.flatpak-info` exists, and `exit_codes` has the message. Checked: both exit 5 with
+  `FLATPAK_ID` set; `--play` without it still exits 3 for a missing disc.
+- `actions/download-artifact` is at v8 (Dependabot), not v7.
+Its other notes match this branch: shared `prepare.args` and `start.args` for every system, an
+empty `--jp-iso=` ignored, "Read dialogue aloud" (Windows speech) shown on Linux too because
+launcher settings have no per-system filter.
+
+**User test, 2026-12-02 (Linux, fresh install from a source zip):** the build stopped after three
+minutes at "Importing your PCSX2 saves": the import was ticked with
+`~/.config/PCSX2/memcards/Mcd001.ps2`, which was not there. "Try again" then ran the same build with
+the same options, so it could only fail again. Now:
+- "Try again" (after a failed or stopped build) returns to the Options page; the next build carries
+  on from the finished steps.
+- "Build the game" first checks that a ticked memory card import, Japanese disc image or chosen HD
+  pack archive exists; if not, it stays on Options with the reason beside the buttons.
+- HD pack source (same test): after Browse the author's download could not be picked again (the
+  box only showed the archive). The source is now two choices under "Install the HD texture pack":
+  "Download from Panda_Venom's link (457 MB)" and "Use an archive I already have" with the path and
+  Browse; choosing a file picks the second, and either can be picked again at any time. With no link
+  in `hd-pack.json` only the archive choice shows. "Build the game" refuses the archive choice
+  without a file. Test switch `FALENA_SETUP_HD_ARCHIVE=<file>` picks an archive as Browse does
+  (screenshots of both states checked). The download label is a TextBlock: as a string, Avalonia
+  took the "_" of "Panda_Venom" for an access key and dropped it.
+
+**Rebased on `main` at `87d7821` (2026-12-02),** whose "Setup window: the picture preset is kept"
+changed the WPF window this branch removes. `SettingsIni.Current()` came along with the file's
+move into `FalenaSetup.Core`; the window's part is carried into the Avalonia window: the Options
+page starts on the preset `settings.ini` matches (none for a custom mix), and the build applies a
+preset only when one is selected. Checked: with `SUIKODEN_FPS60=1` in `settings.ini` the page opens
+on Smooth.

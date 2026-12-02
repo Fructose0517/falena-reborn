@@ -1117,6 +1117,9 @@ def main() -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("bootstrap")
     commands.add_parser("apply-patches")
+    verify = commands.add_parser("verify-upstream")
+    verify.add_argument("--translator-only", action="store_true",
+                        help="only the recompiler's own paths (the Tools build stage)")
     prep = commands.add_parser("prepare")
     prep.add_argument("source", type=Path, help="Your local ZIP or ISO")
     commands.add_parser("extract-iop-cdvdfsv")
@@ -1135,6 +1138,8 @@ def main() -> None:
         bootstrap()
     elif args.command == "apply-patches":
         apply_patches()
+    elif args.command == "verify-upstream":
+        verify_upstream(args.translator_only)
     elif args.command == "prepare":
         prepare(args.source)
     elif args.command == "extract-iop-cdvdfsv":

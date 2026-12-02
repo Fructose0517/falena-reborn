@@ -6,8 +6,10 @@ usage: hd_pack.py install SOURCE [--dest DIR] [--sha256 HEX]
 SOURCE is the pack archive (.7z or .zip) already on this PC, a direct download URL, a MediaFire
 file page (the real link is read from the page), or "default" for the source listed in
 hd-pack.json. The archive's SLUS-21291/replacements/ folder is unpacked into DEST (default
-%LOCALAPPDATA%\\Falena-Reborn\\textures\\SLUS-21291\\replacements), replacing an older pack as its
-author advises. Nothing is re-hosted by this project: the pack comes from its author's own link
+%LOCALAPPDATA%\\Falena-Reborn\\textures\\SLUS-21291\\replacements; on Linux
+$XDG_DATA_HOME/Falena-Reborn/..., ~/.local/share by default), replacing an older pack as its
+author advises. A .7z is unpacked with py7zr, or with the 7z command (7-Zip or p7zip) when py7zr
+is not installed (DEVLOG "Native Linux build": py7zr's C parts may not build on a new Python). Nothing is re-hosted by this project: the pack comes from its author's own link
 (DEVLOG "HD texture pack install").
 
 Progress lines start with "[n/total]" (read by the setup window).
@@ -21,6 +23,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import urllib.request
@@ -43,10 +46,16 @@ except ImportError:
 
 
 def default_dest() -> Path:
-    local = os.environ.get("LOCALAPPDATA")
-    if not local:
-        raise SystemExit("LOCALAPPDATA is not set; give --dest")
-    return Path(local) / "Falena-Reborn" / "textures" / "SLUS-21291" / "replacements"
+    # The game's data folder (runtime/suikoden5_paths.h).
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        if not local:
+            raise SystemExit("LOCALAPPDATA is not set; give --dest")
+        base = Path(local)
+    else:
+        xdg = os.environ.get("XDG_DATA_HOME", "")
+        base = Path(xdg) if xdg.startswith("/") else Path.home() / ".local" / "share"
+    return base / "Falena-Reborn" / "textures" / "SLUS-21291" / "replacements"
 
 
 def manifest() -> dict:
@@ -106,6 +115,44 @@ def members(names: list[str]) -> list[str]:
     return picked
 
 
+def seven_zip() -> str | None:
+    """The 7z command: 7-Zip's 7z or 7zz, or p7zip's 7z or 7za."""
+    for name in ("7z", "7zz", "7za"):
+        if found := shutil.which(name):
+            return found
+    return None
+
+
+def unpack_with_7z(archive: Path, work: Path) -> list[str]:
+    """Without py7zr: lists and unpacks the archive with the 7z command; returns the members."""
+    tool = seven_zip()
+    if not tool:
+        raise SystemExit("Unpacking a .7z pack needs py7zr (pip install py7zr) or the 7z command "
+                         "(7zip or p7zip from your distribution).")
+    listing = subprocess.run([tool, "l", "-slt", "-ba", "-sccUTF-8", str(archive)],
+                             capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if listing.returncode != 0:
+        raise SystemExit(f"7z could not read {archive}: {listing.stderr.strip() or listing.stdout.strip()}")
+    # One "Key = value" block per entry; folders say "Folder = +" (p7zip) or have a D attribute
+    # (7-Zip 2x lists no Folder line with -ba).
+    names = []
+    for block in re.split(r"\n\s*\n", listing.stdout):
+        fields = dict(line.split(" = ", 1) for line in block.splitlines() if " = " in line)
+        if "Path" in fields and fields.get("Folder") != "+" and not fields.get("Attributes", "").startswith("D"):
+            names.append(fields["Path"])
+    wanted = members(names)
+    print(f"[0/{len(wanted)}] Unpacking the HD texture pack with {Path(tool).name}: {len(wanted)} files", flush=True)
+    work.mkdir(parents=True, exist_ok=True)
+    # The member list goes in a file: thousands of names would pass the command-line length limit.
+    names_file = work.parent / "members.txt"
+    names_file.write_text("\n".join(wanted) + "\n", encoding="utf-8")
+    result = subprocess.run([tool, "x", "-y", "-bd", "-scsUTF-8", f"-o{work}", str(archive), f"@{names_file}"],
+                            capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if result.returncode != 0:
+        raise SystemExit(f"7z could not unpack {archive}: {result.stderr.strip() or result.stdout.strip()}")
+    return wanted
+
+
 def unpack(archive: Path, work: Path) -> Path:
     """Unpacks the replacements folder into work and returns it."""
     if zipfile.is_zipfile(archive):
@@ -116,13 +163,18 @@ def unpack(archive: Path, work: Path) -> Path:
                 if i % 100 == 0 or i == len(wanted):
                     print(f"[{i}/{len(wanted)}] Unpacking the HD texture pack: {i} of {len(wanted)} files", flush=True)
     else:
-        import py7zr  # requirements.txt; LZMA2 7z archives (the pack's format)
-
-        with py7zr.SevenZipFile(archive) as z:
-            wanted = members(z.getnames())
-            print(f"[0/{len(wanted)}] Unpacking the HD texture pack: {len(wanted)} files", flush=True)
-            z.extract(path=work, targets=wanted)
-            print(f"[{len(wanted)}/{len(wanted)}] Unpacking the HD texture pack: done", flush=True)
+        try:
+            import py7zr  # requirements.txt; LZMA2 7z archives (the pack's format)
+        except ImportError:
+            py7zr = None
+        if py7zr is not None:
+            with py7zr.SevenZipFile(archive) as z:
+                wanted = members(z.getnames())
+                print(f"[0/{len(wanted)}] Unpacking the HD texture pack: {len(wanted)} files", flush=True)
+                z.extract(path=work, targets=wanted)
+        else:
+            wanted = unpack_with_7z(archive, work)
+        print(f"[{len(wanted)}/{len(wanted)}] Unpacking the HD texture pack: done", flush=True)
     found = [p for p in work.rglob("replacements") if p.is_dir() and p.parent.name == "SLUS-21291"]
     if not found:
         raise SystemExit("Unpacking produced no SLUS-21291/replacements folder.")

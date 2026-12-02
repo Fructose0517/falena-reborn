@@ -88,3 +88,6 @@ uint32_t suikodenMovieSwapLbn(uint32_t lbn) { return lbn; }
 void suikodenMovieHdDecoded(const void *, const uint8_t *, int, int) {}
 void suikodenMovieHdReset(const void *) {}
 void suikodenMpegPictureServed() {}
+
+// Controller mappings (suikoden5_gamepad.cpp; called after InitWindow on Linux).
+void suikodenLoadGamepadMappings() {}
