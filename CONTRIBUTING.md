@@ -123,6 +123,36 @@ list and the constants that code reads them with: `suikodenSwitch(suikoden_switc
 `runtime/suikoden5_switch.h` (an undeclared name does not compile). `tests/test_switches.py` fails when code reads an undeclared switch or a player setting is
 missing from the README.
 
+## Working in parallel
+
+Several people or agent sessions can work at once in work lanes: extra git worktrees at fixed
+paths next to the main checkout (`../<repo>-lane-1` to `-lane-3`), each with its own branch and
+its own build folder (`%LOCALAPPDATA%\Falena-Reborn\build-lane-<N>`, about 3.6 GB).
+
+```sh
+tools/worktree.sh claim my-change    # a free lane (made on first use), branch work/my-change from main
+tools/worktree.sh build 1            # only the first time a lane is used (~15 minutes)
+tools/worktree.sh release            # in the lane, once work/my-change is merged into main
+tools/worktree.sh status             # who has which lane
+```
+
+Open the session (or editor) in the lane's folder. Its `probe.sh`, `smoke.sh` and
+`rebuild-windows.ps1` use the lane's own build folder; a released lane keeps its folder and build,
+so the next user rebuilds incrementally. `tools/worktree.sh remove N` deletes a free lane and its
+build folder.
+
+Shared between all lanes: `private/` (save states, attempt runs with one numbering, the disc
+image, generated code), `external/`, `.venv`, `resources/` and `CLAUDE.md` are links to the main
+checkout's. So:
+- run `tools/project.py recompile` from one checkout at a time, and only for translation changes
+  meant for everyone (all lanes build from the same generated code);
+- a branch that changes the PS2Recomp pin or `patches/ps2recomp` cannot build in a lane (the build
+  stops at the patch check against the shared `external/PS2Recomp`);
+- the PC is shared too: timing runs need it to themselves (no other game window or build).
+
+In a shared checkout (two sessions in the same folder), never stage files for someone else's
+commit: `git add` puts them in the index every checkout of that folder commits from.
+
 ## Reporting a problem
 
 The setup window's "Something wrong?" card (or `FalenaRebornSetup.exe --collect-logs`) zips the

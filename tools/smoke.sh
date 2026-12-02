@@ -23,6 +23,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
+source "$root/tools/lane.sh" # a work lane's build folder; paths for Windows go through realpath
 build=(); update=0; scenes=(); states="$root/private/states"; refdir="$root/private/reference/smoke"
 while (($#)); do
     a="$1"; shift
@@ -38,7 +39,7 @@ done
 ((${#scenes[@]})) || scenes=(title street battle movie memcard)
 mkdir -p "$refdir"
 field="$states/field-savepoint.state"; [[ -f "$field" ]] || field="$states/user-lordlake-savepoint.state"
-ffmpeg="$(ls /mnt/c/Users/*/AppData/Local/Falena-Reborn/build/windows-runtime/ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin/ffmpeg.exe 2>/dev/null | head -1 || true)"
+ffmpeg="$(ls /mnt/c/Users/*/AppData/Local/Falena-Reborn/$falena_build_name/windows-runtime/ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin/ffmpeg.exe 2>/dev/null | head -1 || true)"
 export SUIKODEN_FPS=1 SUIKODEN_SPU2_STATS=1 SUIKODEN_AV_LOG=1
 # Script time from the game's own frames (DEVLOG "Deterministic routes: the flip clock"): presses and
 # captures land on the same game frame every run, so captures can be compared with references.
@@ -74,7 +75,7 @@ check() { # scene, min flips/s, need sound (1/0), capture name
     elif ((update)); then cp "$png" "$refdir/$scene.png"
     elif [[ -f "$refdir/$scene.png" && -n "$ffmpeg" ]]; then
         local psnr
-        psnr="$("$ffmpeg" -hide_banner -i "$(wslpath -w "$png")" -i "$(wslpath -w "$refdir/$scene.png")" -lavfi psnr -f null - 2>&1 |
+        psnr="$("$ffmpeg" -hide_banner -i "$(wslpath -w "$(realpath "$png")")" -i "$(wslpath -w "$(realpath "$refdir/$scene.png")")" -lavfi psnr -f null - 2>&1 |
             grep -oE 'average:[0-9.inf]+' | cut -d: -f2)"
         if [[ "$psnr" != inf ]] && awk -v p="${psnr:-0}" 'BEGIN{exit !(p < 18)}'; then problems+=("capture differs from the reference (PSNR ${psnr:-?} dB)"); fi
     fi

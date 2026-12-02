@@ -18,7 +18,12 @@ function(suikoden_replace_count var from to expected)
     set(${var} "${text}" PARENT_SCOPE)
 endfunction()
 
-set(SUIKODEN_PGS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../external/parallel-gs")
+# external/ of this checkout, or of the main checkout in a work lane (tools/worktree.sh passes
+# SUIKODEN_EXTERNAL_DIR: a lane's external/ is a Linux link Windows cannot follow).
+if(NOT SUIKODEN_EXTERNAL_DIR)
+    set(SUIKODEN_EXTERNAL_DIR "${CMAKE_CURRENT_LIST_DIR}/../../external")
+endif()
+set(SUIKODEN_PGS_ROOT "${SUIKODEN_EXTERNAL_DIR}/parallel-gs")
 if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_ROOT}/Granite/vulkan/device.hpp")
     set(SUIKODEN_PGS_FOUND ON)
     function(suikoden_add_parallel_gs_library)
@@ -212,7 +217,7 @@ function(suikoden_add_parallel_gs target)
         target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_pgs.cpp"
                                          "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_interp.cpp") # frame interpolation
         target_link_libraries(${target} PRIVATE parallel-gs parallel-gs-dump)
-        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../external/xxhash")
+        target_include_directories(${target} PRIVATE "${SUIKODEN_EXTERNAL_DIR}/xxhash")
     else()
         target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_pgs_stub.cpp")
     endif()

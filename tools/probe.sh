@@ -96,6 +96,9 @@
 # LEFT RIGHT; combos with + (key:DOWN+LEFT:#300).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
+# A work lane (tools/worktree.sh) builds into its own folder; its private/ is a link Windows cannot
+# follow, so every path handed to Windows below goes through realpath (DEVLOG "Work lanes").
+source "$root/tools/lane.sh"
 name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; debug_room=0; warp=""; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
@@ -127,7 +130,7 @@ while (($#)); do
         --gpu) export SUIKODEN_PGS=present; if [[ "${2:-}" =~ ^[0-9]+$ ]]; then export SUIKODEN_PGS_SS=$2; shift 2; else export SUIKODEN_PGS_SS=4; shift; fi
                export WSLENV="SUIKODEN_PGS:SUIKODEN_PGS_SS:${WSLENV:-}" ;;
         --play) play="$(realpath "$2")"; shift 2 ;;
-        --load) if [[ -f "$2" ]]; then load_state="$(realpath "$2")"; else load_state="$root/private/states/$2.state"; fi
+        --load) if [[ -f "$2" ]]; then load_state="$(realpath "$2")"; else load_state="$(realpath -m "$root/private/states/$2.state")"; fi
                  [[ -f "$load_state" ]] || { echo "no state $2 (or $load_state)" >&2; exit 2; }
                  shift 2 ;;
         -B) build=0; shift ;;
@@ -174,7 +177,7 @@ if [[ -z "${SUIKODEN_SETTINGS:-}" ]]; then
     case "$settings" in
         user) ;;
         none) export SUIKODEN_SETTINGS=0; export WSLENV="SUIKODEN_SETTINGS:${WSLENV:-}" ;;
-        *) export SUIKODEN_SETTINGS="$(wslpath -w "$settings")"; export WSLENV="SUIKODEN_SETTINGS:${WSLENV:-}" ;;
+        *) export SUIKODEN_SETTINGS="$(wslpath -w "$(realpath "$settings")")"; export WSLENV="SUIKODEN_SETTINGS:${WSLENV:-}" ;;
     esac
 fi
 # The quit dialog (DEVLOG "Quit dialog") is off in scripted probes (Esc quits at once) and on in
@@ -214,10 +217,11 @@ if [[ -z "$iso" && -f "$root/private/config/probe-iso" ]]; then
     [[ -f "$iso" ]] || { echo "probe: private/config/probe-iso names a missing file ($iso); using private/disc" >&2; iso=""; }
 fi
 [[ -n "$iso" ]] || iso="$(ls "$root"/private/disc/*.iso | head -1)"
+iso="$(realpath "$iso")"
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
 # SUIKODEN_PROBE_EXE: another build's FalenaReborn.exe (a Windows path; e.g. a test build of an
 # upstream PS2Recomp, DEVLOG "Upstream move: IOP kernel and RPC"); use it with -B
-exe="${SUIKODEN_PROBE_EXE:-$local_app\\Falena-Reborn\\build\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe}"
+exe="${SUIKODEN_PROBE_EXE:-$local_app\\Falena-Reborn\\$falena_build_name\\windows-runtime\\ps2xRuntime\\FalenaReborn.exe}"
 win_tmp="$(wslpath -u "$(powershell.exe -NoProfile -Command '$env:TEMP' | tr -d '\r')")"
 cd "$win_tmp" # cmd.exe and the linker cannot run from a UNC working directory
 
@@ -248,6 +252,7 @@ out="$root/private/attempts/$name-$(( ${last:-0} + 1 ))"
 # files written over \\wsl.localhost slow the game down enough to change what is measured)
 [[ -n "${SUIKODEN_PROBE_DIR:-}" ]] && out="$SUIKODEN_PROBE_DIR/$(basename "$out")"
 mkdir -p "$out"
+out="$(realpath "$out")"
 printf '%s\n' "$steps" >"$out/steps.txt"
 printf '%s\n' "$iso" >"$out/disc.txt" # which disc image this run read (private/config/probe-iso)
 export SUIKODEN_PAD_RECORD="$out/pad.txt"
@@ -268,7 +273,7 @@ if [[ -n "$load_state" ]]; then
 fi
 if [[ -n "$play" ]]; then
     cp "$play" "$out/played.txt"
-    export SUIKODEN_PAD_PLAY="$play"
+    export SUIKODEN_PAD_PLAY="$(realpath "$play")"
     export WSLENV="SUIKODEN_PAD_PLAY/p:$WSLENV"
 fi
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$root/tools/interactive-probe-windows.ps1")" \

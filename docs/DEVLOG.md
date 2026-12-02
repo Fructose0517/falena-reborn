@@ -9850,3 +9850,60 @@ machine-specific setting; a missing file there falls back with a message), else
 its folder, so timings stay traceable. Checked: `probe-iso-check-2481` read the D: copy,
 `probe-iso-check-2482` (setting moved away) read `private/disc/`. The smoke test goes through
 probe.sh and gets the same default. CONTRIBUTING describes the setting.
+
+## Work lanes: several sessions at once (2026-12-02, user request)
+
+Two agent sessions worked in the same checkout today: their edits mixed in README, ROADMAP and
+DEVLOG, one session's commit (`1f5dcf4`) took the other's staged files, a rebuild failed to link
+while the other session's game ran, and a timing run overlapped a game played by hand. Git
+worktrees fix the first two; this project needs more than a bare worktree because `private/`,
+`external/` and `.venv` are ignored (a fresh worktree has no generated code, disc, states or
+PS2Recomp) and every build went to the same `%LOCALAPPDATA%\Falena-Reborn\build`.
+
+**Design.** Up to three lanes, git worktrees at fixed paths `../<repo>-lane-N`, each with its own
+build folder `build-lane-N` that it keeps between uses (a CMake build folder is tied to its source
+path, so build slots cannot move between worktrees; a lane at a fixed path keeps an incremental
+build). `tools/worktree.sh`: `claim NAME` (a free lane, made on first use; branch `work/NAME` from
+main; an owner file), `build [N]` (first build, `build-windows.ps1 -Stage Runtime -Dev`),
+`release [N]` (only when clean and the branch is merged into main; deletes the branch, back to
+detached main), `status`, `remove N` (only a released lane; deletes it and its build folder),
+`links`. Nothing needs cleaning after a merge; disk cost is ~3.6 GB per lane ever made.
+- In a lane, `private/`, `external/`, `.venv`, `.venv-windows`, `resources/` and `CLAUDE.md` are
+  links to the main checkout's: states, attempt runs (one numbering), disc copy, generated code and
+  the Python environment are shared. They are ignored through the shared `.git/info/exclude`
+  (written by `worktree.sh`), so a lane on any branch stays clean: `.gitignore`'s `/private/`
+  matches folders only, not links.
+- **Windows does not follow WSL links** through `\\wsl.localhost` (tested: `Test-Path` false for a
+  relative and an absolute link; PowerShell lists them as `LinkType` links without a target). So
+  Windows-side paths come from the main checkout: `.falena-lane.json` in a lane (lane number, main
+  path, its Windows path), read by `tools/lane.ps1` (`build-windows.ps1`: PS2Recomp source, generated
+  code, ELF, build root, `-DSUIKODEN_EXTERNAL_DIR`; `rebuild-windows.ps1`: build root;
+  `interactive-probe-windows.ps1`: ELF, `private\iop`, log folder) and `tools/lane.sh` (`probe.sh`:
+  executable, run folder, disc, settings, states and pad files through `realpath`; `smoke.sh`:
+  ffmpeg from the lane's build, PSNR inputs through `realpath`). `tools/cmake/parallel-gs.cmake`
+  takes `SUIKODEN_EXTERNAL_DIR` (default: its own `external/`, so the main checkout's build is
+  unchanged; only lanes pass it).
+- Limits: generated code is shared (recompile from one checkout at a time, only for changes meant
+  for everyone); a branch that changes the PS2Recomp pin or patches stops at the patch check against
+  the shared `external/PS2Recomp`; the PC is shared (timing runs still need it alone; a run lock is
+  a ROADMAP todo).
+
+**Checked** (scripts copied into the lanes for the test, since lanes check out committed main):
+- Lane 1 made and claimed, links present and not listed by `git status`; the 59 Python tests pass
+  inside it through the linked `.venv`.
+- `worktree.sh build 1`: configured and built `build-lane-1` from scratch in ~17 minutes (with the
+  other session's sandbox compiling at the same time).
+- Probes from lane 1: `lane-check-2483` (with rebuild: incremental, nothing to do) ran the game from
+  `build-lane-1` (raylib's working directory), wrote to the shared attempts with the next number,
+  read the D: disc copy; `lane-check-2485` loaded `field-savepoint` and wrote all captures. Two runs
+  ended early: 2483 reached its 30 s `--game` limit after a 22.7 s state load, 2484 ended after
+  11 s with no error or crash dump (not explained). The slow loads are the PC's load, not the lane:
+  the main checkout's build took 19.6 s for the same load at the same time (`main-check-2486`), 2.3 s
+  in the morning (`probe-iso-check-2481`).
+- Lane 2: `release` refuses an unmerged branch; `remove` refuses a lane with a branch checked out
+  or uncommitted files (a first version checked only the owner file: fixed after a test removed a
+  lane whose owner file a test `git stash -u` had taken; that stash was dropped); `remove 2` on the
+  released lane deleted it.
+- `release 1`: deleted the merged `work/lanes-test`, lane 1 detached at main, build kept.
+Not checked: `smoke.sh` in a lane, `remove` of a built lane (deleting its build folder), a session
+started in a lane folder from the app.

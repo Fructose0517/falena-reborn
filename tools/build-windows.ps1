@@ -22,7 +22,11 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
-$source = Join-Path $root "external\PS2Recomp"
+# In a work lane (tools/worktree.sh) private\ and external\ come from the main checkout.
+. (Join-Path $PSScriptRoot "lane.ps1")
+$lane = Get-FalenaLane $root
+$shared = $lane.Shared
+$source = Join-Path $shared "external\PS2Recomp"
 $revision = (Get-Content (Join-Path $root "ps2recomp-revision.txt") -Raw).Trim()
 $gitSource = $source.Replace("\", "/")
 $actual = & git -c "safe.directory=$gitSource" -C $source rev-parse HEAD
@@ -129,7 +133,7 @@ $dirty = @($dirty | Where-Object { $patched -notcontains $_.Substring(3) })
 if ($dirty) {
     throw "PS2Recomp tracked source has local changes outside patches/ps2recomp; review before building."
 }
-if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $root "private\generated\provenance.json"))) {
+if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $shared "private\generated\provenance.json"))) {
     throw "Run tools/project.py recompile before building the runtime."
 }
 
@@ -146,6 +150,7 @@ if (-not (Test-Path $cmake) -or -not (Test-Path $ninja)) {
     throw "Install the Visual Studio C++ CMake tools component."
 }
 
+if (-not $BuildRoot -and $lane.Lane -gt 0) { $BuildRoot = $lane.BuildRoot }
 if (-not $BuildRoot) {
     # cmd.exe linker steps cannot use a UNC working directory.
     $BuildRoot = if ($root.StartsWith("\\")) {
@@ -172,8 +177,8 @@ if ($Stage -eq "Tools") {
     $options += @(
         "-DPS2X_BUILD_RECOMP=OFF", "-DPS2X_BUILD_ANALYZER=OFF",
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'cmake\runtime-integration.cmake')",
-        "-DSUIKODEN_GENERATED_DIR=$(Join-Path $root 'private\generated')",
-        "-DSUIKODEN_ELF=$(Join-Path $root 'private\game\SLUS_212.91')",
+        "-DSUIKODEN_GENERATED_DIR=$(Join-Path $shared 'private\generated')",
+        "-DSUIKODEN_ELF=$(Join-Path $shared 'private\game\SLUS_212.91')",
         "-DSUIKODEN_REVISION=$revision",
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
         "-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8",
@@ -187,6 +192,9 @@ if ($Stage -eq "Tools") {
         "-DSUIKODEN_PGO=$Pgo"
     )
     $targets = @("ps2EntryRunner")
+    # A lane's external\ is a link Windows cannot follow: use the main checkout's. The main
+    # checkout leaves it unset (tools/cmake/parallel-gs.cmake defaults to its own external/).
+    if ($lane.Lane -gt 0) { $options += "-DSUIKODEN_EXTERNAL_DIR=$(Join-Path $shared 'external')" }
 }
 & $cmake @options
 if ($LASTEXITCODE -ne 0) { throw "Windows CMake configuration failed." }

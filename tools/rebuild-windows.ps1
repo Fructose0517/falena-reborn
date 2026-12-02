@@ -15,7 +15,11 @@ if (-not $instance) { throw "Visual Studio x64 C++ build tools were not found." 
 $vs = $instance.Path
 Enter-FalenaVsShell $instance
 $cmake = Join-Path $vs "Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"
-if (-not $BuildRoot) { $BuildRoot = Join-Path $env:LOCALAPPDATA "Falena-Reborn\build" }
+if (-not $BuildRoot) {
+    . (Join-Path $PSScriptRoot "lane.ps1") # a work lane has its own build folder (tools/worktree.sh)
+    $lane = Get-FalenaLane (Split-Path $PSScriptRoot -Parent)
+    $BuildRoot = if ($lane.Lane -gt 0) { $lane.BuildRoot } else { Join-Path $env:LOCALAPPDATA "Falena-Reborn\build" }
+}
 $build = Join-Path $BuildRoot "windows-runtime"
 if (-not (Test-Path (Join-Path $build "CMakeCache.txt"))) { throw "Configure $build with build-windows.ps1 first." }
 Set-Location $build

@@ -70,10 +70,12 @@ param(
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 $root = Split-Path $PSScriptRoot -Parent
-if (-not $OutputDir) { $OutputDir = Join-Path $root "private\logs\interactive" }
+. (Join-Path $PSScriptRoot "lane.ps1") # in a work lane, private\ is the main checkout's
+$shared = (Get-FalenaLane $root).Shared
+if (-not $OutputDir) { $OutputDir = Join-Path $shared "private\logs\interactive" }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-$elf = Join-Path $root "private\game\SLUS_212.91"
-if (-not (Test-Path (Join-Path $root "private\iop\CDVDFSV.IRX"))) {
+$elf = Join-Path $shared "private\game\SLUS_212.91"
+if (-not (Test-Path (Join-Path $shared "private\iop\CDVDFSV.IRX"))) {
     throw "Extract the disc CD service first (tools/project.py extract-iop-cdvdfsv)."
 }
 
