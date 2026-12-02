@@ -1,0 +1,277 @@
+<!-- The WPF window's MainWindow.xaml in Avalonia: same pages, names and handlers (DEVLOG "Setup
+     window in Avalonia"). Differences: IsVisible for Visibility, Theme/Classes for Style, and a few
+     texts that MainWindow.axaml.cs sets per system. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="FalenaSetup.MainWindow"
+        Title="Falena Reborn Setup" Width="976" Height="810" CanResize="False"
+        WindowStartupLocation="CenterScreen" Background="{StaticResource Ground}">
+  <Grid Background="{StaticResource Ground}">
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="230"/>
+      <ColumnDefinition Width="*"/>
+    </Grid.ColumnDefinitions>
+
+    <!-- Sidebar: fixed width, the five steps -->
+    <Border Grid.Column="0" Background="{StaticResource Side}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="22,28">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Top">
+          <TextBlock Text="Falena Reborn" FontFamily="{StaticResource Display}" FontSize="24" Foreground="{StaticResource Gold}"/>
+          <TextBlock Text="Suikoden V for PC · Setup" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,2,0,26"/>
+          <StackPanel Name="StepList"/>
+        </StackPanel>
+        <TextBlock Name="SideNote" DockPanel.Dock="Bottom" FontSize="11" Foreground="#8D98A1" Text="Everything made from your disc stays on this PC."/>
+      </DockPanel>
+    </Border>
+
+    <!-- 1. Disc -->
+    <Grid Name="PageDisc" Grid.Column="1" Margin="44,40">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel>
+        <TextBlock Classes="title" Text="Your disc"/>
+        <TextBlock Classes="lead" MaxWidth="580" HorizontalAlignment="Left"
+                   Text="Falena Reborn rebuilds the game from your own copy. Choose the disc image of Suikoden V for PlayStation 2, North American release (SLUS-21291)."/>
+      </StackPanel>
+      <StackPanel Grid.Row="1" Margin="0,22,0,0">
+        <TextBlock Text="Disc image (.iso)" FontSize="13" FontWeight="SemiBold" Foreground="#DCD6C8" Margin="0,0,0,8"/>
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="Browse_Click"/>
+          <TextBox Name="IsoBox" TextChanged="IsoBox_TextChanged"/>
+        </DockPanel>
+      </StackPanel>
+      <Border Name="DiscPanel" Grid.Row="2" Margin="0,22,0,0" CornerRadius="8" Padding="20,16" BorderThickness="1" IsVisible="False">
+        <StackPanel>
+          <TextBlock Name="DiscHeadline" FontWeight="SemiBold" FontSize="15"/>
+          <TextBlock Name="DiscDetail" FontSize="13" Margin="0,6,0,0"/>
+        </StackPanel>
+      </Border>
+      <TextBlock Grid.Row="3" Margin="0,18,0,0" FontSize="13" Foreground="{StaticResource Faint}" MaxWidth="600" HorizontalAlignment="Left"
+                 Text="The game reads the disc image while you play, so keep it where it is (or choose its new place here later)."/>
+      <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Name="DiscContinue" Theme="{StaticResource Primary}" Content="Continue" IsEnabled="False" Click="DiscContinue_Click"/>
+      </StackPanel>
+    </Grid>
+
+    <!-- 2. Build tools -->
+    <Grid Name="PageTools" Grid.Column="1" Margin="44,40" IsVisible="False">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel>
+        <TextBlock Classes="title" Text="Build tools"/>
+        <TextBlock Classes="lead" MaxWidth="600" HorizontalAlignment="Left"
+                   Text="The game is compiled on this PC, so setup needs a few free developer tools. Nothing is installed without your OK."/>
+      </StackPanel>
+      <Border Grid.Row="1" Margin="0,20,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8">
+        <StackPanel Name="ToolRows"/>
+      </Border>
+      <UniformGrid Grid.Row="2" Columns="3" Margin="0,16,0,0">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16,14" Margin="0,0,6,0">
+          <StackPanel><TextBlock Name="DownloadLabel" Text="To download" FontSize="12" Foreground="{StaticResource Faint}"/><TextBlock Name="DownloadTotal" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Bright}" Text="…"/></StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16,14" Margin="6,0">
+          <StackPanel><TextBlock Text="Space needed for the game" FontSize="12" Foreground="{StaticResource Faint}"/><TextBlock Text="about 16 GB" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Bright}"/></StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16,14" Margin="6,0,0,0">
+          <StackPanel><TextBlock Name="FreeLabel" Text="Free" FontSize="12" Foreground="{StaticResource Faint}"/><TextBlock Name="FreeSpace" FontSize="18" FontWeight="SemiBold" Foreground="{StaticResource Bright}"/></StackPanel>
+        </Border>
+      </UniformGrid>
+      <StackPanel Grid.Row="3" Margin="0,16,0,0">
+        <TextBlock Name="ToolsNote" FontSize="13" Foreground="{StaticResource Faint}"/>
+        <!-- Linux: the distribution's package command for what is missing (setup.sh's @@INSTALL-COMMAND) -->
+        <DockPanel Name="CommandRow" Margin="0,10,0,0" IsVisible="False">
+          <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Copy" Margin="10,0,0,0" Click="CopyCommand_Click"/>
+          <TextBox Name="CommandBox" IsReadOnly="True" FontFamily="{StaticResource Mono}" FontSize="12"/>
+        </DockPanel>
+      </StackPanel>
+      <DockPanel Grid.Row="5">
+        <Button DockPanel.Dock="Left" Theme="{StaticResource LinkButton}" Content="Check again" VerticalAlignment="Center" Click="CheckTools_Click"/>
+        <Button Name="ToolsReport" DockPanel.Dock="Left" Theme="{StaticResource LinkButton}" Content="Report a problem" VerticalAlignment="Center" Margin="20,0,0,0" IsVisible="False" Click="ReportProblem_Click"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Theme="{StaticResource Secondary}" Content="Back" Margin="0,0,12,0" Click="Back_Click"/>
+          <Button Name="ToolsContinue" Theme="{StaticResource Primary}" Content="Continue" IsEnabled="False" Click="ToolsContinue_Click"/>
+        </StackPanel>
+      </DockPanel>
+    </Grid>
+
+    <!-- 3. Options -->
+    <Grid Name="PageOptions" Grid.Column="1" Margin="44,30" IsVisible="False">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel>
+        <TextBlock Classes="title" Text="Options"/>
+        <TextBlock Classes="lead" Text="All of these can be changed later in the game (Options screen, R1: PC Settings)."/>
+      </StackPanel>
+      <!-- (scrolls when the system's font is taller than Segoe UI) -->
+      <ScrollViewer Grid.Row="1" Margin="0,14,0,12" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="0,0,14,0">
+      <StackPanel>
+        <Border Name="GpuPanel" CornerRadius="8" BorderThickness="1" Padding="14,9" Margin="0,0,0,12">
+          <TextBlock Name="GpuText" FontSize="13" Text="Checking the graphics card…"/>
+        </Border>
+        <TextBlock Text="Picture" FontSize="13" FontWeight="SemiBold" Foreground="#DCD6C8" Margin="0,0,0,8"/>
+        <UniformGrid Columns="3">
+          <Border Name="PresetOriginalCard" CornerRadius="8" BorderThickness="1" Padding="14,12" Margin="0,0,6,0">
+            <RadioButton Name="PresetOriginal" GroupName="preset" IsCheckedChanged="Preset_Checked">
+              <StackPanel><TextBlock Text="Original"/><TextBlock Text="4:3, the PS2's textures, 30 fps" FontSize="12" Foreground="{StaticResource Faint}"/></StackPanel>
+            </RadioButton>
+          </Border>
+          <Border Name="PresetEnhancedCard" CornerRadius="8" BorderThickness="1" Padding="14,12" Margin="6,0">
+            <RadioButton Name="PresetEnhanced" GroupName="preset" IsChecked="True" IsCheckedChanged="Preset_Checked">
+              <StackPanel><TextBlock Text="Enhanced"/><TextBlock Text="16:9, 4x resolution, HD textures" FontSize="12" Foreground="{StaticResource Faint}"/></StackPanel>
+            </RadioButton>
+          </Border>
+          <Border Name="PresetSmoothCard" CornerRadius="8" BorderThickness="1" Padding="14,12" Margin="6,0,0,0">
+            <RadioButton Name="PresetSmooth" GroupName="preset" IsCheckedChanged="Preset_Checked">
+              <StackPanel><TextBlock Text="Smooth"/><TextBlock Text="Enhanced, plus 60 fps" FontSize="12" Foreground="{StaticResource Faint}"/></StackPanel>
+            </RadioButton>
+          </Border>
+        </UniformGrid>
+      </StackPanel>
+      <Border Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
+        <StackPanel>
+          <CheckBox Name="HdInstall" FontWeight="SemiBold" Content="Install the HD texture pack" IsCheckedChanged="HdInstall_Changed"/>
+          <TextBlock Name="HdHeading" Text="HD texture pack" FontWeight="SemiBold" IsVisible="False"/>
+          <DockPanel Name="HdSourceRow" Margin="26,8,0,0">
+            <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowsePack_Click"/>
+            <TextBox Name="HdSourceBox" FontSize="13" IsReadOnly="True"/>
+          </DockPanel>
+          <TextBlock Name="HdStatus" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+      <StackPanel>
+        <Border Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
+          <StackPanel>
+            <CheckBox Name="ImportSaves" FontWeight="SemiBold" Content="Import my PCSX2 memory card saves"/>
+            <DockPanel Margin="26,8,0,0">
+              <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowseCard_Click"/>
+              <TextBox Name="CardBox" FontSize="13"/>
+            </DockPanel>
+            <TextBlock Name="CardNote" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0"
+                       Text="Suikoden V saves only. Saves already in the game are kept."/>
+          </StackPanel>
+        </Border>
+        <Border Margin="0,12,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8" Padding="16,12">
+          <StackPanel>
+            <CheckBox Name="JpVoices" FontWeight="SemiBold" Content="Japanese voices from my Japanese disc"/>
+            <DockPanel Margin="26,8,0,0">
+              <Button DockPanel.Dock="Right" Theme="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowseJpIso_Click"/>
+              <TextBox Name="JpIsoBox" FontSize="13"/>
+            </DockPanel>
+            <TextBlock Name="JpNote" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"
+                       Text="Gensou Suikoden V (SLPM-66286) disc image: its dialogue and movie voices (about 1.4 GB). PC Settings switches the language."/>
+          </StackPanel>
+        </Border>
+        <CheckBox Name="Gentle" Margin="0,14,0,0">
+          <TextBlock><Run Text="Go easy on my PC"/><Run Text="  (half the processor during the build: about twice as long)" FontSize="12" Foreground="{StaticResource Faint}"/></TextBlock>
+        </CheckBox>
+      </StackPanel>
+      </StackPanel>
+      </ScrollViewer>
+      <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button Theme="{StaticResource Secondary}" Content="Back" Margin="0,0,12,0" Click="Back_Click"/>
+        <Button Theme="{StaticResource Primary}" Content="Build the game" Click="Build_Click"/>
+      </StackPanel>
+    </Grid>
+
+    <!-- 4. Building -->
+    <Grid Name="PageBuild" Grid.Column="1" Margin="44,36" IsVisible="False">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel>
+        <TextBlock Classes="title" Text="Building the game"/>
+        <TextBlock Classes="lead" Text="About 25 minutes the first time. You can close this window: setup carries on where it stopped next time."/>
+      </StackPanel>
+      <StackPanel Grid.Row="1" Margin="0,18,0,0">
+        <DockPanel Margin="0,0,0,8">
+          <TextBlock Name="BuildLeft" DockPanel.Dock="Right" FontSize="13" Foreground="{StaticResource Muted}"/>
+          <TextBlock Name="BuildCurrent" FontSize="13" FontWeight="SemiBold" Foreground="#DCD6C8"/>
+        </DockPanel>
+        <ProgressBar Name="BuildBar" Height="10" Minimum="0" Maximum="100" Background="#222B33" Foreground="{StaticResource Gold}" BorderThickness="0"/>
+      </StackPanel>
+      <StackPanel Name="BuildSteps" Grid.Row="2" Margin="0,14,0,0"/>
+      <Border Grid.Row="3" Margin="0,10,0,0" Background="{StaticResource Side}" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="8">
+        <TextBox Name="BuildLog" Height="NaN" Background="Transparent" BorderThickness="0" IsReadOnly="True" FontFamily="{StaticResource Mono}" FontSize="12"
+                 Foreground="#8D98A1" VerticalContentAlignment="Top" TextWrapping="NoWrap" AcceptsReturn="True"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto" Padding="12,8"/>
+      </Border>
+      <DockPanel Grid.Row="4" Margin="0,14,0,0">
+        <TextBlock Name="BuildError" FontSize="13" Foreground="{StaticResource Bad}" VerticalAlignment="Center" MaxWidth="480" HorizontalAlignment="Left"/>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+          <Button Name="BuildRetry" Theme="{StaticResource Primary}" Content="Try again" Margin="0,0,12,0" IsVisible="False" Click="Build_Click"/>
+          <Button Name="BuildStop" Theme="{StaticResource Secondary}" Content="Stop" Click="Stop_Click"/>
+        </StackPanel>
+      </DockPanel>
+    </Grid>
+
+    <!-- 5. Ready -->
+    <Grid Name="PageReady" Grid.Column="1" Margin="44,32" IsVisible="False">
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <DockPanel>
+        <Button DockPanel.Dock="Right" Theme="{StaticResource Primary}" Height="56" Padding="40,0" FontSize="18" Click="Play_Click">
+          <StackPanel Orientation="Horizontal">
+            <Path Data="M0,0 L0,16 L13,8 Z" Fill="{StaticResource GoldText}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+            <TextBlock Text="Play" Foreground="{StaticResource GoldText}" FontSize="18" FontWeight="SemiBold"/>
+          </StackPanel>
+        </Button>
+        <StackPanel Margin="0,0,24,0">
+          <TextBlock Classes="title" Text="Ready to play"/>
+          <TextBlock Name="ReadyNote" Classes="lead" Text="Full screen and the other PC settings: R1 on the game's Options screen."/>
+        </StackPanel>
+      </DockPanel>
+      <UniformGrid Grid.Row="1" Columns="2" Margin="0,18,0,0">
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,12">
+          <StackPanel>
+            <TextBlock Text="HD texture pack" FontWeight="SemiBold"/>
+            <TextBlock Name="ReadyHd" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,12">
+          <StackPanel>
+            <TextBlock Text="Japanese voices" FontWeight="SemiBold"/>
+            <TextBlock Name="ReadyVoices" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6" TextWrapping="Wrap"/>
+            <StackPanel Orientation="Horizontal">
+              <Button Name="VoicesBuild" Theme="{StaticResource LinkButton}" Content="Choose your Japanese disc" Click="VoicesBuild_Click"/>
+              <Button Name="VoicesSwitch" Theme="{StaticResource LinkButton}" Click="VoicesSwitch_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,12">
+          <StackPanel>
+            <TextBlock Text="Saves" FontWeight="SemiBold"/>
+            <TextBlock Text="The game's memory card folder" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <Button Theme="{StaticResource LinkButton}" Content="Open the saves folder" Click="Saves_Click"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,12">
+          <StackPanel>
+            <TextBlock Text="Your disc" FontWeight="SemiBold"/>
+            <TextBlock Name="ReadyIso" FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <Button Theme="{StaticResource LinkButton}" Content="Moved it? Choose its new place" Click="ChangeDisc_Click"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="0,0,6,0">
+          <StackPanel>
+            <TextBlock Text="Rebuild" FontWeight="SemiBold"/>
+            <TextBlock Text="Runs setup again: only what changed is redone." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <Button Theme="{StaticResource LinkButton}" Content="Run setup again" Click="Rebuild_Click"/>
+          </StackPanel>
+        </Border>
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="16" Margin="6,0,0,0">
+          <StackPanel>
+            <TextBlock Text="Something wrong?" FontWeight="SemiBold"/>
+            <TextBlock Name="LogsNote" Text="Saves the logs (and crash reports, if any) as one zip on your Desktop and opens the bug report form on GitHub. No game data; file paths in the logs may show your user name." FontSize="12" Foreground="{StaticResource Faint}" Margin="0,4,0,6"/>
+            <StackPanel Orientation="Horizontal">
+              <Button Theme="{StaticResource LinkButton}" Content="Report a problem" Click="ReportProblem_Click"/>
+              <Button Theme="{StaticResource LinkButton}" Content="Only collect logs" Click="CollectLogs_Click" Margin="16,0,0,0"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </UniformGrid>
+      <StackPanel Grid.Row="3">
+        <TextBlock Name="SystemNote" FontSize="12" Foreground="#8D98A1"/>
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+          <TextBlock FontSize="12" Foreground="#8D98A1" VerticalAlignment="Center"
+                     Text="Falena Reborn is free software (GPL-3.0-or-later). Suikoden V belongs to Konami.  "/>
+          <Button Theme="{StaticResource LinkButton}" FontSize="12" Content="Licences and third-party notices" Click="Notices_Click"/>
+        </StackPanel>
+      </StackPanel>
+    </Grid>
+  </Grid>
+</Window>

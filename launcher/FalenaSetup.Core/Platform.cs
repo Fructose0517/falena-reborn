@@ -32,6 +32,18 @@ public abstract class Platform
     /// <summary>Whether the build script can install missing build tools itself.</summary>
     public abstract bool CanInstallPrerequisites { get; }
 
+    /// <summary>
+    /// A build tool as the setup window lists it. Matches tells which of the build script's
+    /// "@@MISSING name|size" names are this tool; OnlyWhenMissing hides it when it is there.
+    /// </summary>
+    public sealed record Tool(string Name, string Detail, Func<string, bool> Matches, bool OnlyWhenMissing = false);
+
+    /// <summary>The build tools the window lists, in order.</summary>
+    public abstract IReadOnlyList<Tool> BuildTools { get; }
+
+    /// <summary>PCSX2's first memory card where PCSX2 keeps it by default (it may not be there).</summary>
+    public abstract string Pcsx2Card();
+
     /// <summary>The build script's arguments for these options.</summary>
     public abstract IReadOnlyList<string> SetupArguments(SetupOptions options);
 
@@ -86,6 +98,20 @@ sealed class WindowsPlatform : Platform
     public override string GameExe => Path.Combine("build", "windows-runtime", "ps2xRuntime", "FalenaReborn.exe");
     public override string PlayScript => Path.Combine("tools", "play.ps1");
     public override bool CanInstallPrerequisites => true;
+
+    static Func<string, bool> Starts(string prefix) => name => name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+
+    // (winget: listed only when missing; setup.ps1 installs it first, DEVLOG "Clean-PC install test")
+    public override IReadOnlyList<Tool> BuildTools { get; } = new Tool[]
+    {
+        new("Windows Package Manager", "winget: installs Visual Studio", Starts("Windows Package Manager"), OnlyWhenMissing: true),
+        new("Git", "", Starts("Git")),
+        new("Python", "portable copy in the game's folder", Starts("Python")),
+        new("Visual Studio", "Build Tools: C++ compiler and CMake tools", Starts("Visual Studio")),
+    };
+
+    public override string Pcsx2Card() =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PCSX2", "memcards", "Mcd001.ps2");
 
     public override IReadOnlyList<string> SetupArguments(SetupOptions o)
     {
@@ -200,6 +226,28 @@ sealed class LinuxPlatform : Platform
     public override string PlayScript => "play.sh";
     // (setup.sh installs nothing: it prints the distribution's package command, @@INSTALL-COMMAND)
     public override bool CanInstallPrerequisites => false;
+
+    // setup.sh's "@@MISSING" names: git, cmake, ninja, pkg-config, "a C++ compiler (...)",
+    // "Python 3.11 or newer (with venv)", "<pkg-config module> (development files)".
+    public override IReadOnlyList<Tool> BuildTools { get; } = new Tool[]
+    {
+        new("Git", "", name => name == "git"),
+        new("Python", "3.11 or newer, with venv", name => name.StartsWith("Python", StringComparison.Ordinal)),
+        new("CMake and Ninja", "", name => name is "cmake" or "ninja"),
+        new("C++ compiler", "g++ or clang++", name => name.StartsWith("a C++ compiler", StringComparison.Ordinal)),
+        new("pkg-config", "", name => name == "pkg-config"),
+        new("Libraries", "FFmpeg, X11 and OpenGL development files", name => name.EndsWith("(development files)", StringComparison.Ordinal)),
+    };
+
+    // The native PCSX2 first, then its Flatpak.
+    public override string Pcsx2Card()
+    {
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var config = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME") is { Length: > 0 } c ? c : Path.Combine(home, ".config");
+        var native = Path.Combine(config, "PCSX2", "memcards", "Mcd001.ps2");
+        var flatpak = Path.Combine(home, ".var", "app", "net.pcsx2.PCSX2", "config", "PCSX2", "memcards", "Mcd001.ps2");
+        return !File.Exists(native) && File.Exists(flatpak) ? flatpak : native;
+    }
 
     public override IReadOnlyList<string> SetupArguments(SetupOptions o)
     {

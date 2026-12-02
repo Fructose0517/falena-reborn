@@ -6,6 +6,10 @@ __pycache__/
 *.pyc
 /resources/
 /.setup.json
+# The setup window's markers (launcher/FalenaSetup.Core: Cli.cs, SourceDownload.cs)
+/.prepared
+/.source-ref
+/.source-download.zip
 /launcher/*/bin/
 /launcher/*/obj/
 /logs/

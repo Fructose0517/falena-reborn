@@ -44,6 +44,18 @@ components the build uses, where they come from and their licences (checked 2026
 
 Uses the .NET runtime and WPF (MIT), installed on the PC; it bundles no third-party code.
 
+## Cross-platform setup window (`launcher/FalenaSetup.Avalonia/`)
+
+Built with these NuGet packages, bundled into its published program:
+
+- [Avalonia](https://github.com/AvaloniaUI/Avalonia) 12 (Avalonia, Avalonia.Desktop,
+  Avalonia.Themes.Fluent and their platform packages): MIT License.
+- [Inter](https://github.com/rsms/inter) font (Avalonia.Fonts.Inter): SIL Open Font License 1.1.
+- [SkiaSharp](https://github.com/mono/SkiaSharp) and [HarfBuzzSharp](https://github.com/mono/SkiaSharp)
+  with their native Skia and HarfBuzz libraries: MIT License (Skia: BSD 3-Clause; HarfBuzz: Old MIT).
+- [Tmds.DBus.Protocol](https://github.com/tmds/Tmds.DBus) (Linux desktop integration): MIT License.
+- The .NET runtime (MIT), when published self-contained.
+
 ## Not part of this project
 
 - Suikoden V and its code and data belong to Konami. The player supplies their own disc; the

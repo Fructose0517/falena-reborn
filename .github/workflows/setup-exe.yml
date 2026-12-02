@@ -17,8 +17,8 @@ permissions:
   contents: write   # (the release on a tag)
 
 jobs:
-  # The setup's logic builds without Windows too (launcher/FalenaSetup.Core; DEVLOG "Setup window:
-  # a core library"): kept that way for the coming Linux and macOS window.
+  # The setup's logic and the cross-platform window build without Windows (launcher/FalenaSetup.Core,
+  # launcher/FalenaSetup.Avalonia; DEVLOG "Setup window: a core library", "Setup window in Avalonia").
   core-linux:
     runs-on: ubuntu-latest
     steps:
@@ -28,6 +28,8 @@ jobs:
           dotnet-version: "8.0.x"
       - name: Build FalenaSetup.Core
         run: dotnet build launcher/FalenaSetup.Core/FalenaSetup.Core.csproj -c Release -warnaserror
+      - name: Build the cross-platform setup window (launcher/FalenaSetup.Avalonia)
+        run: dotnet build launcher/FalenaSetup.Avalonia/FalenaSetup.Avalonia.csproj -c Release -warnaserror
 
   build:
     runs-on: windows-latest

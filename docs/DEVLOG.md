@@ -10203,3 +10203,37 @@ the Vulkan check (RTX 4090 and llvmpipe, both meeting the requirements); `system
 zip (`setup.sh`, `play.sh`, `tools/build-linux.sh` executable, `README.md` not). The WPF project
 builds (cross-compiled on Linux with `EnableWindowsTargeting`). Not checked: the WPF window on
 Windows, `Cli.Prepare` through a full build.
+
+## Setup window in Avalonia (2026-12-02)
+
+Third step toward one setup window for every system: `launcher/FalenaSetup.Avalonia/`, an
+Avalonia 12 port of the WPF window over `FalenaSetup.Core`, built as `FalenaRebornSetup`. It
+has the same five pages, texts, colours, test switches and windowless modes (`--prepare`, `--play`,
+`--collect-logs`, `--check-gpu`; without a window their results go to stdout). The WPF window stays
+the released one until the Windows checks of the next step.
+
+- Styles: the WPF button templates are `ControlTheme`s (`Primary`, `Secondary`, `LinkButton`);
+  Fluent's dark theme with its text-field brushes set to the window's colours. Fonts: Georgia and
+  Segoe UI where they exist, else Noto/DejaVu, Inter (bundled) last.
+- Per system, from `Platform` (core): the build tools listed (`BuildTools`: Windows' winget, Git,
+  Python, Visual Studio; Linux's Git, Python, CMake and Ninja, C++ compiler, pkg-config,
+  libraries), whether the script can install them, PCSX2's card (Documents on Windows;
+  `~/.config/PCSX2` or its Flatpak on Linux), free space on the mount that holds the game (`Disk`).
+- Linux tools page: what is missing stays missing (setup.sh installs nothing), so Continue stays off
+  and the page shows setup.sh's `@@INSTALL-COMMAND` with a Copy button; Check again re-runs the check.
+- Message boxes (a failed settings save, "Stop the build?" on close) are a small `Dialog` window.
+- The Options page scrolls between its title and its buttons: with Linux fonts (taller than Segoe
+  UI) its contents did not fit the 810-pixel window and the buttons were cut off.
+- `.prepared`, `.source-ref` and `.source-download.zip` (the setup's markers in the project folder)
+  are git-ignored: a clone that ran `--prepare` showed `.prepared` as a new file.
+- Licences of the bundled packages: THIRD_PARTY_NOTICES.md. CI builds the project on Ubuntu.
+- The progress inside a step no longer goes backwards (window and `--prepare`): `build-linux.sh`
+  runs ninja more than once in the "build" step, and each run's `[n/total]` restarted the bar.
+
+Checked on Linux (Fedora 45, KDE Wayland through XWayland, RTX 4090), with the screenshot switches:
+the disc check of the US image and auto mode through Build tools (all installed) and Options (GPU
+check: RTX 4090, GPU renderer available); the Ready page; the tools page with `cmake` hidden from
+`PATH` (CMake and Ninja "Missing: cmake", "1 package", the `dnf` command, Continue off).
+`FalenaRebornSetup --prepare --iso=...` on the built tree: every step's progress lines, "progress 1
+Built", exit 0 in 23 s, `.prepared` written. Not checked: a build from the window's Build page, Play,
+the file choosers, Report a problem, a fresh build from a downloaded source; anything on Windows.

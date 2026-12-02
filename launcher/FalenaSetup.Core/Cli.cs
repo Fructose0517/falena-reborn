@@ -121,6 +121,7 @@ public static class Cli
         log.WriteLine($"Falena Reborn Setup (RecompLauncher): {string.Join(" ", options)}");
         string? failure = null;
         int step = 0;
+        double stepFraction = 0; // (never backwards: build-linux.sh runs ninja more than once in a step)
         var gate = new object();
         void OnLine(string? line)
         {
@@ -136,6 +137,7 @@ public static class Cli
                     if (i >= 0)
                     {
                         step = i;
+                        stepFraction = 0;
                         Say(FormattableString.Invariant($"progress {Steps[i].Start:0.000} {Steps[i].Text}"));
                     }
                     return;
@@ -151,7 +153,7 @@ public static class Cli
                 var m = Regex.Match(line, @"^\[(\d+)/(\d+)\]");
                 if (m.Success && step + 1 < Steps.Length)
                 {
-                    var fraction = double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value));
+                    var fraction = stepFraction = Math.Max(stepFraction, double.Parse(m.Groups[1].Value) / Math.Max(1, double.Parse(m.Groups[2].Value)));
                     var next = Steps.Skip(step + 1).First(s => s.Start > Steps[step].Start).Start;
                     Say(FormattableString.Invariant($"progress {Steps[step].Start + (next - Steps[step].Start) * fraction:0.000} {Steps[step].Text}"));
                 }
