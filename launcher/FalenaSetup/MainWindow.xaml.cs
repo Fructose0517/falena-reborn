@@ -44,6 +44,12 @@ public partial class MainWindow : Window
         pages = new[] { PageDisc, PageTools, PageOptions, PageBuild, PageReady };
         clock.Tick += (_, _) => UpdateBuildTimes();
         isoPath = Paths.SavedIso() ?? "";
+        // Start on the player's current preset; with their own mix, no card is selected and the
+        // build leaves the picture settings as they are unless a card is chosen.
+        var current = SettingsIni.Current();
+        PresetOriginal.IsChecked = current == SettingsIni.Preset.Original;
+        PresetEnhanced.IsChecked = current == SettingsIni.Preset.Enhanced;
+        PresetSmooth.IsChecked = current == SettingsIni.Preset.Smooth;
         UpdatePresetCards();
         ShowPage(Paths.GameBuilt && File.Exists(isoPath) && auto == null ? 4 : 0);
         IsoBox.Text = auto ?? isoPath;
@@ -557,11 +563,13 @@ public partial class MainWindow : Window
 
     void Build_Click(object sender, RoutedEventArgs e)
     {
-        var preset = PresetOriginal.IsChecked == true ? SettingsIni.Preset.Original
-            : PresetSmooth.IsChecked == true ? SettingsIni.Preset.Smooth : SettingsIni.Preset.Enhanced;
+        SettingsIni.Preset? preset = PresetOriginal.IsChecked == true ? SettingsIni.Preset.Original
+            : PresetSmooth.IsChecked == true ? SettingsIni.Preset.Smooth
+            : PresetEnhanced.IsChecked == true ? SettingsIni.Preset.Enhanced : null;
         try
         {
-            SettingsIni.Apply(preset);
+            if (preset is { } chosen)
+                SettingsIni.Apply(chosen);
             if (JapaneseIsoArgument() != null)
                 SettingsIni.Set(new Dictionary<string, string> { ["SUIKODEN_VOICES"] = "ja" });
         }

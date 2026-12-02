@@ -32,6 +32,20 @@ public static class SettingsIni
 
     public static void Apply(Preset preset) => Set(Values(preset));
 
+    /// <summary>
+    /// The preset settings.ini holds now (Enhanced when none of the preset's keys is set), or null
+    /// when its picture settings are a mix of no preset (changed on the PC Settings page). Setting
+    /// up again starts on it, so a player's earlier choice is kept (DEVLOG "Setup window: the
+    /// picture preset is kept").
+    /// </summary>
+    public static Preset? Current()
+    {
+        foreach (var preset in new[] { Preset.Enhanced, Preset.Smooth, Preset.Original })
+            if (Values(preset).All(kv => Get(kv.Key) == kv.Value))
+                return preset;
+        return null;
+    }
+
     /// <summary>The value of NAME in settings.ini, or "" when it is not set.</summary>
     public static string Get(string key)
     {

@@ -9277,3 +9277,63 @@ recall, the same on the pinned build: ROADMAP Known issues), `ps2recomp-revision
 - **Kept:** the pinned build's generated code, its 26 save states and its smoke references are in
   `private/pinned-e563698/`; those states do not load on the new build. Useful states now:
   `pre-boat`, `field-savepoint`, `user-battle`, and the user's `user-palace-floor`, `user-palace-2`.
+
+**Clean-PC update test** (2026-12-01, Windows Sandbox run 15, `private/attempts/sandbox-update-run15`:
+`runner.ps1`, `.wsb`, logs, screenshots). One setup exe built from `main` (the setup window has not
+changed since v0.2.5), two source archives (`git archive` of tag `v0.2.5` and of `main` at
+`9729a32`). Phase A: setup with the v0.2.5 source on an empty sandbox (tools installed by setup)
+exits 0 after 32 minutes: pin `e563698`, generated code from `e563698`, 177 stubs, 17 overlays,
+game built. A test save (a file in `private\game\mc0`) and a `settings.ini` are then added. Phase B:
+the same exe with `main`'s source over that folder exits 0 after 20 minutes; its log shows
+"Moving PS2Recomp from e563698 to ccc1655", then "Building the recompiler" (rebuilt), "Recompiling
+the game's code" and all 17 overlays; the generated code then names `ccc1655`, 177 stubs, 0 errors,
+and the game is rebuilt. The memory card's files are unchanged (same hash). Phase C: setup again
+with the same source does nothing but relink the game (1 minute).
+
+`settings.ini` did change in phase B, and not because of the move: the setup window re-applies the
+picture preset of its options page at every build, and that page always starts on "Enhanced",
+which removes `SUIKODEN_FPS60=1` (the test's line). A player who chose Smooth or Original and runs
+the setup window again loses that choice. RecompLauncher's `--prepare` does not touch
+`settings.ini`. Not fixed yet. The game was not started (the sandbox has no GPU, runs 11-14).
+
+## Setup window: the picture preset is kept (2026-12-01)
+
+Found by the clean-PC update test (sandbox run 15, above): the options page always started on
+"Enhanced" and its preset was applied at every build, so running the setup window again removed a
+player's Smooth (`SUIKODEN_FPS60=1`) or Original choice. Now `SettingsIni.Current()` reads which
+preset `settings.ini` matches (Enhanced when none of the four preset keys is set) and the page starts
+on it; when the picture settings are a mix of no preset (changed on the in-game PC Settings page), no
+card is selected and the build leaves them as they are unless the player picks one. RecompLauncher's
+`--prepare` never applied a preset and is unchanged.
+
+Check (`private/attempts/setup-preset-kept`: `presettest.ps1`, the four `.ini` files, each run's
+screenshots, `presets.png`): the setup exe built from the change, run in auto mode up to the options
+page with `SUIKODEN_SETTINGS` set to a temporary file and a temporary install folder, starts on
+Smooth for `SUIKODEN_FPS60=1`, on Original for widescreen/4x/HD textures off, on no card for
+`WIDESCREEN=0` + `FPS60=1`, and on Enhanced for an empty file. The build step itself (apply or keep)
+was not run in this check.
+
+## Palace after Lordlake: floor reflection and guards' room (2026-12-01, user report, first look)
+
+The user's two states from the upstream build (`private/states/user-palace-floor.state`,
+`user-palace-2.state`), loaded on main at `ccc1655` (`SUIKODEN_STATE_ANY_BUILD=1`: made by the
+branch build of the same revision).
+
+**Floor reflection** (`user-palace-floor`: upper hall with a stairwell). The floor shows the walls
+and the characters mirrored, and the characters' mirror images start well below their feet (Ferid's
+orange robe a tile or two below him, reaching the stairwell's edge; the guard's a faint streak far
+below him) (palace-floor-2362). The same picture, same places, with widescreen off
+(floor-widescreen-2363), 4x off (floor-pgs4x-2364), HD textures off (floor-hdtextures-2365) and on
+the CPU renderer (floor-cpu-2366, framebuffer equal in layout to the GPU one): not our options and
+not paraLLEl-GS. Walking (floor-walk-2367) shows nothing else changing. In the room of the second
+state, the mirror images start right under the feet (guardroom-walk-2369), so a mirror plane lower
+than this hall's floor (the hall is an upper storey) would explain the first room, and may well be
+the original game's look. Not decided: there is no PS2 or PCSX2 picture of this hall
+(`private/reference/` has the harbour and Lordlake only). Next: a PCSX2 screenshot at the same
+spot, or the user's description of what looks wrong.
+
+**Guards' room frame rate** (`user-palace-2`: the save point before a door with two knight statues),
+with the user's settings (60 fps mode, frame interpolation, `SUIKODEN_FPS=1`): 59.9 flips/s standing
+(guardroom-2368) and walking to the door (guardroom-walk-2369); pressing ✕ there starts no scene.
+The cutscene with the drop was not reached; it needs the place it starts. Compare the Queen's
+audience (ROADMAP Known issues): VU1 work about 3.8x the usual there.

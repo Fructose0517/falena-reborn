@@ -88,8 +88,9 @@ folder, used only by the build. It asks first.
 1. Download `FalenaRebornSetup.exe` from the [Releases](../../releases) page and run it.
 2. Choose your disc image. Setup checks that it is the right game and release.
 3. Let it check the build tools, and install the missing ones.
-4. Pick a picture preset (Original 4:3, Enhanced, Smooth 60 fps), whether to install the HD texture
-   pack, and optionally the PCSX2 memory card to import saves from and your Japanese disc image
+4. Pick a picture preset (Original 4:3, Enhanced, Smooth 60 fps; running setup again starts on
+   the one you use, and keeps picture settings you changed in the game), whether to install the HD
+   texture pack, and optionally the PCSX2 memory card to import saves from and your Japanese disc image
    for Japanese voices.
 5. Build. The first build takes about 25 minutes on an 8-core PC; you can stop and resume it.
 6. Press **Play**.
