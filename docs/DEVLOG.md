@@ -10302,3 +10302,10 @@ the same options, so it could only fail again. Now:
   without a file. Test switch `FALENA_SETUP_HD_ARCHIVE=<file>` picks an archive as Browse does
   (screenshots of both states checked). The download label is a TextBlock: as a string, Avalonia
   took the "_" of "Panda_Venom" for an access key and dropped it.
+
+**Rebased on `main` at `87d7821` (2026-12-02),** whose "Setup window: the picture preset is kept"
+changed the WPF window this branch removes. `SettingsIni.Current()` came along with the file's
+move into `FalenaSetup.Core`; the window's part is carried into the Avalonia window: the Options
+page starts on the preset `settings.ini` matches (none for a custom mix), and the build applies a
+preset only when one is selected. Checked: with `SUIKODEN_FPS60=1` in `settings.ini` the page opens
+on Smooth.
