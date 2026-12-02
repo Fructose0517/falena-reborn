@@ -10053,8 +10053,17 @@ match the walking speed, which was already halved per update (`fix_fps60_walk_sp
 **Checked.** Lyon's motion now repeats every 57 recorded frames at 60 fps against 58 at 30 fps
 (`idle60-fix-m0-2553` / `-m1-2554`, no missing code). An auto battle from `user-battle` in both
 modes reaches the results screen at the same time (`battle60-fix-m0-2555` / `-m1-2556`); the victory
-camera chose a different angle in the two runs. Not checked: cutscenes, the world map, and whether other
-callers pass a step other than exactly 1/30 (callers were logged in the field only).
+camera chose a different angle in the two runs. **Cutscenes (same day).** With the caller counter again, from `pre-boat` with Cross every 3 s at
+60 fps (boat movie, harbour, panorama, palace): one more caller, `0x228A98`, still advanced 1/30 per
+update (`cutscene60-callers-2562`). `0x21F720` reaches `0x176128` with a tail jump (`j`), which the
+translator emits as a direct C++ call (`code_00176128_0x176128(rdram, ctx, runtime); return;`),
+not through the function table, so the replacement never saw it; it is the only such call in the
+main executable and the overlays. `0x21F720` (it passes f12 through untouched) is now wrapped the
+same way. Rerun: every caller from outside the function passes at most 1/60 (`0x21F160`,
+`0x228A98`, `0x209360`, `0x1773B4`; the function's own recursive calls carry the remainder of a
+step split at keyframes, as at 30 fps), `cutscene60-callers-2564`; the clean build (counter
+removed) plays the same route without missing code (`cutscene60-clean-2566`). Not checked: the
+world map, battles' own callers (a battle's timing was equal, above).
 
 ## Upstream PR: MOVZ/MOVN (2026-12-02)
 

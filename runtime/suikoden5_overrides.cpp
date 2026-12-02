@@ -319,17 +319,36 @@ namespace
     // others) pass a fixed 1/30 s, so at one update per VBlank idle animations, clothes and hair
     // ran twice as fast. In 60 fps mode a step of exactly 1/30 from outside the function becomes
     // 1/60; the function's own recursive calls (its callbacks, returning inside it) are left alone.
+    // 0x21F720 ends in a tail jump to 0x176128, which the translator emits as a direct C++ call
+    // (not through the function table), so it gets the same treatment at its own entry (it
+    // passes f12 through untouched). Seen in the opening's cutscenes, caller 0x228A70.
     constexpr uint32_t kAnimAddTime = 0x00176128u, kAnimAddTimeEnd = 0x001764A8u;
+    constexpr uint32_t kAnimTailAddTime = 0x0021F720u;
     PS2Runtime::RecompiledFunction g_animAddTimeOriginal = nullptr;
+    PS2Runtime::RecompiledFunction g_animTailAddTimeOriginal = nullptr;
+
+    bool halveThirtiethStep(R5900Context *ctx)
+    {
+        uint32_t bits = 0;
+        std::memcpy(&bits, &ctx->f[12], sizeof(bits));
+        if (bits != 0x3D088889u) // exactly 1/30
+            return false;
+        ctx->f[12] = 1.0f / 60.0f;
+        return true;
+    }
 
     void animAddTimeOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         const uint32_t ra = getRegU32(ctx, 31);
-        uint32_t bits = 0;
-        std::memcpy(&bits, &ctx->f[12], sizeof(bits));
-        if (bits == 0x3D088889u && (ra < kAnimAddTime || ra >= kAnimAddTimeEnd))
-            ctx->f[12] = 1.0f / 60.0f;
+        if (ra < kAnimAddTime || ra >= kAnimAddTimeEnd)
+            halveThirtiethStep(ctx);
         g_animAddTimeOriginal(rdram, ctx, runtime);
+    }
+
+    void animTailAddTimeOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        halveThirtiethStep(ctx);
+        g_animTailAddTimeOriginal(rdram, ctx, runtime);
     }
 
     // Diagnosis (SUIKODEN_NO_FRUSTUM_CULL=1): the per-object frustum test 0x1B8660 (bounding
@@ -404,6 +423,10 @@ namespace
                 g_animAddTimeOriginal = runtime.lookupFunction(kAnimAddTime);
             if (g_animAddTimeOriginal)
                 runtime.replaceFunction(kAnimAddTime, &animAddTimeOverride);
+            if (!g_animTailAddTimeOriginal)
+                g_animTailAddTimeOriginal = runtime.lookupFunction(kAnimTailAddTime);
+            if (g_animTailAddTimeOriginal)
+                runtime.replaceFunction(kAnimTailAddTime, &animTailAddTimeOverride);
         }
         {
             std::lock_guard<std::mutex> lock(g_stoppedMutex);
