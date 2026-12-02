@@ -10077,6 +10077,10 @@ the command-line limit); 7-Zip 26 lists folders by their `D` attribute with `-ba
 (`test_7z_command_without_py7zr`, py7zr hidden) and `setup.sh --hd-pack` with a test .7z
 (`FALENA_SETUP_DATA_DIR` in a scratch folder).
 
+Also passing on Linux: the IOP tests (3/3, `tests/iop-cd-buffer`) and the EE kernel regression test
+(`suikoden_priority_test`, built from `build/linux-runtime`: guest-call resume, priority, ResumeThread,
+INTC, DI/EI).
+
 Not yet checked: playing past the title by hand (controller and keyboard input, saving), the
 sound by ear, `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the Steam
 Deck, AMD/Intel GPUs.
