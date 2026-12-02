@@ -220,6 +220,40 @@ namespace
         }
     }
 
+#ifdef FALENA_DEV
+    // English names in the MAP test (DEVLOG "Debug room: English map names"): its area and map names
+    // are Shift-JIS, which the US build's debug font draws as Latin-1 letters. The menu formats each
+    // line from a name pointer (word 0 of each area entry at 0x4ADBD0, word 1 of each map-list pair),
+    // so those words are pointed at English strings written into the Japanese strings' own space,
+    // which only this menu reads. Done once, when the debug room opens; the table words must still
+    // hold the original pointers (another executable: nothing is changed).
+#include "suikoden5_debugroom_names.inc"
+    void debugRoomEnglishNames(uint8_t *ram)
+    {
+        static bool done = false;
+        if (done)
+            return;
+        done = true;
+        for (const DebugRoomNamePointer &p : kDebugRoomNamePointers)
+        {
+            uint32_t word = 0;
+            std::memcpy(&word, ram + p.word, 4);
+            if (word != p.original)
+            {
+                std::fprintf(stderr, "[DEBUGROOM] map names left in Japanese: table word 0x%06X holds 0x%08X, not 0x%06X\n", p.word, word, p.original);
+                return;
+            }
+        }
+        for (const DebugRoomNameSlot &s : kDebugRoomNameSlots)
+            std::memset(ram + s.addr, 0, s.size);
+        for (const DebugRoomNameString &s : kDebugRoomNameStrings)
+            std::memcpy(ram + s.addr, s.text, std::strlen(s.text) + 1);
+        for (const DebugRoomNamePointer &p : kDebugRoomNamePointers)
+            std::memcpy(ram + p.word, &p.english, 4);
+        std::fprintf(stderr, "[DEBUGROOM] map names in English (%zu names)\n", sizeof(kDebugRoomNamePointers) / sizeof(kDebugRoomNamePointers[0]));
+    }
+#endif
+
     // SUIKODEN_DEBUG_ROOM=1: the menu at the title; =MODE:SUB: that test directly (e.g. 6:5 the
     // movie test), without the menu.
     void debugRoomPoll()
@@ -249,6 +283,7 @@ namespace
         if (state != kStateTitle)
             return;
         requested = false;
+        debugRoomEnglishNames(g_suikodenWatchRdram);
         if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
         {
             const uint32_t target = debugStateOfMode(directMode);

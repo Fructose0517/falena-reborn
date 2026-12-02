@@ -9972,3 +9972,49 @@ other session ran no configure, only an incremental rebuild at 10:44) and no oth
 `--debug-room` run without a `[DEBUGROOM]` line prints "the debug room did not open ... Is the
 build a development build" and exits with status 3, so a sweep over maps sees the failure
 (`droom-miss-check-2502`, `--debug-room 0`: exit 3; `warp-check-2503`: exit 0).
+
+## Debug room: English map names (2026-12-02, user request)
+
+The MAP test (debug room 8:0) lists 60 areas and 266 maps by Japanese names (Shift-JIS), which the
+US build's debug font draws as Latin-1 letters. Its code (`private/notes/debugmenu/mapsel.c`)
+formats each line with the game's `sprintf` from a name pointer: word 0 of each 16-byte area entry
+at 0x4ADBD0, word 1 of each (descriptor, name) pair of an area's map list. Map loading uses the
+descriptor and the area's folder, not the name.
+
+- `runtime/debugroom-map-names.tsv`: per name, the table word, the original string, the bytes its
+  space offers (string, terminator and zeros up to 8-byte alignment) and an English name (place
+  names as in the US release where known: Sol-Falena, Lordlake, Rainwall, Stormfist, Raftfleet...;
+  developer notes such as "no change", "burning", "after fire" translated). No Japanese text is
+  committed; the Japanese with the English side by side is in `private/notes/debugmenu/names-en.tsv`.
+- The Japanese strings' space is the only room used: 4,212 bytes in 252 strings of 4-32 bytes.
+  English is longer per character, so names are short ("Out" for outside, "A"/"B" for the HQ
+  wings, "Rot. bridge") and each fits the space its own Japanese took; `tools/debugroom_names.py`
+  packs the 249 distinct English strings by best fit (3,502 bytes used) and writes
+  `runtime/suikoden5_debugroom_names.inc`. `tests/test_debugroom_names.py`: 60 areas, no overlap,
+  every string inside an original space, the `.inc` up to date.
+- `runtime/suikoden5_turbo.cpp` (development builds): when the debug room opens it checks that
+  every table word still holds its original pointer (another executable: names left in Japanese,
+  logged), clears the spaces, writes the strings and repoints the 326 words. Logged as
+  `[DEBUGROOM] map names in English (326 names)`.
+
+Checked: `dbg-names-2504` (`--debug-room 8:0`): the area list (World map, 000 Sol-Falena city ...
+020 Doraat; 070 Dwarf camp ... --- Ships) and the map lists in English, no missing target.
+`warp-names-2505` (`--warp 53:0`, HQ Lv1 outside): the map loads as before (exit 0). Some names are
+romanised guesses to check against the US script: Heightrid, Haschbill, Spinax, Estrise, Mt.
+Ranryou, Elmerark, Shevata, Lino en. Other debug screens (CHARA(Hi), the character and event
+lists) still show Japanese as Latin-1 letters.
+
+
+## Map sweep (2026-12-02, started)
+
+`tools/map-sweep.sh [-B] [AREA[:MAP]]...` warps to every map of the MAP test (266 maps in 60 areas,
+`runtime/debugroom-map-names.tsv`), one `tools/probe.sh --warp` run per map (`sweep-A-M-<NN>`), and
+writes `private/attempts/map-sweep-<NN>/summary.tsv`. A map fails when the debug room did not open
+(probe exit 3), a missing translated function or an unhandled RPC is logged, the slowest flips/s of
+the last 8 s is under 5 (frozen) or the last capture is under 60 kB (blank). It holds the run lock
+for all its runs (as `tools/smoke.sh`). About 64 s per map: boot and intro ~28 s, menu moves,
+a fixed 15 s for the load, two captures.
+
+Pilot: `map-sweep-01` (1:0 Sol-Falena city outside, 9:4 Godwin castle arena basement, 32:0 Lordlake
+outside 1) and `map-sweep-02` (33:0 Withered Forest): all ok at 29.97 flips/s, no missing code.
+The arena basement is late-game content not run before. The full sweep is planned overnight.

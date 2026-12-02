@@ -1,0 +1,330 @@
+# Debug room MAP test names in English (DEVLOG "Debug room: English map names").
+# kind (A area, M map), area, map, table word holding the name pointer, original string address,
+# bytes the original string's space offers (0: the same string as an earlier row), English name.
+# Generated runtime table: tools/debugroom_names.py -> runtime/suikoden5_debugroom_names.inc
+A	0		4adbd0	4aa110	24	--- World map
+M	0	0	4aa2f4	4aa150	16	0 No change
+M	0	1	4aa2fc	4aa180	16	1 Raft 1>2
+M	0	2	4aa304	4aa1b0	16	2 Raft 2>3
+M	0	3	4aa30c	4aa1e0	16	3 HQ Lv1
+M	0	4	4aa314	4aa210	16	4 Lelcar fire
+M	0	5	4aa31c	4aa240	16	5 HQ Lv2
+M	0	6	4aa324	4aa270	16	6 Beaver fire
+M	0	7	4aa32c	4aa2a0	16	7 HQ Lv3
+M	0	8	4aa334	4aa2d0	24	9 No change (night)
+A	1		4adbe0	4aa340	24	000 Sol-Falena city
+M	1	0	4aa4b4	6de6f0	8	000 Out
+M	1	1	4aa4bc	4aa3a0	16	800 Royal port
+M	1	2	4aa4c4	4aa3d0	16	801 Royal path
+M	1	3	4aa4cc	6de6f8	8	900 Inn
+M	1	4	4aa4d4	4aa420	16	901 Rune shop
+M	1	5	4aa4dc	6de700	8	902 Bar
+M	1	6	4aa4e4	4aa470	16	903 Blacksmith
+M	1	7	4aa4ec	4aa4a0	16	904 Combat hall
+A	2		4adbf0	4aa4f0	16	001 Sun Palace
+M	2	0	4aa774	6de710	8	000 Court
+M	2	1	4aa77c	4aa540	16	201 Throne room
+M	2	2	4aa784	4aa570	16	202 Escape port
+M	2	3	4aa78c	4aa5a0	16	203 Queen room
+M	2	4	4aa794	4aa5d0	24	204 To escape port
+M	2	5	4aa79c	4aa610	16	205 Seal room
+M	2	6	4aa7a4	4aa640	16	206 Dungeon
+M	2	7	4aa7ac	4aa670	16	300 Senate hall
+M	2	8	4aa7b4	4aa6a0	16	400 In centre
+M	2	9	4aa7bc	4aa6d0	16	401 In east
+M	2	10	4aa7c4	4aa700	16	402 In west
+M	2	11	4aa7cc	4aa730	24	400 Banquet
+M	2	12	4aa7d4	6de718	8	403 End
+A	3		4adc00	4aa7d8	16	002 East villa
+M	3	0	4aa834	6de6f0	0	000 Out
+M	3	1	4aa83c	6de728	8	200 In
+A	4		4adc10	4aa840	16	004 West villa
+M	4	0	4aa894	6de6f0	0	000 Out
+M	4	1	4aa89c	6de728	0	200 In
+A	5		4adc20	4aa8a0	16	008 Lunas
+M	5	0	4aa984	6de6f0	0	000 Out
+M	5	1	4aa98c	4aa8f0	16	200 Priestess
+M	5	2	4aa994	4aa920	24	300 Rite hall (water)
+M	5	3	4aa99c	4aa960	24	300 Rite hall (dry)
+A	6		4adc30	4aa9a0	16	010 Mt. forest
+M	6	0	4aa9f4	6de748	8	[0] Out day
+M	6	1	4aa9fc	6de750	8	[0] Out night
+A	7		4adc40	4aaa00	16	012 Rot. bridge
+M	7	0	4aaa54	6de6f0	0	000 Out
+M	7	1	4aaa5c	6de760	8	300 In
+A	8		4adc50	4aaa60	32	013 Stormfist new town
+M	8	0	4aaae4	6de770	8	000 Out day
+M	8	1	4aaaec	6de778	8	000 Out night
+M	8	2	4aaaf4	6de780	8	000 Out dusk
+A	9		4adc60	4aab00	24	014 Godwin castle
+M	9	0	4aadc4	6de6f0	0	000 Out
+M	9	1	4aadcc	6de778	0	000 Out night
+M	9	2	4aadd4	6de780	0	000 Out dusk
+M	9	3	4aaddc	4aaba0	16	200 Arena
+M	9	4	4aade4	4aabd0	16	201 Arena B1
+M	9	5	4aadec	4aac00	16	202 Arena seats
+M	9	6	4aadf4	4aac30	24	203 From B1
+M	9	7	4aadfc	6de760	0	300 In
+M	9	8	4aae04	4aac90	16	400 Gizel room
+M	9	9	4aae0c	4aacc0	16	500 Tunnel
+M	9	10	4aae14	4aacf0	24	201 Arena B1 open
+M	9	11	4aae1c	4aad30	24	202 Arena seats empty
+M	9	12	4aae24	4aad70	16	001 Port+royal
+M	9	13	4aae2c	4aada0	24	002 Port+Godwin
+A	10		4adc70	4aae30	32	015 Stormfist old town
+M	10	0	4aaed4	6de6f0	0	000 Out
+M	10	1	4aaedc	6de778	0	000 Out night
+M	10	2	4aaee4	6de780	0	000 Out dusk
+M	10	3	4aaeec	6de6f8	0	900 Inn
+A	11		4adc80	4aaef0	16	016 West woods
+M	11	0	4aaf44	6de770	0	000 Out day
+M	11	1	4aaf4c	6de778	0	000 Out night
+A	12		4adc90	4aaf50	32	017 Lelcar, Voriga ward
+M	12	0	4aafe4	6de6f0	0	000 Out
+M	12	1	4aafec	4aafb0	16	300 Voriga home
+M	12	2	4aaff4	6de6f8	0	900 Inn
+A	13		4adca0	4ab000	32	018 Lelcar, Wasil ward
+M	13	0	4ab0a4	6de6f0	0	000 Out
+M	13	1	4ab0ac	4ab060	16	300 Wasil home
+M	13	2	4ab0b4	4ab090	16	000 Out burnt
+A	14		4adcb0	4ab0c0	24	019 Lelcar, Orok ward
+M	14	0	4ab204	6de6f0	0	000 Out
+M	14	1	4ab20c	4ab120	16	200 Orok home
+M	14	2	4ab214	4ab150	16	300 Armour shop
+M	14	3	4ab21c	4ab180	16	400 Rune shop
+M	14	4	4ab224	6de6f8	0	900 Inn
+M	14	5	4ab22c	4ab1d0	16	000 Out burning
+M	14	6	4ab234	4ab090	0	000 Out burnt
+A	15		4adcc0	4ab238	16	020 Doraat
+M	15	0	4ab2a4	6de6f0	0	000 Out
+M	15	1	4ab2ac	4ab290	16	300 Fortress
+A	16		4adcd0	4ab2b0	24	022 Heightrid
+M	16	0	6de7cc	6de6f0	0	000 Out
+A	17		4adce0	4ab2f0	16	024 Baska mine
+M	17	0	6de7dc	6de6f0	0	000 Out
+A	18		4adcf0	4ab320	32	025 Baska mine dungeon
+M	18	0	6de7ec	6de6f0	0	000 Out
+A	19		4add00	4ab360	24	028 Agate prison
+M	19	0	4ab3f4	6de6f0	0	000 Out
+M	19	1	4ab3fc	4ab3c0	16	100 VIP room
+M	19	2	4ab404	6de7f8	8	200 In
+A	20		4add10	4ab408	16	030 Queen camp
+M	20	0	4ab484	6de6f0	0	000 Out
+M	20	1	4ab48c	6de808	8	100 Outside 1
+M	20	2	4ab494	6de810	8	200 Outside 2
+A	21		4add20	4ab4a0	24	034 Haschbill port
+M	21	0	4ab514	6de6f0	0	000 Out
+M	21	1	4ab51c	4ab500	16	200 Port office
+A	22		4add30	4ab520	24	036 Spinax port
+M	22	0	6de82c	6de6f0	0	000 Out
+A	23		4add40	4ab560	16	037 Graveyard
+M	23	0	4ab684	6de6f0	0	000 Out
+M	23	1	4ab68c	4ab5b0	16	100 Inside 1
+M	23	2	4ab694	4ab5e0	16	200 Inside 2
+M	23	3	4ab69c	4ab610	16	300 Inside 3
+M	23	4	4ab6a4	4ab640	16	400 Inside 4
+M	23	5	4ab6ac	4ab670	16	500 Inside 5
+A	24		4add50	4ab6b0	24	038 Rainwall
+M	24	0	4ab7d4	6de840	8	001 Outside 1
+M	24	1	4ab7dc	6de848	8	002 Outside 2
+M	24	2	4ab7e4	4ab730	16	300 Barows B1
+M	24	3	4ab7ec	4ab760	16	301 Barows 1F
+M	24	4	4ab7f4	4ab790	16	302 Barows 2F
+M	24	5	4ab7fc	4ab7c0	16	400 Detective
+A	25		4add60	4ab800	24	042 Estrise
+M	25	0	4ab924	6de858	8	001 Out
+M	25	1	4ab92c	4ab860	16	002 Out (Ele)
+M	25	2	4ab934	4ab890	16	002 Out (Shu)
+M	25	3	4ab93c	4ab8c0	32	300 Babbage tidy
+M	25	4	4ab944	4ab900	24	300 Babbage
+A	26		4add70	4ab948	16	044 Sable
+M	26	0	4ab9b4	6de6f0	0	000 Out
+M	26	1	4ab9bc	4ab9a0	16	500 South gate
+A	27		4add80	4ab9c0	16	046 Mt. Ranryou
+M	27	0	4aba24	6de6f0	0	000 Out
+M	27	1	4aba2c	4aba10	16	200 Hideout
+A	28		4add90	4aba30	24	048 Sable west gate
+M	28	0	6de87c	6de6f0	0	000 Out
+A	29		4adda0	4aba70	16	050 Haud
+M	29	0	6de88c	6de6f0	0	000 Out
+A	30		4addb0	4abaa0	16	052 Yashuna
+M	30	0	4abb14	6de6f0	0	000 Out
+M	30	1	4abb1c	6de898	8	300 Inn 1
+M	30	2	4abb24	6de8a0	8	400 Inn 2
+A	31		4addc0	4abb28	16	054 Mt. path
+M	31	0	4abb84	6de8b0	8	000 Entry
+M	31	1	4abb8c	6de8b8	8	001 Exit
+A	32		4addd0	4abb90	24	056 Lordlake
+M	32	0	4abc64	6de8c8	8	000 Outside 1
+M	32	1	4abc6c	6de8d0	8	200 Hosp.
+M	32	2	4abc74	4abc10	16	300 Rovere home
+M	32	3	4abc7c	6de6f8	0	900 Inn
+M	32	4	4abc84	6de8d8	8	000 Outside 3
+A	33		4adde0	4abc88	16	057 Withered
+M	33	0	6de8ec	6de6f0	0	000 Out
+A	34		4addf0	4abcc0	24	058 Sauronix castle
+M	34	0	4abd84	6de6f0	0	000 Out
+M	34	1	4abd8c	4abd20	16	100 Lobby
+M	34	2	4abd94	4abd50	16	200 Commander
+M	34	3	4abd9c	6de8f8	8	201 Room
+A	35		4ade00	4abda0	24	059 Sauronix town
+M	35	0	4abe04	6de6f0	0	000 Out
+M	35	1	4abe0c	6de908	8	300 Home
+A	36		4ade10	4abe10	24	060 Gordias
+M	36	0	4abe94	6de6f0	0	000 Out
+M	36	1	4abe9c	4abe70	24	500 Stairs to den
+A	37		4ade20	4abea0	16	061 Dragon den
+M	37	0	6de924	6de6f0	0	000 Out
+A	38		4ade30	4abed0	24	062 Raftfleet 1
+M	38	0	4ac184	6de930	8	000 Outside 0
+M	38	1	4ac18c	4abf30	24	001 Out 1, log ship
+M	38	2	4ac194	4abf70	24	001 Out 1, no log ship
+M	38	3	4ac19c	4abfb0	16	002 Inn ship
+M	38	4	4ac1a4	4abfe0	16	003 Detective
+M	38	5	4ac1ac	4ac010	24	300 Dahak in 1
+M	38	6	4ac1b4	4ac050	24	301 Dahak in 2
+M	38	7	4ac1bc	4ac090	16	800 Dahak out
+M	38	8	4ac1c4	4ac0c0	16	500 Pier, ship
+M	38	9	4ac1cc	4ac0f0	16	500 Pier, empty
+M	38	10	4ac1d4	4ac120	24	300 Dahak in 1 HQ
+M	38	11	4ac1dc	4ac160	24	600 Guard raft ship
+A	39		4ade40	4ac1e0	24	063 Raftfleet 2
+M	39	0	4ac264	6de930	0	000 Outside 0
+M	39	1	4ac26c	6de940	8	001 Outside 1
+M	39	2	4ac274	4ac0c0	0	500 Pier, ship
+A	40		4ade50	4ac280	24	064 Raftfleet 3
+M	40	0	4ac304	6de930	0	000 Outside 0
+M	40	1	4ac30c	6de940	0	001 Outside 1
+M	40	2	4ac314	4ac0c0	0	500 Pier, ship
+A	41		4ade60	4ac320	24	065 Beaver Lodge
+M	41	0	4ac454	6de6f0	0	000 Out
+M	41	1	4ac45c	4ac380	16	300 Elder home
+M	41	2	4ac464	4ab1d0	0	000 Out burning
+M	41	3	4ac46c	4ac3d0	24	300 Elder home fire
+M	41	4	4ac474	4ab090	0	000 Out burnt
+M	41	5	4ac47c	4ac430	24	300 Elder home burnt
+A	42		4ade70	4ac480	16	067 Sluice dam
+M	42	0	4ac534	6de6f0	0	000 Out
+M	42	1	4ac53c	4ac4d0	24	000 Out broken, item
+M	42	2	4ac544	4ac510	24	000 Out broken, no item
+A	43		4ade80	4ac550	16	068 Fish lord
+M	43	0	4ac5a4	6de6f0	0	000 Out
+M	43	1	4ac5ac	6de964	4	200
+A	44		4ade90	4ac5b0	24	070 Dwarf camp
+M	44	0	4ac634	6de6f0	0	000 Out
+M	44	1	4ac63c	4ac610	24	500 To Agate prison
+A	45		4adea0	4ac640	16	071 Under river
+M	45	0	6de984	6de978	8	000
+A	46		4adeb0	4ac670	16	072 Nirva isle
+M	46	0	4ac724	6de858	0	001 Out
+M	46	1	4ac72c	6de990	8	002 Out
+M	46	2	4ac734	4ac6e0	16	300 Lighthouse
+M	46	3	4ac73c	4ac710	16	001 3-ship test
+A	47		4adec0	4ac740	24	075 Sluice gate
+M	47	0	4ac7c4	4ac780	16	000 Low water
+M	47	1	4ac7cc	4ac7b0	16	000 High water
+A	48		4aded0	4ac7d0	16	076 Sluice ruin
+M	48	0	4ac914	4ac800	16	000 Centre 1
+M	48	1	4ac91c	6de9a8	8	001 Left
+M	48	2	4ac924	6de9b0	8	002 Rgt
+M	48	3	4ac92c	4ac870	16	003 Centre 2
+M	48	4	4ac934	4ac8a0	16	003 Centre2 Lv1
+M	48	5	4ac93c	4ac8d0	16	003 Centre2 Lv2
+M	48	6	4ac944	4ac900	16	003 Centre2 Lv3
+A	49		4adee0	4ac950	24	077 Twilight forest
+M	49	0	4ac9b4	6de6f0	0	000 Out
+M	49	1	4ac9bc	6de9c0	8	100 Out
+A	50		4adef0	4ac9c0	16	078 Forest ruin
+M	50	0	4acaa4	4ac9f0	16	200 Cell
+M	50	1	4acaac	4aca20	16	300 Seal room
+M	50	2	4acab4	6de9d0	4	400
+M	50	3	4acabc	6de9d4	4	500
+M	50	4	4acac4	4aca90	16	600 Boss room
+A	51		4adf00	4acac8	16	080 Glacier
+M	51	0	4acc14	4acb00	16	000 Glacier
+M	51	1	4acc1c	6de9e0	8	100 Entry
+M	51	2	4acc24	4acb50	16	200 Junction
+M	51	3	4acc2c	4aca20	0	300 Seal room
+M	51	4	4acc34	4acba0	16	400 Last room
+M	51	5	4acc3c	4acbd0	16	500 Last fork
+M	51	6	4acc44	4acc00	16	600 First fork
+A	52		4adf10	4acc48	16	081 Glacier
+M	52	0	4accc4	4acc80	16	000 Mechanism
+M	52	1	4acccc	4accb0	16	200 Origin land
+A	53		4adf20	4accd0	16	083 HQ Lv1
+M	53	0	4ace64	4acd00	16	000 Out A
+M	53	1	4ace6c	4acd30	16	011 Out B
+M	53	2	4ace74	4acd60	16	203 Tablet
+M	53	3	4ace7c	4acd90	16	205 Meeting 0
+M	53	4	4ace84	4acdc0	16	205 Meeting 1
+M	53	5	4ace8c	4acdf0	16	212 A 2F/3F
+M	53	6	4ace94	4ace20	16	213 A 1F shops
+M	53	7	4ace9c	4ace50	16	218 Prince
+A	54		4adf30	4acea0	16	084 HQ Lv2
+M	54	0	4ad134	4acd00	0	000 Out A
+M	54	1	4ad13c	4acd30	0	011 Out B
+M	54	2	4ad144	4acf10	16	201 B1 back
+M	54	3	4ad14c	4acd60	0	203 Tablet
+M	54	4	4ad154	4acd90	0	205 Meeting 0
+M	54	5	4ad15c	4acdc0	0	205 Meeting 1
+M	54	6	4ad164	4acfa0	16	206 B1 front
+M	54	7	4ad16c	4acfd0	16	207 Annex
+M	54	8	4ad174	4ad000	24	208 Staff 1
+M	54	9	4ad17c	4ad040	24	209 Staff 2
+M	54	10	4ad184	4ad080	24	210 Staff 3
+M	54	11	4ad18c	4acdf0	0	212 A 2F/3F
+M	54	12	4ad194	4ace20	0	213 A 1F shops
+M	54	13	4ad19c	4ad100	16	217 Detectives
+M	54	14	4ad1a4	4ace50	0	218 Prince
+A	55		4adf40	4ad1a8	16	085 HQ Lv3
+M	55	0	4ad634	4acd00	0	000 Out A
+M	55	1	4ad63c	4ad200	16	001 West hill
+M	55	2	4ad644	4acd30	0	011 Out B
+M	55	3	4ad64c	4ad250	16	201 A B1 back
+M	55	4	4ad654	4ad280	16	203 A tablet
+M	55	5	4ad65c	4ad2b0	16	204 Open bath
+M	55	6	4ad664	4ad2e0	16	205 A meeting 0
+M	55	7	4ad66c	4ad310	16	205 A meeting 1
+M	55	8	4ad674	4ad340	16	206 A B1 front
+M	55	9	4ad67c	4acfd0	0	207 Annex
+M	55	10	4ad684	4ad000	0	208 Staff 1
+M	55	11	4ad68c	4ad040	0	209 Staff 2
+M	55	12	4ad694	4ad080	0	210 Staff 3
+M	55	13	4ad69c	6dea08	8	211 Bath
+M	55	14	4ad6a4	4ad410	16	211 Red bath
+M	55	15	4ad6ac	4ad440	16	211 Blue bath
+M	55	16	4ad6b4	4ad470	16	211 Green bath
+M	55	17	4ad6bc	4ad4a0	16	211 Yellow bath
+M	55	18	4ad6c4	4ad4d0	16	211 White bath
+M	55	19	4ad6cc	4acdf0	0	212 A 2F/3F
+M	55	20	4ad6d4	4ace20	0	213 A 1F shops
+M	55	21	4ad6dc	4ad540	16	214 A B2 centre
+M	55	22	4ad6e4	4ad570	16	215 A B2 left
+M	55	23	4ad6ec	4ad5a0	16	216 A B2 right
+M	55	24	4ad6f4	4ad100	0	217 Detectives
+M	55	25	4ad6fc	4ace50	0	218 Prince
+M	55	26	4ad704	4ad610	24	219 Open bath (ev)
+A	56		4adf50	4ad708	16	089 Great hole
+M	56	0	4ad784	4ad740	16	000 With water
+M	56	1	4ad78c	4ad770	16	000 Dry
+A	57		4adf60	4ad790	24	090 Armes ancient ruins
+M	57	0	4ad964	4ad7d0	16	000 Outside (?)
+M	57	1	4ad96c	4ad800	16	100 Entry
+M	57	2	4ad974	4ad830	16	200 Temple 1
+M	57	3	4ad97c	4ad860	16	300 Temple 2
+M	57	4	4ad984	4ad890	16	400 Temple 3
+M	57	5	4ad98c	4ad8c0	16	500 Temple 4
+M	57	6	4ad994	4ad8f0	16	600 Temple 5
+M	57	7	4ad99c	4ad920	16	700 Temple 6
+M	57	8	4ad9a4	4ad950	16	800 Temple 7
+A	58		4adf70	4ad9b0	24	091 Killey's homeland
+M	58	0	6dea24	6de6f0	0	000 Out
+A	59		4adf80	4ad9f0	16	--- Ships
+M	59	0	4adb94	4ada20	16	000 Royal ship
+M	59	1	4adb9c	4ada50	16	001 Godwin ship
+M	59	2	4adba4	4ada80	16	002 Elmerark
+M	59	3	4adbac	4adab0	24	003 Barows ship
+M	59	4	4adbb4	4adaf0	16	004 Prison boat
+M	59	5	4adbbc	4adb20	16	005 Shevata
+M	59	6	4adbc4	4adb50	16	006 Lino en
+M	59	7	4adbcc	4adb80	16	000 Both ships
