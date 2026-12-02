@@ -190,14 +190,27 @@ if [[ ! -f private/overlays/batle.elf ]]; then
     step "Unpacking the game's code overlays"
     run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays
 fi
+# The rewrites applied to the recompiled code (tools/project.py fixes-id) are recorded with it: when
+# a new version changes them, the code is refreshed in place and only the changed files rebuild
+# (as setup.ps1; DEVLOG "Generated code follows rewrite changes").
+fixes="$("$venv_python" tools/project.py fixes-id | tail -n 1)" || fixes=""
+[[ -n "$fixes" ]] || fail "Could not read the recompiler's rewrite list (tools/project.py fixes-id)."
+code_fixes() { # the fingerprint recorded in a provenance.json, or nothing
+    [[ -f "$1" ]] && "$venv_python" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("fixes") or "")' "$1"
+}
 if [[ ! -f private/generated/provenance.json ]]; then
     rm -rf private/generated # (an interrupted run)
     step "Recompiling the game's code"
     run "Recompiling" "$venv_python" tools/project.py recompile --tools "$tools" --ghidra-csv private/config/instruction-ranges.csv
+elif [[ "$(code_fixes private/generated/provenance.json)" != "$fixes" ]]; then
+    rm -rf private/generated.staging # (an interrupted run)
+    step "Updating the recompiled game code"
+    run "Updating the recompiled code" "$venv_python" tools/project.py recompile --update --tools "$tools" \
+        --ghidra-csv private/config/instruction-ranges.csv
 fi
 for csv in private/overlays/ranges/*.csv; do
     stem="$(basename "$csv" .csv)"
-    if [[ ! -d "private/generated-ovl/$stem" ]]; then
+    if [[ ! -d "private/generated-ovl/$stem" || "$(code_fixes "private/generated-ovl/$stem/provenance.json")" != "$fixes" ]]; then
         step "Recompiling overlay $stem"
         run "Recompiling $stem" "$venv_python" tools/project.py recompile-overlay "$stem" --tools "$tools"
     fi

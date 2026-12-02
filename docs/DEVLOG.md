@@ -10139,3 +10139,12 @@ needs the `ps2_vu1.h` copy that befriends `SuikodenVu1Upper`, and that copy is m
 `SUIKODEN_VU1_JIT=OFF` (the default is ON). A JIT-off configure stops earlier still: `vu1-lean.cmake`
 looks for `tools/runtime/suikoden5_vu1_upper_stub.cpp` (its `project_root` is `tools/cmake/..`).
 Not changed here.
+
+## Linux PR on v0.3.0: setup.sh follows rewrite changes (2026-12-02)
+
+Rebased onto main after v0.3.0. Main's setup.ps1 now refreshes recompiled code whose rewrite
+fingerprint (`tools/project.py fixes-id`, recorded in `provenance.json`) differs from the current one
+(DEVLOG "Generated code follows rewrite changes"); setup.sh does the same now (`recompile --update`
+for the main tree, `recompile-overlay` for an overlay whose fingerprint differs), so a Linux folder
+gets fixes such as the widescreen reflection one. The Linux lines of the release notes moved from
+v0.3.0 (released) to `docs/release-notes/v0.3.1.md`.
