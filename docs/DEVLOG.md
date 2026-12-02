@@ -10018,3 +10018,40 @@ a fixed 15 s for the load, two captures.
 Pilot: `map-sweep-01` (1:0 Sol-Falena city outside, 9:4 Godwin castle arena basement, 32:0 Lordlake
 outside 1) and `map-sweep-02` (33:0 Withered Forest): all ok at 29.97 flips/s, no missing code.
 The arena basement is late-game content not run before. The full sweep is planned overnight.
+
+## 60 fps: animations twice as fast (2026-12-02, user report)
+
+The user saw idle characters move differently in 60 fps mode, "everywhere when the characters are
+idle, more apparent on Lyon's clothes" (ROADMAP Known issues, 2026-11-30).
+
+**Measured.** The game window recorded at 60 frames per second with ffmpeg's `gdigrab` while a probe
+ran from `field-savepoint` (the Prince and Lyon standing at the Withered Forest save point), then
+the autocorrelation of Lyon's half of the picture over the last 25 s: her motion repeats every 58
+recorded frames (0.97 s) at 30 fps and every 29 at 60 fps (`idle60-rec-m0-2539` / `-m1-2540`,
+`lyon-window.mkv`; recorder `idle60-rec-m0-2539/record-window.ps1`). Two earlier methods missed it: captures 1 s
+apart (`idle60-m0-2510` / `-m1-2511`) are too sparse, and `--present-dump` (`idle60-pd-*`) runs the
+CPU rasteriser, which held 60 fps mode at about 30 game frames per second, so a per-update step
+looked right. EE RAM dumps 0.5 s apart alias against the sway (`idle60-hallts-*`).
+
+**Cause.** The skeleton matrices of the characters (`0x15EBC00`, `0x15F1C00`, found as orthonormal
+matrices placed at the characters' position) are written by RenderWare's hierarchy code; the
+animation behind them is advanced by `0x176128`, RenderWare's add-animation-time (interpolator time
+at +4 += f12, wrapped at the duration at +0x14, keyframe callbacks through function pointers that
+call it again from inside). A temporary counter in its translated code logged the callers and the
+step: `0x21F160` (the object at 0x15EE340, in the characters' area), `0x298664` and `0x209360`, each
+always exactly 1/30 (0x3D088889) in both modes, with twice as many calls per second at 60 fps
+(`idle60-add-m0-2551` / `-m1-2552`). The game's measured frame time (`gp+0x3EC8`, 0.034 s at 30 fps,
+0.018 s at 60 fps) and the fixed-step flag of the getter 0x2318C0 (byte 0x923196, 0) are not used
+there. Side findings: a lit object near the save point is transformed and lit by `0x22D3B0` into
+`0x783F00` every update; `0x1731E0` copies a mesh's vertices into drawing data.
+
+**Fix** (`runtime/suikoden5_overrides.cpp`, 60 fps mode only, like the menu auto-repeat): `0x176128`
+is wrapped; a step of exactly 1/30 from a caller outside the function becomes 1/60, the function's
+own recursive calls are left as they are. Walking animations follow the same path, so they now
+match the walking speed, which was already halved per update (`fix_fps60_walk_speed`).
+
+**Checked.** Lyon's motion now repeats every 57 recorded frames at 60 fps against 58 at 30 fps
+(`idle60-fix-m0-2553` / `-m1-2554`, no missing code). An auto battle from `user-battle` in both
+modes reaches the results screen at the same time (`battle60-fix-m0-2555` / `-m1-2556`); the victory
+camera chose a different angle in the two runs. Not checked: cutscenes, the world map, and whether other
+callers pass a step other than exactly 1/30 (callers were logged in the field only).

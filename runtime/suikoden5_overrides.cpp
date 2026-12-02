@@ -313,6 +313,25 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+    // Character animations (DEVLOG "60 fps: animations twice as fast"): 0x176128 is RenderWare's
+    // add-animation-time (interpolator time at +4 += f12, wrapped at the duration at +0x14, then
+    // the keyframe callbacks). The game's per-update callers (0x21F160, 0x298664, 0x209360 and
+    // others) pass a fixed 1/30 s, so at one update per VBlank idle animations, clothes and hair
+    // ran twice as fast. In 60 fps mode a step of exactly 1/30 from outside the function becomes
+    // 1/60; the function's own recursive calls (its callbacks, returning inside it) are left alone.
+    constexpr uint32_t kAnimAddTime = 0x00176128u, kAnimAddTimeEnd = 0x001764A8u;
+    PS2Runtime::RecompiledFunction g_animAddTimeOriginal = nullptr;
+
+    void animAddTimeOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        uint32_t bits = 0;
+        std::memcpy(&bits, &ctx->f[12], sizeof(bits));
+        if (bits == 0x3D088889u && (ra < kAnimAddTime || ra >= kAnimAddTimeEnd))
+            ctx->f[12] = 1.0f / 60.0f;
+        g_animAddTimeOriginal(rdram, ctx, runtime);
+    }
+
     // Diagnosis (SUIKODEN_NO_FRUSTUM_CULL=1): the per-object frustum test 0x1B8660 (bounding
     // sphere against the six camera planes at camera+0x94; 0 outside, 1 crossing, 2 inside)
     // reports every object as crossing, so nothing is culled by it and VU1 clips.
@@ -381,6 +400,10 @@ namespace
         {
             runtime.replaceFunction(kSetFrameInterval, &setFrameIntervalOverride);
             runtime.replaceFunction(kVBlankCount, &vblankCountOverride);
+            if (!g_animAddTimeOriginal)
+                g_animAddTimeOriginal = runtime.lookupFunction(kAnimAddTime);
+            if (g_animAddTimeOriginal)
+                runtime.replaceFunction(kAnimAddTime, &animAddTimeOverride);
         }
         {
             std::lock_guard<std::mutex> lock(g_stoppedMutex);
