@@ -224,6 +224,9 @@ rewrite changes"), release notes final (`docs/release-notes/v0.3.0.md`). Items 5
 (Proton, after pull request #8) carried over. **v0.3.0 released 2026-12-02** (tag on `a8d3ebe`,
 the release commit `52996f3` plus the run lock and a DEVLOG note).
 
+**Section closed for new work (user decision 2026-12-02):** the feature freeze is lifted; the
+upstream PRs (item 5, "Fixes to offer upstream") go on alongside other work, item 9 (Proton) moved to
+later.
 | # | Item | Notes | Status |
 | --- | --- | --- | --- |
 | 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | done |
@@ -234,7 +237,7 @@ the release commit `52996f3` plus the run lock and a DEVLOG note).
 | 6 | Crash dumps | Windows minidump on crash, included by "Report a problem" (was the open part of "Diagnostics", section 4) | done (DEVLOG "Crash dumps") |
 | 7 | Architecture overview | `docs/ARCHITECTURE.md`: recompiled code, EE/IOP emulation, GS/paraLLEl-GS, sound, overrides, setup, with DEVLOG links; CLAUDE.md shrinks to rules and pointers | done (`docs/ARCHITECTURE.md`; CLAUDE.md 431 -> 182 lines, DEVLOG "Architecture overview") |
 | 8 | Pinned tools | Pin winget packages and the MSVC toolset the setup installs; Dependabot for GitHub Actions | done: Dependabot; MSVC 14.51 + Build Tools 2026 + Python 3.12.10 in `tools/toolchain.ps1`, clean-PC sandbox build used them (DEVLOG "Pinned toolchain"); the patch level still follows Visual Studio updates |
-| 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | todo (check only), after pull request #8 is merged (user decision 2026-12-02) |
+| 9 | Linux / Steam Deck | First check whether the Windows build runs under Proton; native build later | later: moved out of this section (user decision 2026-12-02); still a check only, after pull request #8 is merged |
 | 10 | Generated code follows rewrite changes | Setup recompiled only when the PS2Recomp pin moved, so a changed rewrite of the translated code (`fix_generated_tree`, e.g. the widescreen reflection fix) never reached a folder already on the current pin | done: a fingerprint of the rewrites (`project.py fixes-id`) is recorded in each generated tree's `provenance.json`; setup refreshes a tree whose fingerprint differs in place (`recompile --update`, `recompile-overlay`), so only changed files rebuild (DEVLOG "Generated code follows rewrite changes"); clean-PC update test from v0.2.6 passed (sandbox run 21: pin move, preset and save kept, refresh in place in 2 min 43 s) |
 
 ### PS2Recomp upstream move (done 2026-12-01; plan, user decision 2026-11-29: stay pinned until it was done)
