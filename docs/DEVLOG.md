@@ -9907,3 +9907,16 @@ detached main), `status`, `remove N` (only a released lane; deletes it and its b
 - `release 1`: deleted the merged `work/lanes-test`, lane 1 detached at main, build kept.
 Not checked: `smoke.sh` in a lane, `remove` of a built lane (deleting its build folder), a session
 started in a lane folder from the app.
+
+## Smoke test before v0.3.0 (2026-12-02)
+
+`tools/smoke.sh` on main `508fb5f` (picture quality, widescreen reflection, interpolation pacing,
+PS2Recomp `ccc1655`, rewrite fingerprint, work lanes), with an incremental rebuild and the switches
+players get: all five scenes passed. Title 59.94 flips/s (`smoke-title-2487`), street 29.97
+(`smoke-street-2488`), battle 29.97 (`smoke-battle-2489`), movie 29.97 (`smoke-movie-2490`), memory
+card save 29.97 (`smoke-memcard-2491`); no missing translated function or unhandled RPC, sound in the
+street and battle. Captures against the stored references (PSNR, pass at 18 dB, recomputed with the
+same ffmpeg since `smoke.sh` prints only failures): title 45.8, street 45.0, battle 32.1, movie 35.1,
+memory card 37.1. The memory card was restored afterwards (no `mc0.smoke-backup` left). The update
+path from v0.2.6 on a clean PC passed the same day (sandbox run 21, "Generated code follows rewrite
+changes").

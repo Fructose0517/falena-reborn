@@ -218,6 +218,11 @@ upstream) and item 9 (Proton check, user). Text-to-speech came in early (user de
 **v0.2.0 released 2026-11-30** (tag on `a0df420`; text-to-speech marked as a preview). The
 section stays open for items 5 and 9.
 
+**v0.3.0 release checks (2026-12-02):** player smoke test passed on `508fb5f` (DEVLOG "Smoke test
+before v0.3.0"), clean-PC update from v0.2.6 passed (sandbox run 21, DEVLOG "Generated code follows
+rewrite changes"), release notes final (`docs/release-notes/v0.3.0.md`). Items 5 (upstream PRs) and 9
+(Proton, after pull request #8) carried over.
+
 | # | Item | Notes | Status |
 | --- | --- | --- | --- |
 | 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | done |

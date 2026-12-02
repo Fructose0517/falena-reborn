@@ -51,7 +51,7 @@ body:
     attributes:
       label: Version
       description: Filled in when the report is opened from the setup window's **Report a problem**.
-      placeholder: "0.2.0"
+      placeholder: "0.3.0"
   - type: input
     id: pc
     attributes:
