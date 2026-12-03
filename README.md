@@ -139,7 +139,8 @@ completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Pl
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
 full screen. F3 shows the frame rate at the top right: the number of pictures reaching the screen
 each second, in-between pictures included when frame interpolation is on. Closing the window
-(its X button, Alt+F4 or Esc) asks before quitting. Save at the game's save points as on the
+(its X button, Alt+F4 or Esc) asks before quitting; on a controller, *Quit game* at the bottom of
+*PC Settings* (below) asks the same. Save at the game's save points as on the
 PS2: progress since your last save is lost when you quit.
 
 **Dialogue log:** press **L** (or click the right stick, R3) to read the last 1,000 lines of

@@ -286,7 +286,12 @@ namespace
     void apply(Item &item, bool windowThread = true)
     {
         const Choice &c = item.choices[size_t(item.current)];
-        if (windowThread)
+        // The battle speed is one atomic, set at once on either thread: the page's value label reads
+        // it back (L2 changes it too), and a queued change was undone by that read before the
+        // window thread ran (contributor report: several presses to change the value).
+        if (item.live == Live::BattleSpeed)
+            suikodenSetBattleSpeed(item.current + 1);
+        else if (windowThread)
             applyLive(item);
         else
             g_pendingLive.push_back(int(&item - g_items.data()));
