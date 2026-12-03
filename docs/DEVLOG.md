@@ -10795,5 +10795,43 @@ and battles (`async-battle-1013`: frame).
 (A capture from VRAM in `suikodenPgsReplacement` would also work, but only after the game's first
 window, and it depends on the emulated memory: not chosen.)
 
+**Investigation (same evening): where the art is on the disc.** Notes, scripts and decoded files in
+`private/notes/uiart/`.
+- The disc holds one archive, `DATA.PAK` (2.4 GB): a CRI CVM whose ISO-9660 volume starts 0x1800
+  bytes in. `pycdlib` reads it through an offset view (`pakfs.py`): 7,734 files, `files.txt`.
+- Every `.ROM` starts with `\0mor` and a compression tag at +8 (sizes at +0x0C/+0x10, data at
+  +0x40): `\0szl` (LZSS, as the overlays), `\0epb` (byte pair encoding: Philip Gage's BPE, the
+  game's decoder is `0x220690`, dispatched by the ROM loader `0x220DB0`; reimplemented in
+  `bpe.py`), `\0non` (stored).
+- The texels and palettes are not stored as the GS gets them. RenderWare converts them at load:
+  - `RwRasterSetFromImage` (`0x1DA500`) copies an image's rows into the raster.
+  - The raster unlock (`0x1CD900`) swizzles 8-bit (`0x1CC6C0`) and 4-bit (`0x1CC950`) pixels in
+    place.
+  - The palette moves from 0-255 alpha to the PS2's 0-128.
+
+  So hash or byte searches for the GS data found nothing. The trail was an EE RAM dump at
+  name entry (`uiart-ram-3008`: the three palettes found in RAM, each after its GS upload
+  packet), a write watch on the frame's buffer (`uiart-watch-3009`: written by the swizzle), and
+  a search of every decoded file for the palettes' colours with any alpha byte.
+- **Window frame: `COMMON2/GM_WAKU01.ROM`** (`\0epb`, 0x8D6 -> 0x24D8 bytes, a RenderWare texture
+  dictionary `\0dxt`, chunk 0x23, version 0x1803FFFF). 64x128 8-bit pixels in row order at
+  0x7C, palette (index order, alpha 0-255) at 0x207C. Rendered: the frame atlas, the same layout
+  as the HD pack's (`frame-linear-x4.png`). `GM_WAKU02`-`08` are probably the other frame
+  colours.
+- **Selection bar: `COMMON2/LANG.ROM`** (`\0epb`, language select): palette at 0x1D04, pixels
+  before it (`bar-linear-x8.png`, a gold bar fading at its edges; the right edge suggests the
+  row width or start is a little off, to be read from the RenderWare header). The same palette is
+  in `OPTION.ROM`, `MCARD/MCARD.ROM` and `NENTRY/N_ENT.ROM`.
+- **Font: `COMMON/L_FNT.ROM`** (`\0epb`, 65,792 bytes unpacked, a `\0nib` container). The game
+  loads it as `VOL_COM:l_fnt.rom` in `0x225120`, which builds 256x256 4-bit rasters and copies, for
+  each font, a 64-byte palette and 0x8000 bytes of pixels from the file (cells 10x20 for the
+  first, 6x12 for the second). The first palette is at 0x40 (white, alpha 0-0x7F, already on the
+  PS2 scale), its pixels at 0x80, low nibble first. Rendered: Latin-1 from 0x20, 25 cells per
+  row, the same layout as the HD pack's font (`font-linear-x2.png`); the second, smaller font
+  follows (palette at 0x80C0). Write watch on the font raster: one 32 KB `memcpy` from `0x225224`,
+  then the 4-bit swizzle at `0x1CCC20` (`uiart-font-3010`).
+- Not done: parsing the RenderWare raster header (width, height, depth, offsets) instead of
+  finding the palette by colour; checking the language variants; the loader in the runtime.
+
 To check when built: the dialogue log and quit dialog with `--no-hd` against the HD pack's
 look, and the alpha scale (the pack keeps PS2 alpha, 0x80 = opaque, doubled when loaded).
