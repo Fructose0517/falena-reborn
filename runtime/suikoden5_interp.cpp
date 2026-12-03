@@ -175,9 +175,11 @@ namespace
 
     inline uint64_t bits(uint64_t v, unsigned shift, unsigned width) { return (v >> shift) & ((1ull << width) - 1ull); }
 
+    bool stJumps(uint64_t la, uint64_t ha, uint64_t lb, uint64_t hb); // below
+
     // Can packets a and b (same signature) be blended? Their register values must match and
     // no vertex may jump further than kMaxJump.
-    bool blendable(const uint8_t *a, const uint8_t *b, uint32_t n)
+    bool blendable(const uint8_t *a, const uint8_t *b, uint32_t n, bool *reordered = nullptr)
     {
         bool ok = true;
         // Vertex displacements, to check that the packet moves as one surface: at the screen
@@ -197,10 +199,20 @@ namespace
                     ok = false; // REGLIST/IMAGE contents changed: take B's
                 return;
             }
+            bool stJumped = false; // this vertex's ST shows another picture (sprite cell, glyph)
             for (uint32_t i = 0; i < nloop * nreg && ok; ++i)
             {
                 const uint32_t reg = uint32_t((hi >> (4u * (i % nreg))) & 0xFu);
                 const uint8_t *qa = other + i * 16u, *qb = data + i * 16u;
+                if (reg == 0x2u)
+                {
+                    uint64_t la, ha, lb, hb;
+                    std::memcpy(&la, qa, 8);
+                    std::memcpy(&ha, qa + 8, 8);
+                    std::memcpy(&lb, qb, 8);
+                    std::memcpy(&hb, qb + 8, 8);
+                    stJumped = stJumps(la, ha, lb, hb);
+                }
                 if (reg == 0xEu || reg == 0x3u || reg == 0x0u || reg == 0x6u || reg == 0x8u || reg == 0xFu ||
                     reg == 0x7u || reg == 0x9u || reg == 0xBu)
                 {
@@ -216,6 +228,17 @@ namespace
                     const int dy = int(bits(la, 32, 16)) - int(bits(lb, 32, 16));
                     if (std::abs(dx) > kMaxJump || std::abs(dy) > kMaxJump)
                         ok = false;
+                    // Another picture at another place: the packet's draws were reordered (menu
+                    // text when the cursor moves pairs a letter of one line with a letter of
+                    // another), so nothing in it is the same object: B's packet as it is. A
+                    // texture that only scrolls (water) keeps its vertices still and blends.
+                    if (stJumped && (std::abs(dx) > 16 || std::abs(dy) > 16))
+                    {
+                        ok = false;
+                        if (reordered)
+                            *reordered = true;
+                    }
+                    stJumped = false;
                     dxs.push_back(dx);
                     dys.push_back(dy);
                 }
@@ -344,7 +367,32 @@ namespace
                     const double za = double(f24 ? bits(ha, 4, 24) : bits(ha, 0, 32));
                     const double zb = double(f24 ? bits(hb, 4, 24) : bits(hb, 0, 32));
                     double x, y, z;
-                    if (persp && w > 0.0)
+                    // A texture coordinate that jumps between the frames means another picture
+                    // drawn by the paired vertex (menu glyphs: when the cursor moves, a letter of
+                    // one line pairs with a letter of another): its position is taken from the
+                    // same frame as its texture coordinate, not blended. Blending drew B's letters
+                    // halfway between two menu lines (menu-glitch, DEVLOG "Frame interpolation:
+                    // menu text between lines").
+                    bool jumped = false;
+                    if (stOff != ~size_t(0))
+                    {
+                        uint64_t sla, sha, slb, shb;
+                        std::memcpy(&sla, a + stOff, 8);
+                        std::memcpy(&sha, a + stOff + 8, 8);
+                        std::memcpy(&slb, b + stOff, 8);
+                        std::memcpy(&shb, b + stOff + 8, 8);
+                        jumped = stJumps(sla, sha, slb, shb);
+                    }
+                    if (jumped)
+                    {
+                        const bool useA = t < 0.5f;
+                        x = useA ? xa : xb;
+                        y = useA ? ya : yb;
+                        z = useA ? za : zb;
+                        if (useA)
+                            std::memcpy(out + stOff, a + stOff, 16);
+                    }
+                    else if (persp && w > 0.0)
                     {
                         x = homog(xa, xb, kCentre);
                         y = homog(ya, yb, kCentre);
@@ -1093,6 +1141,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // texture coordinate.
     static std::vector<uint8_t> action;
     action.assign(B.packets.size(), 0);
+    static std::vector<uint8_t> reordered; // rejected by blendable() as reordered draws
+    reordered.assign(B.packets.size(), 0);
     // Texture of each of B's packets (inherited from the packets before when it writes none),
     // and per texture how many vertex packets paired: texture-coordinate pairing is for
     // textures drawn mostly by unpaired packets (skinned characters change their vertex count
@@ -1285,9 +1335,11 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             action[j] = 3; // moved but not blended: closed onto its neighbours (below)
             continue;
         }
-        if (!blendable(da, db, pb.size))
+        bool reorderedHere = false;
+        if (!blendable(da, db, pb.size, &reorderedHere))
         {
             ++s.rejected;
+            reordered[j] = reorderedHere ? 1 : 0;
             const size_t first = keepList.size();
             if (partialOn && partialPlan(da, db, pb.size, keepList))
             {
@@ -1301,6 +1353,32 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         }
         action[j] = 1;
         ++s.blended;
+    }
+    // Reordered draws (blendable(): another picture at another place) come in runs, menu text
+    // letter by letter. A letter can pair with the same letter of another line: its picture does
+    // not change, but it is no more the same object than its neighbours. So a blended packet next
+    // to a reordered one of the same signature (packets without vertices skipped) is taken from
+    // B as well, along the run (menu-glitch, DEVLOG "Frame interpolation: menu text between
+    // lines").
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        const bool forward = pass == 0;
+        size_t lastVertex = ~size_t(0);
+        for (size_t k = 0; k < B.packets.size(); ++k)
+        {
+            const size_t j = forward ? k : B.packets.size() - 1 - k;
+            if (!B.packets[j].vertices)
+                continue;
+            if (action[j] == 1 && lastVertex != ~size_t(0) && reordered[lastVertex] &&
+                B.packets[lastVertex].sig == B.packets[j].sig)
+            {
+                action[j] = 3;
+                reordered[j] = 1;
+                --s.blended;
+                ++s.rejected;
+            }
+            lastVertex = j;
+        }
     }
     // Near the camera the game cuts its geometry again every frame: on the bridge the whole near
     // part was unmatched or rejected (SUIKODEN_INTERP_TINT=1, showdump-b3-tint-1385) and stayed

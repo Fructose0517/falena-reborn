@@ -142,8 +142,9 @@ full screen. *Show frame rate* (PC Settings > Display) shows the frame rate at t
 number of pictures reaching the screen each second, in-between pictures included when frame
 interpolation is on. Closing the window
 (its X button, Alt+F4 or Esc) asks before quitting; on a controller, *Quit game* at the bottom of
-*PC Settings* (below) asks the same. Save at the game's save points as on the
-PS2: progress since your last save is lost when you quit.
+*PC Settings* (below) asks the same. *Return to title*, just above it, goes back to the title
+screen to load another save (it asks first: press Cross twice). Save at the game's save points as
+on the PS2: progress since your last save is lost when you quit or return to the title.
 
 **Dialogue log:** press **L** (or click the right stick, R3) to read the last 1,000 lines of
 dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
@@ -166,6 +167,12 @@ rendering resolution, picture quality, HD textures, colours (Original or a more 
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
 brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
+
+**Frame interpolation (experimental):** on screens faster than 60 Hz it draws extra pictures
+between the game's frames, made from the game's own drawing. It is off by default. It can show
+glitches the PS2 never had: grass blinking in the Withered Forest, faint lines on some scenery
+(the bridge water at the screen edge). Turn it off in *PC Settings* if something looks wrong,
+and tell us where.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have

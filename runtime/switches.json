@@ -124,10 +124,10 @@
   {"name": "SUIKODEN_FRAMEGEN", "tier": "player", "about": "In-between pictures from the GS packets (DEVLOG \"Frame interpolation from GS packets\").", "setting": {
     "group": "Graphics",
     "label": "Frame interpolation",
-    "choices": [["Off", ""], ["On", "geometry"]],
+    "choices": [["Off", ""], ["On (experimental)", "geometry"]],
     "live": "Interpolation",
     "readme": "frame interpolation",
-    "launcher": {"id": "interp", "advanced": true, "help": "Draws extra pictures between the game's frames on high refresh rate screens. Can show faint lines on some scenery."}
+    "launcher": {"id": "interp", "advanced": true, "help": "Experimental. Draws extra pictures between the game's frames on high refresh rate screens. Known glitches: grass blinking in the Withered Forest, faint lines on some scenery. Turn it off if you see them."}
   }},
   {"name": "SUIKODEN_MUSIC_VOLUME", "tier": "player", "about": "The game's own BGM Volume bar (Options screen), 0-8, game default 6; in the launcher and the F1 menu, not on the PC Settings page, which sits next to the bars. Kept in settings.ini and applied over the level a memory card brings; moving the bar changes it too (DEVLOG \"Music, effects and voice volumes in PC Settings\").", "setting": {
     "group": "Sound",

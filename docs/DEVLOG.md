@@ -10525,3 +10525,85 @@ Smooth (Enhanced at 60 fps), plus Custom; Picture quality (how strong the PC is)
   the next start; setting the resolution back to 4x turns the preset to Custom; settings.ini then
   holds `SUIKODEN_WIDESCREEN=0` and `SUIKODEN_HD_TEXTURES=0`. Launcher manifest: schema check 0
   errors. Not checked: the launcher itself, a restart with a preset.
+
+## Frame interpolation: menu text between lines (2026-12-03, user report)
+
+The user saw menu text drawn faintly between "Options" and "Money" for single frames while moving
+the cursor in the main menu (video, palace). It happens only with frame interpolation on (the
+user's settings: `SUIKODEN_FPS60=1`, `SUIKODEN_FRAMEGEN=geometry`).
+
+**Reproduced.**
+- Without interpolation: no stray text in 820 frames of cursor moves in the palace
+  (`menu-glitch-palace-2933`, `--present-dump`, both renderers).
+- With interpolation, from the user's state (`private/states/user-menu-glitch.state`, made by the
+  user at 17:22 in `play-glitch-*`), 16 cursor moves with `SUIKODEN_SHOW_DUMP`: every in-between
+  picture during a move scrambles the menu text ("ptions", "25", "80Potch" between the lines;
+  `glitch-main-2937`, 14 in-between pictures).
+
+**Cause.** The menu text is drawn letter by letter, one packet per glyph, all with the same
+signature. When the cursor moves, the highlighted line is drawn differently, so the sequence of
+glyph packets shifts and the diff pairs a letter of one line with a letter of another. Their
+texture coordinates jump (another letter): `blend()` kept one frame's coordinates but still blended
+the position, so the letter was drawn halfway between two lines.
+
+**Fix** (`runtime/suikoden5_interp.cpp`):
+1. `blend()`: a vertex whose ST jumps takes its position from the same frame as its coordinates.
+   Removed the text between the lines, but letters still moved within lines (`glitch-fix-2938`).
+   Those were the same letter paired with itself on another line, so no texture jump.
+2. `blendable()`: a packet with a vertex whose texture changes and that moves more than 1 px is
+   "reordered" and taken from B. A scrolling texture (water) keeps its vertices still and still
+   blends. No visible change on its own (`glitch-fix-2939`). With `SUIKODEN_INTERP_TINT=1` the
+   rejected glyphs were red and the leftover letters untinted, each next to red ones
+   (`glitch-tint-2940`).
+3. A blended packet next to a reordered one of the same signature (packets without vertices
+   skipped) is taken from B as well, forward and backward along the run. Every in-between picture
+   of the route is clean (`glitch-fix-2941`). There are 6 instead of 15: with the text not
+   blended, most cursor frames count as still.
+
+**Scenery unchanged.** The same palace walk with interpolation on both builds (`walk-main-2942`,
+`walk-fix-2943`): matched packets equal, blended 851-1265 per frame on both (within 26), rejected
+0.6-10.9 against 0.1-9.8 per frame out of ~3,600, in-between pictures equal (67 and 86 per 2 s).
+
+**Experimental label (user request).** The setting's choice now reads "On (experimental)"; the label stays "Frame interpolation"
+because the PC Settings page fits ~20 characters per label (`interp-label-2944`). The launcher help and a README paragraph name its known glitches (Withered
+Forest grass, faint lines on scenery).
+
+## Return to title (2026-12-03, user request)
+
+The user asked for a way back to the title screen from the game, to load another save without
+restarting. Notes and decompiled code: `private/notes/return-title/`.
+
+**The game's own reset path.** The main loop `0x23D7C0` (state at 0x6E9218) runs during play in
+state 9 (a game loaded or started; state 7 is the other play state). The function `0x23DDD0` sets
+the state (17 callers). The field thread `0x36D5D0` checks a flag, gp+0x48B4 (0x6E9BA4, read by
+`0x446DA0`), every frame. When it is set, the thread tears the field down (`0x36EB20`), sets
+state 4 if the state was 7, and ends. The main loop checks the same flag after each state; when
+it is set, it clears it (`0x446D20`) and starts over. Nothing in the executable sets the flag: a
+scan for stores to gp+0x48B4 and its absolute address finds only the clear. It is the
+developers' reset request, left in like the debug room.
+
+**The item** (`runtime/suikoden5_options_page.cpp`). *Return to title* sits between Back and
+Quit game on the PC Settings page.
+- Cross once shows "Unsaved progress is lost. Cross again." Any other button cancels.
+- The second Cross leaves the page and writes 1 to the flag.
+- Outside play (state not 7 or 9) the help line says "Only during play." and Cross does nothing.
+
+**Menus.** With the flag set, the Options screen stayed: the field thread does not check the flag
+while a menu is open (`return-title-2949`). Closing both menus by hand (Triangle twice) gave the
+Konami logo, the opening movie and the title sequence (`return-title-2950`). So a pad hook
+(`suikodenTitleFilter`, after the menu filters in `runtime/suikoden5_overrides.cpp`) now holds
+back the player's buttons and presses Triangle (100 ms up, 100 ms down) until the main loop
+clears the flag, at most 5 s. Log: `[OPTIONS] return to title: taken` (`return-title-2951`).
+
+**Checked** (field-savepoint state, development build):
+- Field fades out, logos and opening play, Start reaches NEW GAME / CONTINUE (`return-title-2951`).
+- Continue, card slot 1, the Sun Palace save (Lv.08, 0:51:34), "Load successful.", then the
+  field in front of the Sun Palace. Walking and the main menu work, with the save's party
+  (Kyle, Miakis) and 2580 Potch (`return-title-load-2952`..`2954`).
+- Twice in one run (return, load, return, load), then walking and the menu: same pictures, both
+  requests taken (`return-title-twice-2955`).
+- The memory card's checksum is unchanged by these runs.
+- No missing code or unhandled RPC in any of them.
+
+**Not checked:** sound after the return (probes cannot judge it); many returns in a row (two
+were checked); a return from a battle or a cutscene (the menu cannot open there).

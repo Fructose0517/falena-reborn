@@ -29,6 +29,7 @@
 uint16_t suikoden5ScriptButtons();
 uint16_t suikodenSkipFilter(uint16_t buttons); // runtime/suikoden5_turbo.cpp
 uint16_t suikodenMenuFilter(uint16_t buttons); // runtime/suikoden5_menu.cpp: no input while the menu is open
+uint16_t suikodenTitleFilter(uint8_t *rdram, uint16_t buttons); // runtime/suikoden5_options_page.cpp: Return to title
 bool suikodenMenuBlocking();
 void suikoden5NotePadRead(uint64_t vsyncTick);
 void suikoden5RecordPad(uint16_t pressed);
@@ -231,7 +232,7 @@ namespace
             {
                 // Cutscene skip (runtime/suikoden5_turbo.cpp): hold Start; real input only.
                 const uint16_t real = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8)));
-                const uint16_t seen = suikodenMenuFilter(suikodenSkipFilter(real));
+                const uint16_t seen = suikodenTitleFilter(rdram, suikodenMenuFilter(suikodenSkipFilter(real)));
                 pad[2] = static_cast<uint8_t>(~seen & 0xFFu);
                 pad[3] = static_cast<uint8_t>(~(seen >> 8) & 0xFFu);
                 if (suikodenMenuBlocking())

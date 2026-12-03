@@ -9,8 +9,9 @@
 // volume bars detached. While the page is shown the original 0x3D4200 is not run; the page reads
 // the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
-// which writes settings.ini and applies live changes on the window thread. The last entry, "Quit
-// game" (contributor request 2026-12-02: a way to the quit dialog from a controller), asks like
+// which writes settings.ini and applies live changes on the window thread. After the options:
+// "Back", "Return to title" (user request 2026-12-03, see g_titleArmed) and "Quit game"
+// (contributor request 2026-12-02: a way to the quit dialog from a controller), which asks like
 // the window's X button (runtime/suikoden5_resume.cpp).
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
@@ -19,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -89,12 +91,29 @@ namespace
     }
     int entryCount()
     {
-        return int(settingsList().size()) + 2;
+        return int(settingsList().size()) + 3;
     }
-    const char *extraLabel(int entry) // the entries after the options
+    // The entries after the options: Back, Return to title, Quit game.
+    enum Extra { kBack = 0, kTitle = 1, kQuit = 2 };
+    int extraOf(int entry) { return entry - int(settingsList().size()); }
+    const char *extraLabel(int entry)
     {
-        return entry == int(settingsList().size()) ? "Back" : "Quit game";
+        static const char *const labels[] = {"Back", "Return to title", "Quit game"};
+        return labels[extraOf(entry)];
     }
+
+    // Return to title (user request 2026-12-03; DEVLOG "Return to title"): the game still has the
+    // developers' reset request, a flag (gp+0x48B4) that nothing in the retail game sets. The field
+    // thread (0x36D5D0) checks it every frame: it tears the field down and sets the main loop to
+    // state 4 (logos, then the title); the main loop (0x23D7C0) leaves its state and clears the
+    // flag (0x446D20). The field thread does not check it while a menu is open, so
+    // suikodenTitleFilter presses Triangle until the menus are closed and the flag is taken. Only
+    // during play (main loop state 9, or 7).
+    constexpr uint32_t kMainState = 0x6E9218u;   // gp+0x3F28
+    constexpr uint32_t kResetRequest = 0x48B4u;  // gp offset
+    bool g_titleArmed = false; // Cross once on "Return to title": the second press confirms
+    std::atomic<int64_t> g_titleSince{0}; // steady_clock ticks of the request (0: none)
+    constexpr uint32_t kResetFlag = 0x6E52F0u + kResetRequest; // gp is 0x6E52F0 (set at 0x1001C0)
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
 
@@ -117,6 +136,13 @@ namespace
         std::memcpy(&v, rdram + (address & 0x01FFFFFFu), 4);
         return v;
     }
+    // Main loop states during play: 9 (a game started or loaded) and 7.
+    bool playing(uint8_t *rdram)
+    {
+        const uint32_t state = read32(rdram, kMainState);
+        return state == 7u || state == 9u;
+    }
+
     void write32(uint8_t *rdram, uint32_t address, uint32_t v)
     {
         std::memcpy(rdram + (address & 0x01FFFFFFu), &v, 4);
@@ -279,8 +305,14 @@ namespace
                 help = "4x needs Picture quality High."; // replaces the restart note: the box fits ~50 characters
         }
         else
-            help = g_page.cursor == int(settingsList().size()) ? "Return to Options." : "Close the game (asks first).";
-        help += "   L1/R1: back";
+        {
+            const int extra = extraOf(g_page.cursor);
+            help = extra == kBack ? "Return to Options." : extra == kQuit ? "Close the game (asks first)." :
+                   !playing(rdram) ? "Only during play." :
+                   g_titleArmed ? "Unsaved progress is lost. Cross again." : "Back to the title screen (asks first).";
+        }
+        if (!g_titleArmed)
+            help += "   L1/R1: back"; // the box fits ~50 characters
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
@@ -524,6 +556,11 @@ namespace
         }
         const int rows = rowCount(g);
         bool redraw = false;
+        if (g_titleArmed && (pressed & (kUp | kDown | kLeft | kRight | kCircle)))
+        {
+            g_titleArmed = false; // anything but a second Cross cancels
+            redraw = true;
+        }
         if (pressed & kUp)
         {
             g_page.cursor = (g_page.cursor + entryCount() - 1) % entryCount();
@@ -562,9 +599,28 @@ namespace
         }
         if (!onOption && (pressed & kCross))
         {
-            if (g_page.cursor == int(settingsList().size()))
+            if (extraOf(g_page.cursor) == kBack)
             {
                 leavePage(g);
+                return;
+            }
+            if (extraOf(g_page.cursor) == kTitle)
+            {
+                if (!playing(g.rdram))
+                    return;
+                if (!g_titleArmed)
+                {
+                    g_titleArmed = true;
+                    g.call(kCursorSound, 0u);
+                    drawPage(g);
+                    return;
+                }
+                g_titleArmed = false;
+                g.call(kSound, 0x15u);
+                leavePage(g);
+                write32(g.rdram, getRegU32(g.ctx, 28) + kResetRequest, 1u);
+                g_titleSince.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+                std::fprintf(stderr, "[OPTIONS] return to title requested\n");
                 return;
             }
             // Quit game: the quit dialog opens over the page and pauses the game; "Keep playing"
@@ -716,4 +772,26 @@ void suikoden5OptionsPageApply(PS2Runtime &runtime)
         return;
     }
     runtime.replaceFunction(kOptionsTask, &optionsTask);
+}
+
+// Each game pad read (runtime/suikoden5_overrides.cpp), after a "Return to title" request: the
+// player's buttons are held back and Triangle is pressed (100 ms down, 100 ms up) to close the
+// Options screen and the menu, until the main loop has taken the reset request (flag cleared),
+// at most 5 s.
+uint16_t suikodenTitleFilter(uint8_t *rdram, uint16_t buttons)
+{
+    const int64_t since = g_titleSince.load(std::memory_order_acquire);
+    if (since == 0 || !rdram)
+        return buttons;
+    const auto now = std::chrono::steady_clock::now();
+    const auto elapsed = now - std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(since));
+    if (read32(rdram, kResetFlag) == 0u || elapsed > std::chrono::seconds(5))
+    {
+        g_titleSince.store(0, std::memory_order_release);
+        std::fprintf(stderr, "[OPTIONS] return to title: %s\n", read32(rdram, kResetFlag) == 0u ? "taken" : "not taken in 5 s");
+        return 0;
+    }
+    constexpr uint16_t kTriangleButton = 0x1000u;
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
+    return (ms / 100) % 2 == 1 ? kTriangleButton : 0u; // the first 100 ms up: Cross is released
 }
