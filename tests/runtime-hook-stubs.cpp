@@ -74,6 +74,8 @@ void suikodenGsDispfbWrite(uint64_t) {}
 
 // Presentation: upscaling and frame generation (suikoden5_upscale.cpp, suikoden5_framegen.cpp).
 bool suikodenUpscaleDraw(Texture, Rectangle, Rectangle) { return false; }
+void suikodenShowWindowNoActivate(void *) {}
+void suikodenDebugRoomAtLoopTop(uint8_t *) {}
 bool suikodenUpscaleDrawFrame(Texture, Rectangle, Rectangle, uint64_t) { return false; }
 void suikodenWindowGpuBegin() {}
 void suikodenWindowGpuEnd() {}

@@ -310,21 +310,50 @@ namespace
 
     // SUIKODEN_DEBUG_ROOM=1: the menu at the title; =MODE:SUB: that test directly (e.g. 6:5 the
     // movie test), without the menu.
-    void debugRoomPoll()
+    int g_directMode = -1, g_directSub = 0;
+    // Read once, on the game thread's first main-loop pass (not at static initialisation).
+    bool bootRequested()
     {
-#ifdef FALENA_DEV
-        static int directMode = -1, directSub = 0;
-        static bool requested = [] {
+        static const bool requested = [] {
             const char *v = suikodenSwitch(suikoden_switch::DEBUG_ROOM);
             if (!v || !v[0] || v[0] == '0')
                 return false;
             if (const char *colon = std::strchr(v, ':'))
             {
-                directMode = std::atoi(v);
-                directSub = std::atoi(colon + 1);
+                g_directMode = std::atoi(v);
+                g_directSub = std::atoi(colon + 1);
             }
             return true;
         }();
+        return requested;
+    }
+    bool g_bootTaken = false;
+
+    // Switches the main loop from the title (state 6) to the debug menu or a test.
+    void debugRoomSwitch(uint8_t *ram, int directMode, int directSub)
+    {
+        debugRoomEnglishNames(ram);
+        debugRoomEnglishStrings(ram, 0);
+        g_debugRoomOpen = true;
+        if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
+        {
+            const uint32_t target = debugStateOfMode(directMode);
+            ram[kDebugMode] = static_cast<uint8_t>(directMode);
+            ram[kDebugSub] = static_cast<uint8_t>(directSub);
+            std::memcpy(ram + kMainState, &target, 4);
+            std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0x%X (mode %d, sub %d)\n", target, directMode, directSub);
+            return;
+        }
+        std::memcpy(ram + kMainState, &kStateDebugMenu, 4);
+        std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0xB (debug menu)\n");
+    }
+
+    void debugRoomPoll()
+    {
+#ifdef FALENA_DEV
+        // SUIKODEN_DEBUG_ROOM is taken by suikodenDebugRoomAtLoopTop (game thread); here F8 only.
+        static bool requested = false;
+        static const int directMode = -1, directSub = 0;
         if (debugKeys() && IsWindowReady() && IsKeyPressed(KEY_F8))
         {
             requested = true;
@@ -339,22 +368,30 @@ namespace
         if (state != kStateTitle)
             return;
         requested = false;
-        debugRoomEnglishNames(g_suikodenWatchRdram);
-        debugRoomEnglishStrings(g_suikodenWatchRdram, 0);
-        g_debugRoomOpen = true;
-        if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
-        {
-            const uint32_t target = debugStateOfMode(directMode);
-            g_suikodenWatchRdram[kDebugMode] = static_cast<uint8_t>(directMode);
-            g_suikodenWatchRdram[kDebugSub] = static_cast<uint8_t>(directSub);
-            std::memcpy(g_suikodenWatchRdram + kMainState, &target, 4);
-            std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0x%X (mode %d, sub %d)\n", target, directMode, directSub);
-            return;
-        }
-        std::memcpy(g_suikodenWatchRdram + kMainState, &kStateDebugMenu, 4);
-        std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0xB (debug menu)\n");
+        debugRoomSwitch(g_suikodenWatchRdram, directMode, directSub);
 #endif
     }
+}
+
+// Game thread, from the game's "sleep N ticks" (0x229BD0) called at the top of the main loop
+// (runtime/suikoden5_overrides.cpp): SUIKODEN_DEBUG_ROOM switches there, the first time the state
+// is 6, before the title starts. Switching from the window thread once the title showed raced
+// the title's own read of the state (it then waited on our value for good) or pulled the state
+// from under its running task (frozen): 4 of 7 runs at 60 fps (DEVLOG "Debug room at boot").
+void suikodenDebugRoomAtLoopTop(uint8_t *ram)
+{
+#ifdef FALENA_DEV
+    if (g_bootTaken || !bootRequested())
+        return;
+    uint32_t state = 0;
+    std::memcpy(&state, ram + kMainState, 4);
+    if (state != kStateTitle)
+        return;
+    g_bootTaken = true;
+    debugRoomSwitch(ram, g_directMode, g_directSub);
+#else
+    (void)ram;
+#endif
 }
 
 // Window thread, once per drawn frame: hotkeys (IsKeyPressed needs the thread that polls).

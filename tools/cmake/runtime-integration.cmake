@@ -127,7 +127,39 @@ function(suikoden_attach_generated_code)
                               : (g_suikodenWidescreen ? HOST_WINDOW_HEIGHT * 16 / 9 : HOST_WINDOW_HEIGHT * 4 / 3);
             // The project's name, not PS2Recomp's "PS2-Recomp | <ELF>" (DEVLOG "Rename: Falena Reborn").
             (void)title;
+            // SUIKODEN_WINDOW_POS=X,Y or "second" (debug: probes open the window on the second
+            // screen, without taking the focus): created hidden, moved, then shown.
+            const char *pos = suikodenSwitch(suikoden_switch::WINDOW_POS);
+            const bool placed = pos && pos[0];
+            if (placed)
+                SetConfigFlags(FLAG_WINDOW_HIDDEN | FLAG_WINDOW_UNFOCUSED);
             InitWindow(width, HOST_WINDOW_HEIGHT, "Falena Reborn");
+            if (placed)
+            {
+                int x = 0, y = 0;
+                if (std::string(pos) == "second")
+                {
+                    if (GetMonitorCount() > 1) // GLFW lists the main screen first
+                    {
+                        const Vector2 at = GetMonitorPosition(1);
+                        x = int(at.x) + 40;
+                        y = int(at.y) + 40;
+                    }
+                    else
+                        x = y = 40;
+                }
+                else
+                    std::sscanf(pos, "%d,%d", &x, &y);
+                SetWindowPosition(x, y);
+#ifdef _WIN32
+                // GLFW's show activates the window even without focus-on-show: ShowWindow with
+                // SW_SHOWNOACTIVATE leaves the focus where the user has it (runtime/suikoden5_profiler.cpp).
+                void suikodenShowWindowNoActivate(void *hwnd);
+                suikodenShowWindowNoActivate(GetWindowHandle());
+#else
+                ClearWindowState(FLAG_WINDOW_HIDDEN);
+#endif
+            }
         }
         InitAudioDevice();
 ]=])

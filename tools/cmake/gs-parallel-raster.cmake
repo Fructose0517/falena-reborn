@@ -110,6 +110,65 @@ function(suikoden_patch_gs_parallel_raster runtime_root)
     if(EXISTS "${output}")
         file(READ "${output}" previous)
     endif()
+
+    # Image uploads (60 fps cutscenes, DEVLOG "60 fps: the audience cutscene"): each uploaded pixel
+    # went through WriteVramUnlocked, which tests the pixel against the texture cache's live page
+    # (pageSpan) before the format's swizzle write. In the queen's audience the GS worker was 84% busy,
+    # over half of it in that path (audience-prof-2996). The live page is now tested once for the
+    # upload's whole rectangle (a snapshot before the first write keeps the page as it was, as the
+    # per-pixel test did at the first pixel on it), then each pixel is written by the swizzle
+    # function directly.
+    suikoden_replace_once(backend
+        [=[        auto writeDirectPixel = [&](const uint8_t *bytes)
+        {
+            uint32_t value = 0u;
+            std::memcpy(&value, bytes, bytesPerPixel);
+            WriteVramUnlocked(dpsm, dbp, dbw, m_transferState.x, m_transferState.y, value);
+            advancePixel(1u);
+        };]=]
+        [=[        {
+            uint32_t livePage = 0u;
+            if (m_texturePageCache.LivePage(livePage))
+            {
+                const uint32_t dsay = m_transfer.trxpos.dsay;
+                const uint32_t rrh = m_transfer.trxreg.rrh;
+                if (spanHasPage(pageSpan(dbp, dbw, dpsm, dsax, dsay, dsax + rrw - 1u, dsay + rrh - 1u),
+                                livePage / GSMem::TexturePageCache::kPageSize))
+                    m_texturePageCache.Snapshot(m_vram);
+            }
+        }
+        const auto suikodenWritePixel = m_writeVramFuncs[dpsm & 0x3Fu];
+        auto writeDirectPixel = [&](const uint8_t *bytes)
+        {
+            uint32_t value = 0u;
+            std::memcpy(&value, bytes, bytesPerPixel);
+            suikodenWritePixel(m_vram, dbp, dbw, m_transferState.x, m_transferState.y, value);
+            advancePixel(1u);
+        };]=])
+    # Then whole runs of a row at a time: the per-pixel position update (advancePixel) was most of
+    # what remained (audience-prof-2997). Pixels of one row are written in a tight loop and the
+    # position is advanced once per run.
+    suikoden_replace_once(backend
+        [=[        while (m_transferState.direction == 0u && sizeBytes - offset >= bytesPerPixel)
+        {
+            writeDirectPixel(data + offset);
+            offset += bytesPerPixel;
+        }]=]
+        [=[        while (m_transferState.direction == 0u && sizeBytes - offset >= bytesPerPixel)
+        {
+            const uint32_t avail = (sizeBytes - offset) / bytesPerPixel;
+            const uint32_t left = m_transferState.totalPixels - m_transferState.copiedPixels;
+            const uint32_t run = std::min(std::min(rrw - column, avail), left);
+            const uint32_t y = m_transfer.trxpos.dsay + row;
+            uint32_t x = dsax + column;
+            for (uint32_t k = 0u; k < run; ++k, ++x, offset += bytesPerPixel)
+            {
+                uint32_t value = 0u;
+                std::memcpy(&value, data + offset, bytesPerPixel);
+                suikodenWritePixel(m_vram, dbp, dbw, x, y, value);
+            }
+            advancePixel(run);
+        }]=])
     if(NOT DEFINED previous OR NOT previous STREQUAL backend)
         file(WRITE "${output}" "${backend}")
     endif()

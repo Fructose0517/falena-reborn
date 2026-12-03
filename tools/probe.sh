@@ -220,6 +220,12 @@ if [[ -z "$iso" && -f "$root/private/config/probe-iso" ]]; then
 fi
 [[ -n "$iso" ]] || iso="$(ls "$root"/private/disc/*.iso | head -1)"
 iso="$(realpath "$iso")"
+# Scripted runs open the window on the second screen without taking the focus (user request
+# 2026-12-03: windows on the main screen interrupted their work); SUIKODEN_WINDOW_POS= (empty)
+# or X,Y overrides. --free runs (played by hand) open where the system puts them.
+if ((free == 0)) && [[ -z "${SUIKODEN_WINDOW_POS+set}" ]]; then
+    export SUIKODEN_WINDOW_POS=second; export WSLENV="SUIKODEN_WINDOW_POS:${WSLENV:-}"
+fi
 local_app="$(powershell.exe -NoProfile -Command '$env:LOCALAPPDATA' | tr -d '\r')"
 # SUIKODEN_PROBE_EXE: another build's FalenaReborn.exe (a Windows path; e.g. a test build of an
 # upstream PS2Recomp, DEVLOG "Upstream move: IOP kernel and RPC"); use it with -B

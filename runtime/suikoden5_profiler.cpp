@@ -333,3 +333,12 @@ PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in host profiler",
                            "SLUS_212.91", 0x00100008u, 0u, &applyProfiler)
 #endif
 #endif
+
+#ifdef _WIN32
+// Shows the window without activating it (SUIKODEN_WINDOW_POS, tools/cmake/runtime-integration.cmake):
+// GLFW's show takes the focus even without focus-on-show.
+void suikodenShowWindowNoActivate(void *hwnd)
+{
+    ShowWindow(static_cast<HWND>(hwnd), SW_SHOWNOACTIVATE);
+}
+#endif

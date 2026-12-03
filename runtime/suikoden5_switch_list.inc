@@ -210,6 +210,7 @@ inline constexpr Switch WIDESCREEN_LINEAR{"SUIKODEN_WIDESCREEN_LINEAR", Tier::De
 inline constexpr Switch WIDESCREEN_OFFSCREEN{"SUIKODEN_WIDESCREEN_OFFSCREEN", Tier::Debug};
 inline constexpr Switch WIDESCREEN_SNAP{"SUIKODEN_WIDESCREEN_SNAP", Tier::Debug};
 inline constexpr Switch WINDOW_GPU_STATS{"SUIKODEN_WINDOW_GPU_STATS", Tier::Debug};
+inline constexpr Switch WINDOW_POS{"SUIKODEN_WINDOW_POS", Tier::Debug};
 inline constexpr Switch WINDOW_SHOT{"SUIKODEN_WINDOW_SHOT", Tier::Debug};
 inline constexpr Switch WINDOW_SIZE{"SUIKODEN_WINDOW_SIZE", Tier::Player};
 inline constexpr Alias kAliases[] = {{nullptr, nullptr}};

@@ -10607,3 +10607,94 @@ clears the flag, at most 5 s. Log: `[OPTIONS] return to title: taken` (`return-t
 
 **Not checked:** sound after the return (probes cannot judge it); many returns in a row (two
 were checked); a return from a battle or a cutscene (the menu cannot open there).
+
+## Probe windows on the second screen (2026-12-03, user request)
+
+Probe windows opened on the main screen and took the focus, interrupting the user's work.
+`SUIKODEN_WINDOW_POS=X,Y` or `second` (debug tier) now creates the window hidden, moves it (with
+`second`, 40 px inside the first screen after the main one), then shows it with Win32
+`ShowWindow(SW_SHOWNOACTIVATE)` (`runtime/suikoden5_profiler.cpp`). GLFW's own show
+(`ClearWindowState(FLAG_WINDOW_HIDDEN)` with `FLAG_WINDOW_UNFOCUSED`) still made it the foreground
+window. `tools/probe.sh` sets `second` unless the variable is already set; `--free` runs open where
+Windows puts them. Checked on this PC (second screen at x -1920): window at x -1888, the
+foreground window unchanged, captures written (`winpos-2957`).
+
+## 60 fps: cutscenes, first measurements (2026-12-03)
+
+Measured with `SUIKODEN_FPS=1`, `--fps60`, default renderer (4x, HD textures). The user was working
+on the same PC, so absolute figures are a little noisy; the steady values below are not.
+
+- **Boat (from `pre-boat`, Cross every 2.5 s, about 2 min): 29.97 flips/s the whole time**
+  (`fps60-story-2962`). This is not a lack of speed:
+  - Both interval values are 1 inside the scene (EE RAM at 110 s: gp+0x3BE8 = 1,
+    gp+0x3EB8 = 1, main loop state 9; `fps60-prof-2966`), and nothing writes the interval word
+    there (`--write-watch 0x6E91A8,4`, armed at 92 s).
+  - Every task sleep is 1 tick (5,333 calls of `0x229BD0` with a0 = 1, one with 4), but the tasks
+    run 773 times in 25.4 s, so about 30 times a second (`fps60-trace-2968`).
+  - The EE thread is idle 88% of the time in `EeScheduler::waitForEvent`, the raster bands are
+    idle too (`fps60-prof2-2967`), and the game sits at `0x2EFDBC`, inside its MPEG player task
+    `0x2EF8A0`, in 54 of 58 EE samples (`fps60-ee-2970`). `sceMpegGetPicture` shows in the profile.
+  - So the boat scene plays a movie stream under the scene, and the game paces on its 29.97
+    pictures. The same would happen on a PS2 with a 60 fps patch. Not a bug; left as it is.
+- **Empty throne room** (`--warp 2:1`): 59.9 flips/s after loading (`fps60-throne-2972`). The
+  40-45 of 2026-11-27 (`prof-throne-1674`) was measured in the story scene with the court present,
+  from a state of the old pin.
+- **Palace hall walk** (`user-palace-hall`): 53-60 (`fps60-hall-2971`). The statues' door
+  (`user-palace-2`): 56-60 standing and walking (`fps60-door-2960`).
+- Still to measure: a cutscene with many characters without a movie stream (the guards' room the
+  user reported, the throne room with the court). It needs a save state just before one.
+
+## 60 fps: the audience cutscene (2026-12-03, user report)
+
+The user reported drops in cutscenes at 60 fps, "while a camera hovers over the scene" (the
+guards' room, the queen's audience). Measured in the queen's audience.
+
+**Reaching the cutscene: the debug room's DEMO** (`--debug-room 5:0`; TCRF's description of the
+menu is summarised in `private/notes/debugmenu/tcrf-debug-menu.md`). It lists the story's
+cutscenes by chapter; Up/Down move, Left/Right by ten, L/R change chapter, X plays. Chapter 1,
+entry 03 is the audience with the Queen (Down twice, X).
+
+**Debug room switch made race-free.** At 60 fps the switch from the title failed in 4 of 7 runs:
+- the title stayed on screen for good (`audience-2979`, `-2980`, `demo-open60-2985`), or
+- the game froze after a later switch (`audience-2981`).
+
+The window thread wrote the new state once it saw the title (state 6). The main loop's title case
+starts the title task, prepares the screen (`0x34D6C0`), then reads the state and waits for it to
+change:
+- A switch before that read left it waiting on our value.
+- A switch during the wait pulled the state from under the running title task.
+
+Now a development-build hook on the game's "sleep N ticks" (`0x229BD0`) switches when it is
+called from the top of the main loop (return address `0x23D808`) with the state at 6, before the
+switch statement and so before the title starts (`suikodenDebugRoomAtLoopTop`). 5 of 5 opens at
+60 fps (`demo-open60-2989..2993`); F8 at the title keeps the old path.
+
+**A freeze in the game's movie code: 0x2F1A80 translated.** The audience from DEMO froze after
+about a minute of black (`audience-2988`): `missing-target` at `0x2F1A80`, reached through a table
+of callbacks at `0x5084B0` (20-byte records, called from `0x2F1C88`). Every entry points to
+`0x2F1A80` or `0x2F1B00`, and only the first was missing. Recovered with
+`RecoverIndirectTargets.java` (120 bytes), ranges in `address-lists/instruction-ranges.csv`.
+Afterwards the audience plays through with no missing target (`audience-2994`, `-x-2995`). Notes
+and the Ghidra backup: `private/notes/gap-2f1a80/`, `private/ghidra.backup-2026-12-03b`.
+
+**Where the time goes.** With Cross every 2.5 s, most of the audience holds 59.9. One shot after
+Lyon's close-up stays at 38-45 for about 10 s, and a later one at 45-53 (`audience-x-2995`).
+Profile of that shot (`audience-prof-2996`):
+- The game thread is busy 79%: game code 25%, scheduler/dispatch/timers 23%, waiting 21%.
+- The GS worker is busy 84%, over half of it in `GSCpuBackend::UploadImageNow`: each uploaded
+  pixel went through `WriteVramUnlocked`, which tests it against the texture cache's live page
+  (`pageSpan`) before the format's swizzle write. The game thread waited on it.
+
+**Upload fast path** (`tools/cmake/gs-parallel-raster.cmake`):
+1. The live page is tested once for the upload's whole rectangle. A snapshot before the first
+   write keeps the page as it was, which is what the per-pixel test did at the first pixel on it.
+   Then each pixel is written by the swizzle function directly. Slow shot 45-50
+   (`audience-prof-2997`).
+2. The rest was the per-pixel position update. Pixels are now written a row run at a time,
+   advancing the position once per run. Slow shot 47-53 (`audience-prof-2998`).
+
+After both, the game thread waits 7% (was 21%) and is busy 91%: it is now the limit. Its largest
+items are `memcpy` of GIF/VIF packets (shown as `_NLG_Return2`; callers in
+`audience-callers-2999`), the game's task scheduler (`0x229470`, `0x229130`, `0x2291A0`), the IOP,
+and EE timers. The captures show the same textures and content before and after; the runs are not
+frame-synchronised, so poses differ.

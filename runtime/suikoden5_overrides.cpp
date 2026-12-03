@@ -428,8 +428,30 @@ namespace
         ctx->pc = getRegU32(ctx, 31);
     }
 
+#ifdef FALENA_DEV
+    // The game's "sleep N ticks" (0x229BD0): called from the top of the main loop (return address
+    // 0x23D808) once per pass, before the loop switches on its state. The debug room switches
+    // there (runtime/suikoden5_turbo.cpp, suikodenDebugRoomAtLoopTop).
+    constexpr uint32_t kSleepTicks = 0x00229BD0u, kMainLoopTopReturn = 0x0023D808u;
+    PS2Runtime::RecompiledFunction g_sleepTicksOriginal = nullptr;
+
+    void sleepTicksOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        if (getRegU32(ctx, 31) == kMainLoopTopReturn)
+        {
+            void suikodenDebugRoomAtLoopTop(uint8_t *ram); // runtime/suikoden5_turbo.cpp
+            suikodenDebugRoomAtLoopTop(rdram);
+        }
+        g_sleepTicksOriginal(rdram, ctx, runtime);
+    }
+#endif
+
     void applySuikoden5Overrides(PS2Runtime &runtime)
     {
+#ifdef FALENA_DEV
+        if ((g_sleepTicksOriginal = runtime.lookupFunction(kSleepTicks)))
+            runtime.replaceFunction(kSleepTicks, &sleepTicksOverride);
+#endif
         void suikoden5OptionsPageApply(PS2Runtime &runtime); // runtime/suikoden5_options_page.cpp
         suikoden5OptionsPageApply(runtime);
         void suikoden5BattleHintApply(PS2Runtime &runtime); // runtime/suikoden5_battle_hint.cpp
