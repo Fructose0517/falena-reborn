@@ -10366,3 +10366,27 @@ menu's return found by the colour of its gold "Fight" row: back after ~4.25 s at
 actions are random, so the ratios 1.5 and 2.4 are rough). The emulator stayed at 59.9-60.0 VBlanks/s
 in all three (the old x3: up to 151). No missing target. Not checked yet: battles with cutscenes,
 Rune magic, duels and army battles at x2/x3, and a player build.
+
+## Duel overlay: its entry function sits in data (2026-12-03, user test)
+
+The debug room's duel select (IKKIUCH, `--debug-room 9:6`) stopped at a black screen (user, run
+`duel-hand-2897`): overlay 0x0C (`ikki`) loaded, then `JALR source=0x207b8c target=0xa89300`
+missing. `ikki` is the only overlay whose header has a non-empty constructor table (+0x18/+0x1C:
+0xA895E0-0xA895E4, one entry, 0xA89300; every other overlay's table is empty), and that constructor
+lies after the header's text size (text ends 0xA5A600), inside what the header calls data: 0x2DC
+bytes of code (0xA89300-0xA895DC, `jr ra` at 0xA895D4) that store the duel's pointers.
+`RecoverIndirectTargets.java 0x00A89300` gave Ghidra the range, but PS2Recomp ignores functions
+outside executable sections ("Ignored 4 Ghidra function(s) outside executable sections").
+
+**Fix.** `tools/overlays.py` has a list of code spans inside an overlay's data (`CODE_IN_DATA`, only
+this one); each becomes an executable `.text.d<N>` section that splits `.data`. Every other overlay's
+ELF is unchanged byte for byte; `recompile-overlay ikki` then translated it. The next run stopped at
+an indirect call to 0xA51680 (`duel-check-2898`): Ghidra had one range 0xA51640-0xA516A8 whose first
+64 bytes are zeros, so the real function at 0xA51680 had no entry of its own; recovered and split
+(`private/notes/gap-a92cc0/ikki2.csv`, `address-lists/overlays/ikki.csv`). After that the duel starts
+(`duel-check-2900`: Shoon, "Good luck, Prince!", no missing target) and the user played one to the
+end (`duel-hand-2902`, ~20 min). Story duels load the same overlay, so they were broken for players
+too.
+
+Still open: PS2Recomp ignores 3 more `ikki` and 6 `batle` Ghidra functions in data sections; not
+checked whether they are real code (no run has reached them).

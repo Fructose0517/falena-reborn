@@ -27,6 +27,14 @@ from pathlib import Path
 LOAD_ADDRESS = 0x00A51600
 HEADER_SIZE = 0x40
 
+# Code the overlay header counts as data (DEVLOG "Duel overlay: its entry function sits in data"):
+# start, end (exclusive) per overlay name. Each span becomes its own executable section
+# (.text.d<N>) splitting .data, so PS2Recomp translates the Ghidra ranges there; it ignores
+# functions outside executable sections.
+CODE_IN_DATA = {
+    "ikki.ovl": [(0x00A89300, 0x00A895DC)],  # the duel's entry, the loader's first call
+}
+
 
 def lzss_decode(src: bytes, pos: int, size: int) -> bytes:
     window = bytearray(4096)
@@ -85,32 +93,48 @@ def unpack_rom(rom: bytes) -> tuple[bytes, dict]:
 
 def build_elf(image: bytes, info: dict) -> bytes:
     load, text, dat, bss = info["load"], info["text"], info["data"], info["bss"]
-    shstr = b"\0.ovlhdr\0.text\0.data\0.bss\0.shstrtab\0"
-    name_off = {n: shstr.index(n.encode() + b"\0") for n in (".ovlhdr", ".text", ".data", ".bss", ".shstrtab")}
+    data_start = load + HEADER_SIZE + text
+    spans = sorted(CODE_IN_DATA.get(info["name"], []))
+    for start, end in spans:
+        if not (data_start <= start < end <= data_start + dat) or start % 4 or end % 4:
+            raise ValueError(f"{info['name']}: code span {start:#x}-{end:#x} not inside .data")
+    names = [".ovlhdr", ".text", ".data", ".bss", ".shstrtab"] + [f".text.d{i}" for i in range(len(spans))]
+    shstr = b"\0" + b"".join(n.encode() + b"\0" for n in names)
+    name_off = {n: shstr.index(b"\0" + n.encode() + b"\0") + 1 for n in names}
     payload_off = 0x1000
     body = image[:HEADER_SIZE + text + dat]
     shstr_off = payload_off + len(body)
     sh_off = (shstr_off + len(shstr) + 3) & ~3
     SHT_PROGBITS, SHT_NOBITS, SHT_STRTAB = 1, 8, 3
     W, A, X = 1, 2, 4
+    off = lambda addr: payload_off + (addr - load)
+    # .data, cut around the code spans (each piece keeps the name .data)
+    data_parts, cursor = [], data_start
+    for i, (start, end) in enumerate(spans):
+        if start > cursor:
+            data_parts.append((name_off[".data"], SHT_PROGBITS, W | A, cursor, off(cursor), start - cursor, 4))
+        data_parts.append((name_off[f".text.d{i}"], SHT_PROGBITS, A | X, start, off(start), end - start, 4))
+        cursor = end
+    if data_start + dat > cursor or not spans:
+        data_parts.append((name_off[".data"], SHT_PROGBITS, W | A, cursor, off(cursor), data_start + dat - cursor, 16 if not spans else 4))
     sections = [
         (0, 0, 0, 0, 0, 0, 0),
         (name_off[".ovlhdr"], SHT_PROGBITS, W | A, load, payload_off, HEADER_SIZE, 16),
         (name_off[".text"], SHT_PROGBITS, A | X, load + HEADER_SIZE, payload_off + HEADER_SIZE, text, 64),
-        (name_off[".data"], SHT_PROGBITS, W | A, load + HEADER_SIZE + text, payload_off + HEADER_SIZE + text, dat, 16),
+        *data_parts,
         (name_off[".bss"], SHT_NOBITS, W | A, load + HEADER_SIZE + text + dat, payload_off + len(body), bss, 16),
         (name_off[".shstrtab"], SHT_STRTAB, 0, 0, shstr_off, len(shstr), 1),
     ]
     ehdr = struct.pack("<16sHHIIIIIHHHHHH", b"\x7fELF\x01\x01\x01" + b"\0" * 9, 2, 8, 1,
-                       info["text_start"], 52, sh_off, 0x20924000, 52, 32, 1, 40, len(sections), 5)
+                       info["text_start"], 52, sh_off, 0x20924000, 52, 32, 1, 40, len(sections), len(sections) - 1)
     phdr = struct.pack("<IIIIIIII", 1, payload_off, load, load, len(body),
                        info["end"] - load, 7, 0x1000)
     out = bytearray(ehdr + phdr)
     out += b"\0" * (payload_off - len(out))
     out += body + shstr
     out += b"\0" * (sh_off - len(out))
-    for name, kind, flags, addr, off, size, align in sections:
-        out += struct.pack("<IIIIIIIIII", name, kind, flags, addr, off, size, 0, 0, align, 0)
+    for name, kind, flags, addr, off_, size, align in sections:
+        out += struct.pack("<IIIIIIIIII", name, kind, flags, addr, off_, size, 0, 0, align, 0)
     return bytes(out)
 
 

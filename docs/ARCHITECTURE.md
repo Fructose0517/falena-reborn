@@ -23,7 +23,8 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
   `tools/analysis/audit_fpu.py` checks every translated FPU instruction against its word.
 - **Overlays.** `OVL/*.ROM` are LZSS-packed code loaded at `0xA51600` (battle, menus...). Each is
   recompiled on its own; the runtime picks the table by the overlay id (`runtime/suikoden5_overlays.cpp`,
-  DEVLOG "Overlays").
+  DEVLOG "Overlays"). `tools/overlays.py` wraps each in an ELF; code the header counts as data
+  (the duel's constructor) is listed there (`CODE_IN_DATA`) and gets an executable section.
 - **Players build it themselves.** `setup.ps1` (and the setup window in `launcher/FalenaSetup/`)
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
   is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
