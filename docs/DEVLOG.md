@@ -10698,3 +10698,16 @@ items are `memcpy` of GIF/VIF packets (shown as `_NLG_Return2`; callers in
 `audience-callers-2999`), the game's task scheduler (`0x229470`, `0x229130`, `0x2291A0`), the IOP,
 and EE timers. The captures show the same textures and content before and after; the runs are not
 frame-synchronised, so poses differ.
+
+**What the game thread spends (after the upload fast path).** Callers of the top items in the
+audience's slow shot (`audience-callers-2999`, `-3000`):
+- `memcpy` of packets on the game thread is about 4% in all: DMA chain gathering (its buffer is
+  already reused, `dma-chain-log.cmake`), `submitGifPacket`, the paraLLEl-GS batch, VIF1 data. The
+  frame copy in `suikodenPgsTakeFrame` (109 samples) is on the window thread, not this one.
+- IOP emulation runs on the EE thread (`IopEmulator::runCycles` from `EeScheduler::run`), about 7%.
+- The scheduler and timers (`processPendingEvents`, `checkpointDue`, `advanceEeTimers`) and
+  dispatch (`lookupFunction`, `hasFunction`, `isSpecialAddress`) are 1-3% each.
+
+No single item is large enough. Reaching 60 there needs about 20% less work on this thread: moving
+the IOP to its own thread, or cheaper scheduler checkpoints. Both are upstream PS2Recomp core
+changes, not attempted yet.
