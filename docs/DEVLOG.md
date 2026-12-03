@@ -10265,6 +10265,14 @@ count-up ~3x sooner, at normal emulation speed; no missing code, nothing broken 
 Not checked: a longer battle (the debug room's battle test froze at x1 too, next section), magic and
 unite attacks, frame-counted waits, sound effects and voices (they fire when the game triggers them).
 
+**Longer battle, 2026-12-03** (lane 1 build, Auto chosen every round by blind Up+Cross presses every
+~2 s, `bclock2-*`): x1 reached the victory screen about 46 s after the first capture
+(`bclock2-s-a1-2885`), the emulator at x3 about 28 s (`bclock2-s3-a1-2887`, the game at ~2.2x but
+that battle took more rounds). With the clock scaled 3x alone (`SUIKODEN_BATTLE_ANIM_SCALE=3`,
+`bclock2-s-a3-2886`) the battle ended about 14 s after the first capture but without a victory
+screen: at the faster pace the blind presses probably chose Retreat. Not a valid timing; the
+next test needs presses that follow the battle menu (or a battle played by hand).
+
 ## Battle freeze at 0x346F94 (2026-12-02/03, fixed)
 
 The debug room's battle test (7:0: Cross starts it; our party at level 30 against three DoReMi
@@ -10287,6 +10295,31 @@ functions, 4 files changed), 62 Python tests pass, rebuilt. The same battle at x
 frame counter keeps going (x1: 1616, 2675, 3801 at the 1st, 20th and 40th capture; before: 1574 at
 all three); the last captures show the battle several rounds later (a party member down, at x3 one
 Elf defeated).
+
+**A second gap, in the battle overlay (2026-12-03).** With Auto chosen every round the same battle
+goes further and froze again, at x1 and x3 (`bclock2-s1-a-2882`, `bclock2-s3-a-2883`): `JAL
+source=0x345ae0 target=0xa92cc0`, a 12-byte function of `batle.ovl` between the ranges ending at
+0xA92CB8 and starting at 0xA92CD0. `RecoverIndirectTargets.java 0x00A92CC0` in the overlay project
+(`private/ghidra-ovl`, backup `private/ghidra-ovl.backup-2026-12-03`) and the export add exactly that
+range (`private/notes/gap-a92cc0/`, `address-lists/overlays/batle.csv`); `recompile-overlay batle`
+added 1 function. After the fix the battle plays to the victory screen at x1 and at x3
+(`bclock2-s-a1-2885`, `bclock2-s3-a1-2887`), no missing target.
+
+**A third gap, in the army-battle overlay.** The user's WAR1 test from the debug room froze
+(`bspeed-hand-runes-2892`, overlay 0x0E `war` loaded): `JAL source=0x43a8dc target=0xa86470`, in a gap
+of `war`'s ranges (0xA86468-0xA86500). `RecoverIndirectTargets.java 0x00A86470` on `war.elf` adds that
+one range (132 bytes, `address-lists/overlays/war.csv`); the user then played WAR1 past the army
+confirmation without a problem (`bspeed-hand-war-2895`, ~19 min, no missing target).
+
+**A wrong turn, kept as a lesson.** Of the 189 `jal` targets of the main program in the overlay
+area, none lies outside every overlay's ranges, but 10 lie inside a range without starting one. Six
+of them (0xA70640, 0xA70690, 0xA79220, 0xA7BB60, 0xA85310, 0xA8E990, called from 0x2950xx) were
+recovered in `war` on a guess: that split real functions, and the split at 0xA8E990 left 0xA8E98C
+untranslated, which froze WAR1 right after the army confirmation (`bspeed-hand-war-2894`). Since all
+overlays load at the same address, a target inside one overlay's range is usually meant for another
+one. The overlay project was restored from `private/ghidra-ovl.backup-2026-12-03` and only the two
+observed targets were recovered (`private/notes/gap-a92cc0/`). The other mid-range targets
+(0xA57500, 0xA68FA0, 0xA6E980 and the six above) stay as they are until a run reaches one.
 
 ## Quit game on the PC Settings page (2026-12-02, contributor request)
 
