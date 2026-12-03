@@ -159,8 +159,7 @@ added: Settings > Time & language > Speech > Add voices, English.
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
 rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
-(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, master volume (0 to 8,
-like the game's bars), the voice language, reading unvoiced dialogue aloud and the speech speed.
+(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, the voice language, reading unvoiced dialogue aloud and the speech speed.
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
 brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.

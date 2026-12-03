@@ -10430,3 +10430,7 @@ everything) was already the master volume; it is now labelled "Master volume".
   0-8 scale (stored as a percentage, 0, 12, 25 ... 88, unset = 100; an older 10, 20... still applies
   as written and shows as the nearest level). A Master row on the game's screen was offered and
   not chosen: the title variant uses all 10 rows.
+- Then the user dropped the master volume altogether (a bar drawn on the PC Settings page was
+  started and abandoned): `SUIKODEN_VOLUME` and its raylib `SetMasterVolume` calls are removed,
+  so the game's three bars are the only volume controls. A leftover `SUIKODEN_VOLUME` line in a
+  player's settings.ini is no longer read (an unknown key: full volume).

@@ -32,7 +32,7 @@ TIERS = {
     "system": "set by the setup, the launcher, play.ps1 or tests",
     "debug": "developer diagnostics and workarounds",
 }
-LIVE = {"Restart", "WindowMode", "WindowSize", "Upscale", "ShowFps", "Interpolation", "Volume",
+LIVE = {"Restart", "WindowMode", "WindowSize", "Upscale", "ShowFps", "Interpolation",
         "BattleSpeed", "Prompts", "Colours", "ColourBlind", "AutoSave", "Speech", "SpeechRate", "GameVolume"}
 
 

@@ -192,7 +192,6 @@ inline constexpr Switch VIF_LOG{"SUIKODEN_VIF_LOG", Tier::Debug};
 inline constexpr Switch VOICES{"SUIKODEN_VOICES", Tier::Player};
 inline constexpr Switch VOICES_FILE{"SUIKODEN_VOICES_FILE", Tier::Debug};
 inline constexpr Switch VOICE_VOLUME{"SUIKODEN_VOICE_VOLUME", Tier::Player};
-inline constexpr Switch VOLUME{"SUIKODEN_VOLUME", Tier::Player};
 inline constexpr Switch VRAM_DUMP_AT{"SUIKODEN_VRAM_DUMP_AT", Tier::Debug};
 inline constexpr Switch VRAM_DUMP_DIR{"SUIKODEN_VRAM_DUMP_DIR", Tier::Debug};
 inline constexpr Switch VU1_BLOCKS{"SUIKODEN_VU1_BLOCKS", Tier::Debug};

@@ -130,7 +130,6 @@ namespace
         Upscale,
         ShowFps,
         Interpolation,
-        Volume,
         BattleSpeed,
         Prompts,
         Colours,
@@ -171,12 +170,6 @@ namespace
         return 0;
     }
 
-    float volumeFromEnv()
-    {
-        const char *v = suikodenSwitch(suikoden_switch::VOLUME);
-        return v && v[0] ? std::clamp(float(std::atof(v)) / 100.0f, 0.0f, 1.0f) : 1.0f;
-    }
-
     void buildItems()
     {
         // The model comes from the switch registry (runtime/switches.json, tools/switches.py;
@@ -203,8 +196,6 @@ namespace
                 item.current = suikodenColourBlind();
             else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
-            else if (item.live == Live::Volume)
-                item.current = int(std::lround(volumeFromEnv() * 8.0f)); // 0-8 like the game's bars; nearest level for any percentage
             else if (item.live == Live::BattleSpeed)
                 item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1;
             else if (item.live == Live::GameVolume)
@@ -259,9 +250,6 @@ namespace
             if (suikodenFramegenGeometry())
                 suikodenFramegenSetEnabled(item.current == 1);
             break;
-        case Live::Volume:
-            SetMasterVolume(float(item.current) / 8.0f);
-            break;
         case Live::BattleSpeed:
             suikodenSetBattleSpeed(item.current + 1);
             break;
@@ -315,7 +303,7 @@ namespace
         g_message = writeSetting(item.name, c.value) ? std::string() : std::string("Settings file not written (SUIKODEN_SETTINGS=0?)");
     }
 
-    // Settings with an effect at the window's first frame: window size and volume.
+    // Settings with an effect at the window's first frame: the window size.
     void applyStartup()
     {
         static bool done = false;
@@ -328,8 +316,6 @@ namespace
             if (std::sscanf(v, "%dx%d", &w, &h) == 2 && w > 0 && h > 0)
                 SetWindowSize(w, h);
         }
-        if (suikodenSwitchSet(suikoden_switch::VOLUME))
-            SetMasterVolume(volumeFromEnv());
     }
 
     bool padPressed(int button)

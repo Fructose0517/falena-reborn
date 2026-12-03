@@ -120,14 +120,6 @@
     "readme": "frame interpolation",
     "launcher": {"id": "interp", "advanced": true, "help": "Draws extra pictures between the game's frames on high refresh rate screens. Can show faint lines on some scenery."}
   }},
-  {"name": "SUIKODEN_VOLUME", "tier": "player", "about": "Master volume of the window's sound output (every sound, on top of the three game volumes): 0-8 like the game's bars, stored as a percentage (0-100; older files' 10, 20... still apply as written).", "setting": {
-    "group": "Sound",
-    "label": "Master volume",
-    "choices": [["0", "0"], ["1", "12"], ["2", "25"], ["3", "38"], ["4", "50"], ["5", "62"], ["6", "75"], ["7", "88"], ["8", ""]],
-    "live": "Volume",
-    "readme": "master volume",
-    "launcher": {"id": "volume"}
-  }},
   {"name": "SUIKODEN_MUSIC_VOLUME", "tier": "player", "about": "The game's own BGM Volume bar (Options screen), 0-8, game default 6; in the launcher and the F1 menu, not on the PC Settings page, which sits next to the bars. Kept in settings.ini and applied over the level a memory card brings; moving the bar changes it too (DEVLOG \"Music, effects and voice volumes in PC Settings\").", "setting": {
     "group": "Sound",
     "label": "Music volume",

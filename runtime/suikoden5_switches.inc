@@ -15,7 +15,6 @@
 {"Graphics", "Colour blindness", "SUIKODEN_COLOUR_BLIND", {{"Off", ""}, {"Protanopia", "protan"}, {"Deuteranopia", "deutan"}, {"Tritanopia", "tritan"}}, Live::ColourBlind, nullptr, true},
 {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart, nullptr, true},
 {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On", "geometry"}}, Live::Interpolation, nullptr, true},
-{"Sound", "Master volume", "SUIKODEN_VOLUME", {{"0", "0"}, {"1", "12"}, {"2", "25"}, {"3", "38"}, {"4", "50"}, {"5", "62"}, {"6", "75"}, {"7", "88"}, {"8", ""}}, Live::Volume, nullptr, true},
 {"Sound", "Music volume", "SUIKODEN_MUSIC_VOLUME", {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", ""}, {"7", "7"}, {"8", "8"}}, Live::GameVolume, nullptr, false},
 {"Sound", "Effects volume", "SUIKODEN_SFX_VOLUME", {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", ""}, {"7", "7"}, {"8", "8"}}, Live::GameVolume, nullptr, false},
 {"Sound", "Voice volume", "SUIKODEN_VOICE_VOLUME", {{"0", "0"}, {"1", "1"}, {"2", "2"}, {"3", "3"}, {"4", "4"}, {"5", "5"}, {"6", ""}, {"7", "7"}, {"8", "8"}}, Live::GameVolume, nullptr, false},

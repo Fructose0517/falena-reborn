@@ -234,23 +234,6 @@
       "defaults": {"SUIKODEN_FRAMEGEN": ""}
     },
     {
-      "id": "volume",
-      "label": "Master volume",
-      "group": "Sound",
-      "choices": [
-        {"label": "0", "set": {"SUIKODEN_VOLUME": "0"}},
-        {"label": "1", "set": {"SUIKODEN_VOLUME": "12"}},
-        {"label": "2", "set": {"SUIKODEN_VOLUME": "25"}},
-        {"label": "3", "set": {"SUIKODEN_VOLUME": "38"}},
-        {"label": "4", "set": {"SUIKODEN_VOLUME": "50"}},
-        {"label": "5", "set": {"SUIKODEN_VOLUME": "62"}},
-        {"label": "6", "set": {"SUIKODEN_VOLUME": "75"}},
-        {"label": "7", "set": {"SUIKODEN_VOLUME": "88"}},
-        {"label": "8", "set": {"SUIKODEN_VOLUME": ""}}
-      ],
-      "defaults": {"SUIKODEN_VOLUME": ""}
-    },
-    {
       "id": "musicvol",
       "label": "Music volume",
       "group": "Sound",
