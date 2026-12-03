@@ -10265,7 +10265,7 @@ count-up ~3x sooner, at normal emulation speed; no missing code, nothing broken 
 Not checked: a longer battle (the debug room's battle test froze at x1 too, next section), magic and
 unite attacks, frame-counted waits, sound effects and voices (they fire when the game triggers them).
 
-## Battle freeze at 0x346F94 (2026-12-02, found, fix prepared)
+## Battle freeze at 0x346F94 (2026-12-02/03, fixed)
 
 The debug room's battle test (7:0: Cross starts it; our party at level 30 against three DoReMi
 Elves; Auto) stops at the first critical hit, at x1 as at x3 (`blong-x1-2608` / `-x3-2609`): two
@@ -10279,6 +10279,14 @@ table of 8 addresses at 0x6DAA40, `jr v0`); Ghidra ended that function at the `j
 recompile replaces the generated code the overnight map sweep uses, so it waits for the sweep and
 goes in with what it finds (`private/notes/gap-346f9c/README.txt`). Story battles that take case 1,
 2 or 7 freeze the same way for players until then.
+
+**Applied 2026-12-03**, after the map sweep (which found no other missing code): the 3 ranges in
+`private/config/` and `address-lists/instruction-ranges.csv`, `recompile --update` (added 3
+functions, 4 files changed), 62 Python tests pass, rebuilt. The same battle at x1 and x3
+(`blong-fix-x1-2877` / `-x3-2878`, same steps as before) logs no missing target and the game's
+frame counter keeps going (x1: 1616, 2675, 3801 at the 1st, 20th and 40th capture; before: 1574 at
+all three); the last captures show the battle several rounds later (a party member down, at x3 one
+Elf defeated).
 
 ## Quit game on the PC Settings page (2026-12-02, contributor request)
 
