@@ -8,6 +8,7 @@
 {"Display", "Aspect ratio", "SUIKODEN_WIDESCREEN", {{"16:9", ""}, {"4:3 (original)", "0"}}, Live::Restart, nullptr, true},
 {"Display", "Upscaling", "SUIKODEN_UPSCALE", {{"FSR 1", ""}, {"Bilinear", "bilinear"}}, Live::Upscale, nullptr, true},
 {"Display", "Show frame rate", "SUIKODEN_SHOW_FPS", {{"Off", ""}, {"On", "1"}}, Live::ShowFps, nullptr, true},
+{"Graphics", "Graphics preset", "SUIKODEN_GRAPHICS_PRESET", {{"Enhanced", "", "SUIKODEN_WIDESCREEN=;SUIKODEN_PGS_4X=;SUIKODEN_HD_TEXTURES=;SUIKODEN_FPS60="}, {"Original", "original", "SUIKODEN_WIDESCREEN=0;SUIKODEN_PGS_4X=0;SUIKODEN_HD_TEXTURES=0;SUIKODEN_FPS60="}, {"Smooth", "smooth", "SUIKODEN_WIDESCREEN=;SUIKODEN_PGS_4X=;SUIKODEN_HD_TEXTURES=;SUIKODEN_FPS60=1"}, {"Custom", "custom", nullptr}}, Live::Preset, nullptr, true},
 {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart, nullptr, true},
 {"Graphics", "Picture quality", "SUIKODEN_PGS_SS", {{"High (x16)", ""}, {"Medium (x4)", "4"}, {"Low (x1)", "1"}}, Live::Restart, nullptr, true},
 {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart, nullptr, true},

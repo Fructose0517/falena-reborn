@@ -52,6 +52,7 @@ inline constexpr Switch FRAMEGEN{"SUIKODEN_FRAMEGEN", Tier::Player};
 inline constexpr Switch FRAMEGEN_TEST{"SUIKODEN_FRAMEGEN_TEST", Tier::Debug};
 inline constexpr Switch FULLSCREEN{"SUIKODEN_FULLSCREEN", Tier::Player};
 inline constexpr Switch GAME_UI{"SUIKODEN_GAME_UI", Tier::Debug};
+inline constexpr Switch GRAPHICS_PRESET{"SUIKODEN_GRAPHICS_PRESET", Tier::Player};
 inline constexpr Switch GS_ASYNC{"SUIKODEN_GS_ASYNC", Tier::Debug};
 inline constexpr Switch GS_HISTORY_AT{"SUIKODEN_GS_HISTORY_AT", Tier::Debug};
 inline constexpr Switch GS_PARTIAL_BARRIER{"SUIKODEN_GS_PARTIAL_BARRIER", Tier::Debug};

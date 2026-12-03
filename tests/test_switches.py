@@ -119,6 +119,15 @@ class SwitchRegistryTest(unittest.TestCase):
         bad = [(n, v) for n, v in pairs if n not in values or v not in values[n]]
         self.assertEqual(bad, [], "setup presets must use player settings and their choice values")
 
+    def test_graphics_preset_matches_the_setup_window(self):
+        # PC Settings > Graphics preset and the setup window's presets must write the same values.
+        preset = next(e for e in registry() if e["name"] == "SUIKODEN_GRAPHICS_PRESET")["setting"]["presets"]
+        source = (ROOT / "launcher" / "FalenaSetup" / "SettingsIni.cs").read_text(encoding="utf-8")
+        blocks = dict(re.findall(r'(Preset\.\w+|_) => new Dictionary<string, string>\s*\{(.*?)\}', source, re.S))
+        setup = {key: dict(re.findall(r'\["(SUIKODEN_[A-Z0-9_]+)"\]\s*=\s*"([^"]*)"', blocks[block]))
+                 for key, block in (("original", "Preset.Original"), ("smooth", "Preset.Smooth"), ("", "_"))}
+        self.assertEqual(preset, setup)
+
     def test_setup_and_play_scripts_use_no_debug_switch(self):
         # Player builds read debug switches as unset (FALENA_DEV), so nothing players run may rely on one.
         tiers = {e["name"]: e["tier"] for e in registry()}

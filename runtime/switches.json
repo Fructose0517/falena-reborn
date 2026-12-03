@@ -64,6 +64,15 @@
     "readme": "frame-rate counter",
     "launcher": {"id": "show_fps"}
   }},
+  {"name": "SUIKODEN_GRAPHICS_PRESET", "tier": "player", "about": "Picture preset, as in the setup window: sets Aspect ratio, Rendering resolution, HD textures and Frame rate together; Custom when they match no preset. Not a settings.ini line itself (DEVLOG \"Graphics preset\").", "setting": {
+    "group": "Graphics",
+    "label": "Graphics preset",
+    "choices": [["Enhanced", ""], ["Original", "original"], ["Smooth", "smooth"], ["Custom", "custom"]],
+    "live": "Preset",
+    "presets": {"": {"SUIKODEN_WIDESCREEN": "", "SUIKODEN_PGS_4X": "", "SUIKODEN_HD_TEXTURES": "", "SUIKODEN_FPS60": ""}, "original": {"SUIKODEN_WIDESCREEN": "0", "SUIKODEN_PGS_4X": "0", "SUIKODEN_HD_TEXTURES": "0", "SUIKODEN_FPS60": ""}, "smooth": {"SUIKODEN_WIDESCREEN": "", "SUIKODEN_PGS_4X": "", "SUIKODEN_HD_TEXTURES": "", "SUIKODEN_FPS60": "1"}},
+    "readme": "graphics preset",
+    "launcher": {"id": "graphics_preset", "help": "Original: the PS2's picture (4:3, its textures, 30 fps). Enhanced: 16:9, 4x, HD textures. Smooth: Enhanced at 60 fps."}
+  }},
   {"name": "SUIKODEN_PGS_4X", "tier": "player", "about": "Internal resolution of the GPU renderer (DEVLOG \"4x output\").", "setting": {
     "group": "Graphics",
     "label": "Rendering resolution",

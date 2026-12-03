@@ -33,7 +33,10 @@ TIERS = {
     "debug": "developer diagnostics and workarounds",
 }
 LIVE = {"Restart", "WindowMode", "WindowSize", "Upscale", "ShowFps", "Interpolation",
-        "BattleSpeed", "Prompts", "Colours", "ColourBlind", "AutoSave", "Speech", "SpeechRate", "GameVolume"}
+        "BattleSpeed", "Prompts", "Colours", "ColourBlind", "AutoSave", "Speech", "SpeechRate", "GameVolume", "Preset"}
+# A "Preset" setting (Graphics preset) writes other player settings instead of its own line: "presets"
+# maps each choice value to {switch: value}; the one choice without an entry is "Custom", shown when
+# the members match no preset (runtime/suikoden5_menu.cpp).
 
 
 def load() -> dict:
@@ -71,6 +74,23 @@ def validate(reg: dict) -> list[str]:
                 errors.append(f"{name}: page is true or false")
             if "launcher" in s and s.get("requires"):
                 errors.append(f"{name}: a switch that needs another one is not offered in the launcher")
+            if (s.get("live") == "Preset") != ("presets" in s):
+                errors.append(f"{name}: a Preset setting has presets, and only it")
+    choices = {e["name"]: {c[1] for c in e["setting"]["choices"]} for e in reg["switches"] if e.get("setting")}
+    for e in reg["switches"]:
+        presets = e.get("setting", {}).get("presets")
+        if not presets:
+            continue
+        values = [c[1] for c in e["setting"]["choices"]]
+        if len([v for v in values if v not in presets]) != 1 or any(v not in values for v in presets):
+            errors.append(f"{e['name']}: every choice but one (Custom) needs a preset")
+        members = {tuple(sorted(m)) for m in presets.values()}
+        if len(members) != 1:
+            errors.append(f"{e['name']}: every preset sets the same switches")
+        for preset in presets.values():
+            for member, value in preset.items():
+                if member not in choices or value not in choices[member]:
+                    errors.append(f"{e['name']}: {member}={value!r} is not a player setting's choice")
     return errors
 
 
@@ -87,7 +107,15 @@ def render_inc(reg: dict) -> str:
         s = e.get("setting")
         if not s:
             continue
-        choices = ", ".join(f"{{{c_string(label)}, {c_string(value)}}}" for label, value in s["choices"])
+        presets = s.get("presets", {})
+
+        def sets(value):
+            if not presets:
+                return ""
+            if value not in presets:
+                return ", nullptr"
+            return ", " + c_string(";".join(f"{k}={v}" for k, v in presets[value].items()))
+        choices = ", ".join(f"{{{c_string(label)}, {c_string(value)}{sets(value)}}}" for label, value in s["choices"])
         requires = c_string(s["requires"]) if s.get("requires") else "nullptr"
         page = "true" if s.get("page", True) else "false"
         lines.append(f"{{{c_string(s['group'])}, {c_string(s['label'])}, {c_string(e['name'])}, {{{choices}}}, "
@@ -123,8 +151,13 @@ def launcher_settings(reg: dict) -> list[dict]:
             item["help"] = lau["help"]
         if lau.get("advanced"):
             item["advanced"] = True
-        item["choices"] = [{"label": label, "set": {e["name"]: value}} for label, value in s["choices"]]
-        item["defaults"] = {e["name"]: ""}
+        if "presets" in s:  # the launcher sets the members; "Custom" is no choice there
+            item["choices"] = [{"label": label, "set": dict(s["presets"][value])}
+                               for label, value in s["choices"] if value in s["presets"]]
+            item["defaults"] = {k: "" for k in s["presets"][""]}
+        else:
+            item["choices"] = [{"label": label, "set": {e["name"]: value}} for label, value in s["choices"]]
+            item["defaults"] = {e["name"]: ""}
         out.append(item)
     return out
 
@@ -164,6 +197,9 @@ def render_doc(reg: dict) -> str:
                 place = f"{s['group']} > {s['label']}" + (f" (with `{s['requires']}=1`)" if s.get("requires") else "")
                 if s.get("page") is False:
                     place += " (launcher and F1 menu; not on the PC Settings page)"
+                if s.get("presets"):
+                    values = ", ".join(f"{label} ({', '.join(f'`{k}={v}`' for k, v in s['presets'][value].items()) or 'defaults'})"
+                                       if value in s["presets"] else f"{label} (none of these)" for label, value in s["choices"])
                 out.append(f"| `{e['name']}` | {place} | {values} | {e['about']} |")
         else:
             out += ["| Switch | About |", "| --- | --- |"]

@@ -156,6 +156,47 @@
       "defaults": {"SUIKODEN_SHOW_FPS": ""}
     },
     {
+      "id": "graphics_preset",
+      "label": "Graphics preset",
+      "group": "Graphics",
+      "help": "Original: the PS2's picture (4:3, its textures, 30 fps). Enhanced: 16:9, 4x, HD textures. Smooth: Enhanced at 60 fps.",
+      "choices": [
+        {
+          "label": "Enhanced",
+          "set": {
+            "SUIKODEN_WIDESCREEN": "",
+            "SUIKODEN_PGS_4X": "",
+            "SUIKODEN_HD_TEXTURES": "",
+            "SUIKODEN_FPS60": ""
+          }
+        },
+        {
+          "label": "Original",
+          "set": {
+            "SUIKODEN_WIDESCREEN": "0",
+            "SUIKODEN_PGS_4X": "0",
+            "SUIKODEN_HD_TEXTURES": "0",
+            "SUIKODEN_FPS60": ""
+          }
+        },
+        {
+          "label": "Smooth",
+          "set": {
+            "SUIKODEN_WIDESCREEN": "",
+            "SUIKODEN_PGS_4X": "",
+            "SUIKODEN_HD_TEXTURES": "",
+            "SUIKODEN_FPS60": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "SUIKODEN_WIDESCREEN": "",
+        "SUIKODEN_PGS_4X": "",
+        "SUIKODEN_HD_TEXTURES": "",
+        "SUIKODEN_FPS60": ""
+      }
+    },
+    {
       "id": "resolution",
       "label": "Rendering resolution",
       "group": "Graphics",

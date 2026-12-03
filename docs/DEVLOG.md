@@ -10502,3 +10502,26 @@ Checked by the user on the lane build started as players start it (disc image, t
 with Battle speed x3, no debug switch): no Runtime Debugger at start, F1 opens only our menu and it
 scrolls; a battle at x2/x3 kept the music at its normal speed and pitch (`play-lane`, scratch log).
 F3 in a player build not checked (no player build made).
+
+## Graphics preset (2026-12-03, user request)
+
+The user asked for graphics presets as an option. Proposal accepted: PC Settings > Graphics >
+*Graphics preset* with the setup window's three presets (`launcher/FalenaSetup/SettingsIni.cs`):
+Original (4:3, 2x, the game's textures, 30 fps), Enhanced (the defaults: 16:9, 4x, HD textures) and
+Smooth (Enhanced at 60 fps), plus Custom; Picture quality (how strong the PC is) stays separate.
+
+- **Registry** (`runtime/switches.json`, `tools/switches.py`): `SUIKODEN_GRAPHICS_PRESET` with
+  `"live": "Preset"` and `presets` (choice value -> {switch: value}); the one choice without a preset
+  is Custom. The generator checks every preset names player settings and their choice values, writes
+  each choice's `NAME=value;...` into the PC Settings model, and gives the launcher multi-key choices
+  (Custom left out). `tests/test_switches.py` checks the presets equal the setup window's.
+- **Model** (`runtime/suikoden5_menu.cpp`): choosing a preset sets each member item and applies it
+  through its own path (settings.ini line, restart mark); the preset writes no line of its own. Its
+  value follows the members after every change (`syncPresets`), Custom when they match none; cycling
+  skips Custom. The PC Settings page and the F1 menu get the row from the model.
+- **Checked** (`preset-page-2928..2930`, lane build, `field-savepoint` loaded with
+  `SUIKODEN_STATE_ANY_BUILD=1` after today's recompiles, an empty temporary settings file): the row
+  reads Enhanced; Right turns it to Original, Aspect ratio 4:3 and Rendering resolution 2x marked for
+  the next start; setting the resolution back to 4x turns the preset to Custom; settings.ini then
+  holds `SUIKODEN_WIDESCREEN=0` and `SUIKODEN_HD_TEXTURES=0`. Launcher manifest: schema check 0
+  errors. Not checked: the launcher itself, a restart with a preset.

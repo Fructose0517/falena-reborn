@@ -83,7 +83,9 @@ startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry". A player s
 everywhere at once (PC Settings page, F1 menu, launcher) only through the registry: a new option
 goes there with a `launcher` block (`"page": false` keeps one off the PC Settings page when the
 game's own Options screen already has it: the music, effects and voice volumes). The music, effects and voice volumes are the game's own Options
-values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`.
+values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`. A `"live": "Preset"`
+setting (Graphics preset) writes other settings: its `presets` map each choice to their values, and
+its own value follows them, Custom when they match none (DEVLOG "Graphics preset").
 
 ## Development builds and debugging
 

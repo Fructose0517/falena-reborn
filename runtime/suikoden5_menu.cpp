@@ -120,6 +120,7 @@ namespace
     {
         const char *label;
         const char *value; // written to the settings file; "" = the default (line removed)
+        const char *sets = nullptr; // a Preset's choice: "NAME=value;..." it writes (nullptr: Custom)
     };
 
     enum class Live
@@ -138,6 +139,7 @@ namespace
         Speech,
         SpeechRate,
         GameVolume, // the game's BGM, SFX and Voice bars (runtime/suikoden5_options_page.cpp)
+        Preset,     // writes other settings (Graphics preset); its value follows them (DEVLOG "Graphics preset")
     };
 
     struct Item
@@ -168,6 +170,78 @@ namespace
             if (item.choices[i].value[0] == 0)
                 return int(i); // unset or unknown: the default
         return 0;
+    }
+
+    Item *itemNamed(const std::string &name)
+    {
+        for (Item &item : g_items)
+            if (name == item.name)
+                return &item;
+        return nullptr;
+    }
+
+    // A Preset choice's "NAME=value;NAME=value" pairs.
+    std::vector<std::pair<std::string, std::string>> presetPairs(const char *sets)
+    {
+        std::vector<std::pair<std::string, std::string>> pairs;
+        std::string all = sets ? sets : "";
+        size_t start = 0;
+        while (start < all.size())
+        {
+            size_t end = all.find(';', start);
+            if (end == std::string::npos)
+                end = all.size();
+            const std::string pair = all.substr(start, end - start);
+            const size_t eq = pair.find('=');
+            if (eq != std::string::npos)
+                pairs.emplace_back(pair.substr(0, eq), pair.substr(eq + 1));
+            start = end + 1;
+        }
+        return pairs;
+    }
+
+    // A Preset's value follows its members: the first preset whose values they all have, else Custom.
+    void syncPresets(bool atStart = false)
+    {
+        for (Item &preset : g_items)
+        {
+            if (preset.live != Live::Preset)
+                continue;
+            int found = -1, custom = 0;
+            for (size_t c = 0; c < preset.choices.size(); ++c)
+            {
+                if (!preset.choices[c].sets)
+                {
+                    custom = int(c);
+                    continue;
+                }
+                bool all = true;
+                for (const auto &[name, value] : presetPairs(preset.choices[c].sets))
+                {
+                    const Item *member = itemNamed(name);
+                    all = all && member && value == member->choices[size_t(member->current)].value;
+                }
+                if (all && found < 0)
+                    found = int(c);
+            }
+            preset.current = found >= 0 ? found : custom;
+            if (atStart)
+                preset.atStart = preset.current;
+        }
+    }
+
+    // The next choice in that direction; a Preset skips Custom, which only shows a mix.
+    int stepChoice(const Item &item, int step)
+    {
+        const int n = int(item.choices.size());
+        int c = item.current;
+        for (int tries = 0; tries < n; ++tries)
+        {
+            c = (c + step + n) % n;
+            if (item.live != Live::Preset || item.choices[size_t(c)].sets)
+                return c;
+        }
+        return item.current;
     }
 
     void buildItems()
@@ -203,11 +277,12 @@ namespace
                     if (name == item.name)
                         item.current = level;
         }
+        syncPresets(true);
     }
 
     bool needsRestart(const Item &item)
     {
-        if (item.live == Live::Restart)
+        if (item.live == Live::Restart || item.live == Live::Preset) // the preset's members are all restart settings
             return true;
         // Interpolation is live only when the game started with the geometry mode.
         return item.live == Live::Interpolation && !suikodenFramegenGeometry();
@@ -264,6 +339,7 @@ namespace
             break;
         case Live::GameVolume:
         case Live::Restart:
+        case Live::Preset:
             break;
         }
     }
@@ -289,6 +365,26 @@ namespace
     void apply(Item &item, bool windowThread = true)
     {
         const Choice &c = item.choices[size_t(item.current)];
+        if (item.live == Live::Preset)
+        {
+            // Each member takes the preset's value through its own path (settings file, live part).
+            std::string message;
+            for (const auto &[name, value] : presetPairs(c.sets))
+            {
+                Item *member = itemNamed(name);
+                if (!member)
+                    continue;
+                for (size_t k = 0; k < member->choices.size(); ++k)
+                    if (value == member->choices[k].value)
+                        member->current = int(k);
+                apply(*member, windowThread);
+                if (!g_message.empty())
+                    message = g_message;
+            }
+            g_message = message;
+            syncPresets();
+            return;
+        }
         // The battle speed is one atomic, set at once on either thread: the page's value label reads
         // it back (L2 changes it too), and a queued change was undone by that read before the
         // window thread ran (contributor report: several presses to change the value).
@@ -301,6 +397,7 @@ namespace
         else
             g_pendingLive.push_back(int(&item - g_items.data()));
         g_message = writeSetting(item.name, c.value) ? std::string() : std::string("Settings file not written (SUIKODEN_SETTINGS=0?)");
+        syncPresets();
     }
 
     // Settings with an effect at the window's first frame: the window size.
@@ -524,8 +621,7 @@ void suikodenMenuFrame(int width, int height)
     {
         std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
         Item &item = g_items[size_t(g_cursor)];
-        const int n = int(item.choices.size());
-        item.current = (item.current + step + n) % n;
+        item.current = stepChoice(item, step);
         apply(item);
     }
     draw(width, height);
@@ -629,7 +725,7 @@ void suikodenSettingChange(int i, int step)
                 item.current = c;
     }
     else
-        item.current = (item.current + step + n) % n;
+        item.current = stepChoice(item, step);
     apply(item, false);
 }
 
