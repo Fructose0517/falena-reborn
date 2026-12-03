@@ -10005,7 +10005,7 @@ Ranryou, Elmerark, Shevata, Lino en. Other debug screens (CHARA(Hi), the charact
 lists) still show Japanese as Latin-1 letters.
 
 
-## Map sweep (2026-12-02, started)
+## Map sweep (2026-12-02/03)
 
 `tools/map-sweep.sh [-B] [AREA[:MAP]]...` warps to every map of the MAP test (266 maps in 60 areas,
 `runtime/debugroom-map-names.tsv`), one `tools/probe.sh --warp` run per map (`sweep-A-M-<NN>`), and
@@ -10017,7 +10017,19 @@ a fixed 15 s for the load, two captures.
 
 Pilot: `map-sweep-01` (1:0 Sol-Falena city outside, 9:4 Godwin castle arena basement, 32:0 Lordlake
 outside 1) and `map-sweep-02` (33:0 Withered Forest): all ok at 29.97 flips/s, no missing code.
-The arena basement is late-game content not run before. The full sweep is planned overnight.
+The arena basement is late-game content not run before.
+
+**Full sweep** (`map-sweep-03`, 23:00 to 03:54, about 64 s per map as estimated): **265 of 266 maps
+ok**, no missing translated function and no unhandled RPC anywhere, the debug room opened every
+time. The one failure is 46:3 (Nirva isle, "3-ship test", `sweep-46-3-2780`): the load starts, the
+picture goes black and flips stop for good (0.00 flips/s from 2 s after the selection, frame
+counter stuck). A rerun with `--ee --iop --cd-log` freezes the same way (`sweep-46-3-rerun-2876`):
+the disc reads end, DMA and GIF counters stop, and the game thread loops in `0x169D50`, a walk of a
+circular list (head at `[0x6EAFC4]+0x3C`) that calls a callback (`jalr s3`) for each node and stops
+at the head or when the callback returns non-zero: the walk never returns to the head, so the list
+is broken or the callback never answers. Not investigated further: it is a developer test map
+(the other ship maps of area 59 and the rest of area 46 load), and no PCSX2 reference of it exists
+yet; ROADMAP Known issues.
 
 ## 60 fps: animations twice as fast (2026-12-02, user report)
 
