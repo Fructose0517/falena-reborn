@@ -63,7 +63,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (168): developer diagnostics and workarounds
+## Debug (169): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -235,3 +235,4 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_WINDOW_GPU_STATS` | SUIKODEN_WINDOW_GPU_STATS=1: every two seconds, [WINGPU] window redraws per second, the GPU time of the picture draw (OpenGL timer queries) and EASU passes run or kept (runtime/suikoden5_upscale.cpp). |
 | `SUIKODEN_WINDOW_POS` | SUIKODEN_WINDOW_POS=X,Y or second: the window opens there (second: the first screen after the main one) without taking the focus; tools/probe.sh sets second (tools/cmake/runtime-integration.cmake). |
 | `SUIKODEN_WINDOW_SHOT` | SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp) |
+| `SUIKODEN_WINDOW_WAIT` | raylib: the window keeps raylib's 240 FPS cap, which spins at the end of each wait (DEVLOG "Window thread: no busy wait") (tools/cmake/runtime-integration.cmake). |

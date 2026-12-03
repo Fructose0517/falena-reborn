@@ -110,9 +110,16 @@ function(suikoden_attach_generated_code)
     suikoden_replace_once(runtime
         "        SetConfigFlags(FLAG_WINDOW_RESIZABLE);\n"
         "        SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);\n")
+    # The 240 FPS cap is ours (suikodenWindowFrameCap, runtime/suikoden5_profiler.cpp): raylib's
+    # cap slept part of each frame and spun the rest (SUPPORT_PARTIALBUSY_WAIT_LOOP), ~25% of a core
+    # on a 240 Hz monitor (DEVLOG "Window thread: no busy wait"). SUIKODEN_WINDOW_WAIT=raylib keeps
+    # raylib's cap.
     suikoden_replace_once(runtime
         "        SetTargetFPS(60);\n"
-        "        SetTargetFPS(240);\n")
+        "        {\n            const char *suikodenWait = suikodenSwitch(suikoden_switch::WINDOW_WAIT);\n            SetTargetFPS(suikodenWait && std::string(suikodenWait) == \"raylib\" ? 240 : 0);\n        }\n")
+    suikoden_replace_once(runtime
+        "        EndDrawing();\n\n        if (WindowShouldClose())\n"
+        "        EndDrawing();\n        {\n            void suikodenWindowFrameCap();\n            suikodenWindowFrameCap();\n        }\n\n        if (WindowShouldClose())\n")
     # Display aspect (DEVLOG "Display aspect and widescreen"). The game draws a 640x448
     # frame for a 4:3 television, but the window scaled it with square pixels (1.43:1,
     # about 7% too wide). It is now shown at 4:3, or 16:9 with SUIKODEN_WIDESCREEN=1;

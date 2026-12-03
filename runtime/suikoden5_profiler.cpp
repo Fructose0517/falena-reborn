@@ -342,3 +342,51 @@ void suikodenShowWindowNoActivate(void *hwnd)
     ShowWindow(static_cast<HWND>(hwnd), SW_SHOWNOACTIVATE);
 }
 #endif
+
+#ifdef _WIN32
+// The window's 240 FPS cap (tools/cmake/runtime-integration.cmake; DEVLOG "Window thread: no busy
+// wait"): after each redraw, sleep until 1/240 s after the previous frame's start on a
+// high-resolution waitable timer (Windows 10 1803+; plain Sleep with 1 ms timer resolution
+// before that). vsync paces the window first; the cap only bounds CPU use if a driver ignores the
+// vsync hint. raylib's cap spun the end of every wait.
+void suikodenWindowFrameCap()
+{
+    static const bool raylibCap = [] {
+        const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
+        return v && std::string(v) == "raylib";
+    }();
+    if (raylibCap)
+        return;
+    static LARGE_INTEGER frequency{};
+    static LONGLONG next = 0;
+    static HANDLE timer = [] {
+        HANDLE h = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
+        if (!h)
+            timeBeginPeriod(1);
+        return h;
+    }();
+    if (frequency.QuadPart == 0)
+        QueryPerformanceFrequency(&frequency);
+    const LONGLONG period = frequency.QuadPart / 240;
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    if (next == 0 || now.QuadPart - next > period) // first frame, or a long frame: no catching up
+        next = now.QuadPart;
+    next += period;
+    const LONGLONG remaining = next - now.QuadPart;
+    if (remaining <= 0)
+        return;
+    const LONGLONG hundredNs = remaining * 10000000 / frequency.QuadPart;
+    if (timer)
+    {
+        LARGE_INTEGER due;
+        due.QuadPart = -hundredNs; // relative
+        if (SetWaitableTimer(timer, &due, 0, nullptr, nullptr, FALSE))
+        {
+            WaitForSingleObject(timer, INFINITE);
+            return;
+        }
+    }
+    Sleep(DWORD(hundredNs / 10000));
+}
+#endif

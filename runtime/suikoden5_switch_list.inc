@@ -213,4 +213,5 @@ inline constexpr Switch WINDOW_GPU_STATS{"SUIKODEN_WINDOW_GPU_STATS", Tier::Debu
 inline constexpr Switch WINDOW_POS{"SUIKODEN_WINDOW_POS", Tier::Debug};
 inline constexpr Switch WINDOW_SHOT{"SUIKODEN_WINDOW_SHOT", Tier::Debug};
 inline constexpr Switch WINDOW_SIZE{"SUIKODEN_WINDOW_SIZE", Tier::Player};
+inline constexpr Switch WINDOW_WAIT{"SUIKODEN_WINDOW_WAIT", Tier::Debug};
 inline constexpr Alias kAliases[] = {{nullptr, nullptr}};

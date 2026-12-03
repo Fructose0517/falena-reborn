@@ -975,8 +975,17 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         // In-between picture k of n is shown from (k + 1) / (n + 1) of the frame's time; n follows
         // the window's refresh rate (1 at 120/144 Hz, 3 at 240 Hz) and what the thread can afford.
         {
-            const int monitor = GetCurrentMonitor();
-            const int hz = monitor >= 0 ? GetMonitorRefreshRate(monitor) : 0;
+            // The monitor and its refresh rate, asked once a second: GetMonitorRefreshRate is an
+            // EnumDisplaySettings call, ~12% of the window thread when asked on every redraw at
+            // 240 Hz (busywait-240-ours-3004; DEVLOG "Window thread: no busy wait").
+            static int hz = 0;
+            static double hzCheckedAt = -1.0;
+            if (hzCheckedAt < 0.0 || nowSeconds() - hzCheckedAt >= 1.0)
+            {
+                hzCheckedAt = nowSeconds();
+                const int monitor = GetCurrentMonitor();
+                hz = monitor >= 0 ? GetMonitorRefreshRate(monitor) : 0;
+            }
             const double gameHz = oldPacing() ? 1.0 / std::max(1.0 / 240.0, g_fg.interval)
                                              : 1.0 / g_fg.period; // nominal: steady while the game slows
             suikodenPgsSetInterpolationCount(hz > 0 ? int(std::lround(hz / gameHz)) - 1 : 1);

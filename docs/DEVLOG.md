@@ -10719,3 +10719,42 @@ audience's slow shot (`audience-callers-2999`, `-3000`):
 No single item is large enough. Reaching 60 there needs about 20% less work on this thread: moving
 the IOP to its own thread, or cheaper scheduler checkpoints. Both are upstream PS2Recomp core
 changes, not attempted yet.
+
+## Window thread: no busy wait (2026-12-03)
+
+On a monitor above ~120 Hz the window thread spun in raylib's 240 FPS cap: `SetTargetFPS(240)`
+sleeps part of each wait and spins the rest (`SUPPORT_PARTIALBUSY_WAIT_LOOP`). At 60 Hz the vsync
+swap waits longer than the cap, so nothing spins (`busywait-before-3001`, `busywait-after-3002`:
+60 redraws/s, 59.9 game frames/s, the same on the second screen).
+
+**Change.**
+- raylib's cap is off (`SetTargetFPS(0)`, `tools/cmake/runtime-integration.cmake`).
+- After each redraw `suikodenWindowFrameCap` (`runtime/suikoden5_profiler.cpp`) sleeps until 1/240 s
+  after the previous frame's start, on a high-resolution waitable timer (Windows 10 1803+; `Sleep`
+  with 1 ms timer resolution before). It never catches up after a long frame. vsync still paces
+  the window; the cap only bounds CPU use if a driver ignores the vsync hint.
+- `SUIKODEN_WINDOW_WAIT=raylib` (debug) keeps raylib's cap.
+
+**Measured on the 240 Hz main screen** (user agreed to the window there; field-savepoint, 60 fps
+mode with frame interpolation, walking):
+
+| | raylib's cap (`busywait-240-raylib-3003`) | ours (`busywait-240-ours-3004`) |
+|---|---|---|
+| Window redraws/s | 229-231 | 236-240 |
+| Pictures shown/s (with in-between) | 194-196 | 204-215 |
+| Window thread spinning (`QueryPerformanceCounter`, `glfwGetTime`) | ~11% | ~0% |
+| Window thread busy | 34.7% | 31.7% |
+
+**Refresh rate asked once a second.** Frame interpolation asked for the current monitor and its
+refresh rate on every redraw (`GetMonitorRefreshRate` is an `EnumDisplaySettings` call, ~12% of
+the window thread at 240 Hz). It now asks once a second (`runtime/suikoden5_framegen.cpp`). After:
+no `EnumDisplaySettings` in the profile, 231-236 redraws/s (`busywait-240-cache-3005`).
+
+**Still on the window thread** (~32% busy at 240 Hz with 60 game frames/s), for each new frame:
+- `suikodenPgsTakeFrame` copies the whole picture (18 MB at 4x) out of the renderer (`memcpy`,
+  shown as `_NLG_Return2`, 10-20% of the thread).
+- A loop sets the alpha byte of every pixel.
+- An upload follows.
+
+Uploading from the renderer's buffer and ignoring alpha on the GPU (texture swizzle) would remove
+the first two; not done yet.
