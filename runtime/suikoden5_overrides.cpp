@@ -43,6 +43,9 @@ namespace ps2x::iop::detail
 // Opt-in 60 fps (SUIKODEN_FPS60=1): read by the generated walk-speed constant at
 // 0x247664 (tools/project.py fix_fps60_walk_speed).
 int g_suikodenFps60 = 0;
+extern std::atomic<uint64_t> g_suikodenBattleFlip; // runtime/suikoden5_overlays.cpp (battle overlay last called)
+extern std::atomic<uint64_t> g_suikodenFlipCount;  // game frames shown
+int suikodenBattleSpeed();                          // runtime/suikoden5_turbo.cpp: 1, 2 or 3
 // Start level of a screen fade-out (generated code at 0x2388D4, tools/project.py fix_fade_restart;
 // DEVLOG "Black flashes at scene changes"). The game stores 0 (clear); when the screen is already
 // fully faded out (level 255.0f at 0x799348) by a previous fade-out (step at 0x799358 positive),
@@ -327,6 +330,33 @@ namespace
     PS2Runtime::RecompiledFunction g_animAddTimeOriginal = nullptr;
     PS2Runtime::RecompiledFunction g_animTailAddTimeOriginal = nullptr;
 
+    // Battle speed (DEVLOG "Battle speed from the game's own clock"; Battle speed setting, L2 in
+    // battle): during a battle the game's frame-time getter 0x2318C0 (the measured time of the last
+    // frame, gp+0x3EC8, or 1/30 when the byte at 0x923196 is set; the only reader of gp+0x3EC8
+    // besides the main loop 0x2317C0 that writes it) returns x2 or x3 that, so everything the
+    // battle times by it runs that much faster while the emulated PS2 keeps its normal speed: the
+    // same speed-up on any PC, sound at its normal speed.
+    bool inBattleNow()
+    {
+        const uint64_t seen = g_suikodenBattleFlip.load(std::memory_order_relaxed);
+        return seen != 0u && g_suikodenFlipCount.load(std::memory_order_relaxed) < seen + 30u;
+    }
+    constexpr uint32_t kFrameTimeGetter = 0x002318C0u;
+    void frameTimeGetterOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
+    {
+        float dt = 1.0f / 30.0f;
+        if (rdram[0x923196u] == 0u)
+            std::memcpy(&dt, rdram + getRegU32(ctx, 28) + 0x3EC8u, sizeof(dt));
+        if (inBattleNow())
+        {
+            const int speed = suikodenBattleSpeed();
+            if (speed > 1)
+                dt *= float(speed > 3 ? 3 : speed);
+        }
+        ctx->f[0] = dt;
+        ctx->pc = getRegU32(ctx, 31);
+    }
+
     bool halveThirtiethStep(R5900Context *ctx)
     {
         uint32_t bits = 0;
@@ -419,6 +449,10 @@ namespace
         {
             runtime.replaceFunction(kSetFrameInterval, &setFrameIntervalOverride);
             runtime.replaceFunction(kVBlankCount, &vblankCountOverride);
+        }
+        runtime.replaceFunction(kFrameTimeGetter, &frameTimeGetterOverride); // battle speed
+        if (fps60Enabled())
+        {
             if (!g_animAddTimeOriginal)
                 g_animAddTimeOriginal = runtime.lookupFunction(kAnimAddTime);
             if (g_animAddTimeOriginal)

@@ -69,9 +69,10 @@ namespace
 #endif
     }
 
-    // Battle speed (DEVLOG "Battle speed"): x1, x2 or x3 in battles, changed with L2 there,
-    // remembered in settings.ini (SUIKODEN_BATTLE_SPEED). Sound keeps its pitch; the audio output
-    // drops what it cannot play (user decision).
+    // Battle speed (DEVLOG "Battle speed", "Battle speed from the game's own clock"): x1, x2 or x3
+    // in battles, changed with L2 there, remembered in settings.ini (SUIKODEN_BATTLE_SPEED). It
+    // scales the game's battle clock (runtime/suikoden5_overrides.cpp, frame-time getter 0x2318C0),
+    // not the emulation speed.
     std::atomic<int> g_battleSpeed{[] {
         const char *v = suikodenSwitch(suikoden_switch::BATTLE_SPEED);
         const int n = v && v[0] ? std::atoi(v) : 1;
@@ -136,10 +137,6 @@ namespace
                 speed = speed > turbo ? speed : turbo;
             }
         }
-        // Battle speed: not "fast" (the sound is not muted).
-        const int battle = g_battleSpeed.load(std::memory_order_relaxed);
-        if (battle > 1 && inBattle())
-            speed = speed > battle ? speed : battle;
         if (g_skip.skipping)
         {
             fast = true;
@@ -588,49 +585,6 @@ void suikodenBattleHintDraw(float x, float y, float width, float height)
 {
     drawHintIcon(x, y, width, height);
     windowShot();
-}
-
-// Divisor (16.16 fixed point) of the EE cycles given to the IOP (tools/cmake/runtime-integration.cmake,
-// PS2Runtime::advanceIopEeCycles; EE thread): while the battle speed is raised in a battle, the
-// emulated speed actually reached (EE cycles per host second against the EE clock, measured over
-// ~0.1 s windows), so the sound side runs at real time; 1.0 otherwise.
-// SUIKODEN_BATTLE_SOUND_SYNC=1 keeps it on the game clock (the first behaviour).
-uint64_t suikodenIopCycleDivisorQ16(uint64_t eeCycles)
-{
-    constexpr uint64_t kOne = 65536u;
-    static const bool keep = [] { const char *v = suikodenSwitch(suikoden_switch::BATTLE_SOUND_SYNC); return v && v[0] == '1'; }();
-    static uint64_t divisor = kOne, windowCycles = 0u, checkEvery = 0u;
-    static std::chrono::steady_clock::time_point windowStart{};
-    const int battle = g_battleSpeed.load(std::memory_order_relaxed);
-    if (keep || battle <= 1 || !inBattle())
-    {
-        divisor = kOne;
-        windowCycles = 0u;
-        return kOne;
-    }
-    windowCycles += eeCycles;
-    checkEvery += eeCycles;
-    if (checkEvery < (1u << 20)) // read the clock about every million EE cycles
-        return divisor;
-    checkEvery = 0u;
-    const auto now = std::chrono::steady_clock::now();
-    if (windowStart.time_since_epoch().count() == 0 || windowCycles == 0u)
-    {
-        windowStart = now;
-        windowCycles = 0u;
-        return divisor;
-    }
-    const double seconds = std::chrono::duration<double>(now - windowStart).count();
-    if (seconds < 0.1)
-        return divisor;
-    constexpr double kEeHz = 294912000.0;
-    const double reached = std::clamp(double(windowCycles) / seconds / kEeHz, 1.0, double(battle));
-    // Smoothed, so the sound's speed does not wobble between windows.
-    const double next = 0.7 * double(divisor) / double(kOne) + 0.3 * reached;
-    divisor = uint64_t(next * double(kOne));
-    windowStart = now;
-    windowCycles = 0u;
-    return divisor;
 }
 
 // Settings model (runtime/suikoden5_menu.cpp: the PC Settings page and the debug overlay).

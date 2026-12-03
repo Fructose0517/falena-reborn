@@ -76,13 +76,6 @@ function(suikoden_attach_generated_code)
     suikoden_replace_once(runtime
         "        const char *asyncSetting = std::getenv(\"PS2X_GS_ASYNC\");\n        if (!asyncSetting || asyncSetting[0] != '0')\n"
         "        const char *asyncSetting = \"0\"; // Falena Reborn: keep our GS worker (tools/cmake/runtime-integration.cmake)\n        if (!asyncSetting || asyncSetting[0] != '0')\n")
-    # Battle speed (runtime/suikoden5_turbo.cpp, DEVLOG "Battle speed"): the IOP (sound drivers,
-    # SPU2, music streaming) runs at real time while the game runs 2-3x faster, so music, effects
-    # and voices keep their normal speed: it gets EE cycles divided by the speed actually reached
-    # (measured against host time; dividing by the nominal x3 starved the sound at ~2.35x).
-    suikoden_replace_once(runtime
-        "    m_iopSubsystem->runEeCycles(eeCycles);\n"
-        "    {\n        uint64_t suikodenIopCycleDivisorQ16(uint64_t eeCycles); // runtime/suikoden5_turbo.cpp\n        static uint64_t carry = 0u;\n        const uint64_t divisor = suikodenIopCycleDivisorQ16(eeCycles);\n        if (divisor <= 65536u)\n        {\n            carry = 0u;\n            m_iopSubsystem->runEeCycles(eeCycles);\n        }\n        else\n        {\n            const uint64_t total = carry + (eeCycles << 16);\n            carry = total % divisor;\n            if (total >= divisor)\n                m_iopSubsystem->runEeCycles(total / divisor);\n        }\n    }\n")
     suikoden_replace_once(runtime
         "    RecompiledFunction targetFn = lookupFunction(targetPc);\n    const uint32_t entryPc = ctx->pc;\n    targetFn(rdram, ctx, this);"
         "    RecompiledFunction targetFn = lookupFunction(targetPc);\n    const uint32_t entryPc = ctx->pc;\n    const uint32_t entrySp = getRegU32(ctx, 29);\n    const uint32_t entryRa = getRegU32(ctx, 31);\n    targetFn(rdram, ctx, this);")

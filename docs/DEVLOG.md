@@ -10343,3 +10343,26 @@ change ran, and a press only stuck when the window thread got in first. `apply()
 `runtime/suikoden5_menu.cpp` now sets the battle speed at once on either thread (one atomic).
 Checked by the contributor with a GameSir G7 Pro on Linux: every press changes the value; "Quit game" opens the dialog
 and both answers work.
+
+## Battle speed: the game's clock replaces the emulator speed-up (2026-12-03, user decision)
+
+The user played the debug room's battle test by hand on the experiment build with the clock at x3
+and the emulator at x1 (`bclock-hand-a3-2888`): it felt like x3 and "everything seemed fine"
+(animations, sounds, damage numbers, menus, time to choose). User decision: the Battle speed
+setting (PC Settings, L2 in battle) drives the game's clock instead of the emulation speed.
+
+**Change** (work lane 1): `runtime/suikoden5_overrides.cpp` always replaces the frame-time getter
+`0x2318C0` (same value as the game's own code outside battles: `gp+0x3EC8`, or 1/30 when the byte at
+0x923196 is set) and multiplies it by the battle speed (1-3) while a battle runs (battle overlay
+called within the last 30 frames, as before). `runtime/suikoden5_turbo.cpp` no longer raises the
+emulation speed in battles, so the IOP cycle divisor that kept the sound at real time while the
+emulator ran faster (`suikodenIopCycleDivisorQ16`, its patch in
+`tools/cmake/runtime-integration.cmake`, the test stub) and `SUIKODEN_BATTLE_SOUND_SYNC` are removed,
+as is the experiment switch `SUIKODEN_BATTLE_ANIM_SCALE`.
+
+**Checked.** One Auto round of the battle test at each speed, captures every 0.5 s, the command
+menu's return found by the colour of its gold "Fight" row: back after ~4.25 s at x1, ~2.75 s at x2,
+~1.75 s at x3 (`bspeed-round-x1-2889` / `-x2-2890` / `-x3-2891`; 0.5 s resolution, and each round's
+actions are random, so the ratios 1.5 and 2.4 are rough). The emulator stayed at 59.9-60.0 VBlanks/s
+in all three (the old x3: up to 151). No missing target. Not checked yet: battles with cutscenes,
+Rune magic, duels and army battles at x2/x3, and a player build.

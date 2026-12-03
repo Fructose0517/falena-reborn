@@ -43,7 +43,8 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   interpolation.
 - **Japanese voices** from your own Japanese disc (Gensou Suikoden V), movies included, with the
   English text.
-- **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles, music staying at normal speed.
+- **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles. The battle itself runs faster, not the
+  whole console, so it is the same on any PC, and music stays at normal speed.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
 - **Text-to-speech** (preview): dialogue lines that have no voice clip can be read aloud with a Windows
   voice (PC Settings > Read dialogue aloud).

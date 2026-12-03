@@ -36,7 +36,6 @@ bool suikodenFastForwarding() { return false; }
 bool suikodenSkipActive() { return false; }
 float suikodenSkipHoldProgress() { return -1.0f; }
 int64_t suikodenCurrentSpeed() { return 1; }
-uint64_t suikodenIopCycleDivisorQ16(uint64_t) { return 65536u; }
 const char *suikodenBattleSpeedLabel() { return nullptr; }
 void suikodenBattleHintDraw(float, float, float, float) {}
 void suikodenMenuFrame(int, int) {}

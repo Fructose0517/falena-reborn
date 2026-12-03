@@ -11,7 +11,6 @@ inline constexpr Switch AUTOSAVE{"SUIKODEN_AUTOSAVE", Tier::Player};
 inline constexpr Switch AV_HOST_LOG{"SUIKODEN_AV_HOST_LOG", Tier::Debug};
 inline constexpr Switch AV_LOG{"SUIKODEN_AV_LOG", Tier::Debug};
 inline constexpr Switch BATTLE_HINT{"SUIKODEN_BATTLE_HINT", Tier::Debug};
-inline constexpr Switch BATTLE_SOUND_SYNC{"SUIKODEN_BATTLE_SOUND_SYNC", Tier::Debug};
 inline constexpr Switch BATTLE_SPEED{"SUIKODEN_BATTLE_SPEED", Tier::Player};
 inline constexpr Switch BATTLE_UI_LOG{"SUIKODEN_BATTLE_UI_LOG", Tier::Debug};
 inline constexpr Switch BATTLE_UI_TRACE{"SUIKODEN_BATTLE_UI_TRACE", Tier::Debug};

@@ -7,7 +7,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 
 | Switch | PC Settings | Values (first = default) | About |
 | --- | --- | --- | --- |
-| `SUIKODEN_BATTLE_SPEED` | Gameplay > Battle speed | Normal (`unset`), x2 (`2`), x3 (`3`) | Battle speed-up, also cycled with L2 in battle (DEVLOG "Battle speed"). |
+| `SUIKODEN_BATTLE_SPEED` | Gameplay > Battle speed | Normal (`unset`), x2 (`2`), x3 (`3`) | Battle speed-up: the game's battle clock runs x2 or x3, the same on any PC; also cycled with L2 in battle (DEVLOG "Battle speed from the game's own clock"). |
 | `SUIKODEN_AUTOSAVE` | Gameplay > Auto-save (with `SUIKODEN_RESUME=1`) | On (`unset`), Off (`0`) | Auto-save after scene changes; only with the experimental quick resume (DEVLOG "Auto-save"). |
 | `SUIKODEN_BUTTON_PROMPTS` | Gameplay > Button prompts | Auto (`unset`), Xbox (`xbox`), PlayStation (`playstation`), Keyboard (`keyboard`) | Button icons drawn by the port (battle hint). |
 | `SUIKODEN_FULLSCREEN` | Display > Window mode | Windowed (`unset`), Borderless full screen (`1`) | Borderless full screen. |
@@ -60,7 +60,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (168): developer diagnostics and workarounds
+## Debug (167): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -71,7 +71,6 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_AV_HOST_LOG` | SUIKODEN_AV_HOST_LOG=1: host time and the produced-sample index being played, every ~100 ms (with <dump>.sync, the game frame whose sound reaches the device). (runtime/suikoden5_audio.cpp) |
 | `SUIKODEN_AV_LOG` | SUIKODEN_AV_LOG=1, DEVLOG "Movie sound behind the picture"): the first audio packet and the first picture of each whole movie second, with the game frame (flip) and VBlank at which the HLE hands them to the game. (tools/cmake/ee-mpeg-nodata.cmake) |
 | `SUIKODEN_BATTLE_HINT` | SUIKODEN_BATTLE_HINT=0 hides it. (runtime/suikoden5_turbo.cpp) |
-| `SUIKODEN_BATTLE_SOUND_SYNC` | SUIKODEN_BATTLE_SOUND_SYNC=1 keeps it on the game clock (the first behaviour). (runtime/suikoden5_turbo.cpp) |
 | `SUIKODEN_BATTLE_UI_LOG` | SUIKODEN_BATTLE_UI_LOG=1 also logs widget creation (diagnosis). (runtime/suikoden5_battle_hint.cpp) |
 | `SUIKODEN_BATTLE_UI_TRACE` | SUIKODEN_BATTLE_UI_TRACE=1: logs the battle window helpers with their callers (how the game builds each window: template, sprites, setup width, slide positions). (runtime/suikoden5_battle_hint.cpp) |
 | `SUIKODEN_CD_LOG` | SUIKODEN_CD_LOG=1): one line per IOP sector request. (tools/cmake/iop-cd-buffer.cmake) |
