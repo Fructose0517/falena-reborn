@@ -10758,3 +10758,42 @@ no `EnumDisplaySettings` in the profile, 231-236 redraws/s (`busywait-240-cache-
 
 Uploading from the renderer's buffer and ignoring alpha on the GPU (texture swizzle) would remove
 the first two; not done yet.
+
+## Window-drawn UI without the HD pack: findings (2026-12-03, investigation)
+
+With HD textures off (or the pack missing), everything the window draws over the game falls back to
+a plain navy panel with raylib's default font: the dialogue log, the quit dialog, on-screen
+messages, the frame-rate counter (`suikodenUiBegin` returns false, `runtime/suikoden5_game_ui.cpp`).
+Captured: `dlog-nohd-3006` against `dlog-hd-3007` (`dialogue-log.png` in each). The battle speed
+row and the PC Settings page are the game's own widgets and follow the HD setting like the game.
+
+**The three textures.** The pack files the window art uses are named after PCSX2's key of the
+PS2 texture: texture hash, palette hash and format bits (`psm | tw << 6 | th << 10`). The bits give
+the original formats:
+
+| Art | Pack file | PS2 texture |
+|---|---|---|
+| Window frame | `e740a895959158ed-fbdacd8e8e33a876-00005d93` | PSMT8, 64x128 |
+| Selection bar | `7454444d9c8d6399-b8a615698c7ffe1e-00005553` | PSMT8, 32x32 |
+| Font | `d2e41745c8547fa8-a5afe48bc10e5f03-00006214` (also `-00002214`) | PSMT4, 256x256 |
+
+The game uses all three in its first window: name entry (`audience-2979`: frame, bar and font)
+and battles (`async-battle-1013`: frame).
+
+**Plan (user decision 2026-12-03: from the game's files, not captured from VRAM).**
+1. Find the three textures and palettes in the disc's files: the palette hash is XXH3-64 of its
+   entries in index order (`hdClutHash`), so a scan of each file (decompressed where the game
+   compresses it, LZSS like the overlays) for a 1024-byte (T8) or 64-byte (T4) palette with that
+   hash finds it, and the texels should be next to it.
+2. Record each one's file and offset with its hash, so another disc version keeps the plain
+   panel.
+3. At start-up, read those few kilobytes from the disc image, decode them and give them to
+   `suikoden5_game_ui.cpp`, which builds frame, bar and font at the PS2 scale (1/4 of the pack's
+   texel coordinates, the font in 10x20-texel cells). No cost while playing, and the art is there
+   before the game's first window too.
+
+(A capture from VRAM in `suikodenPgsReplacement` would also work, but only after the game's first
+window, and it depends on the emulated memory: not chosen.)
+
+To check when built: the dialogue log and quit dialog with `--no-hd` against the HD pack's
+look, and the alpha scale (the pack keeps PS2 alpha, 0x80 = opaque, doubled when loaded).
