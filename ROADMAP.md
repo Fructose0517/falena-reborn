@@ -26,7 +26,7 @@ Status keys: `todo`, `in progress`, `done (evidence)`, `blocked (reason)`.
 | Get past the harbour scene | done; reaches the Sol-Falena panorama and a palace interior (attempt 370, `route-harbour-showall.steps`) |
 | Dialogue-box 1 px steps | done: box geometry matches a PS2 video frame of the same scene within ~1 px (`boat-lyon-743`); the video cannot show single-pixel steps |
 | Prince's face renders cyan on name entry (`CVT.W.S` rounding) | done (attempt 241) |
-| Debug room (developers' menu: map warp, battle/sound/movie tests) | done: dev builds, `tools/probe.sh --warp A:M` / `--debug-room M:S` (DEVLOG "Debug room"); MAP test names in English (2026-12-02, user request; DEVLOG "Debug room: English map names"); a run whose room never opens exits 3 |
+| Debug room (developers' menu: map warp, battle/sound/movie tests) | done: dev builds, `tools/probe.sh --warp A:M` / `--debug-room M:S` (DEVLOG "Debug room"); MAP test names in English (2026-12-02, user request; DEVLOG "Debug room: English map names"); labels and help of the test screens in English (2026-12-03, user request: 435 strings; the long name lists, e.g. sound names, characters and events, still Japanese; DEVLOG "Debug room: English labels"); a run whose room never opens exits 3 |
 | Player-controlled movement on a field map | done: Lordlake field, D-pad walks the Prince (attempt 400) |
 | Menus (status, items, equipment, formation) | done: every field menu entry opens and works (DEVLOG "Gameplay coverage: menus"); Entourage empty this early |
 | First battle (overlay `OVL/BATLE.ROM`) | done: Withered Forest battles run, eight in a row at ~30 fps (`battles-polish-716`) |

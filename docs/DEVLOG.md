@@ -10434,3 +10434,36 @@ everything) was already the master volume; it is now labelled "Master volume".
   started and abandoned): `SUIKODEN_VOLUME` and its raylib `SetMasterVolume` calls are removed,
   so the game's three bars are the only volume controls. A leftover `SUIKODEN_VOLUME` line in a
   player's settings.ini is no longer read (an unknown key: full volume).
+
+## Debug room: English labels (2026-12-03, user request)
+
+The user asked for the whole debug room in English before the overlay sweep, to navigate it by hand.
+The menu entries are romanized already (WAR, IKKIUCH...); the Japanese is on the test screens, as
+Shift-JIS strings the menus print, in the executable and in the overlays the tests load (`batle`:
+battle setup; `sndtest`: sound test; `tbltest`: parameter tables; `war`, `ikki`: army battle and
+duel debug lines). The user chose labels and help first (about 600 strings); the long name lists
+(4,113 sound names, ~100 characters, ~300 events, army ships) stay Japanese for now.
+
+**Tool.** `tools/debugroom_strings.py scan` lists every string with Japanese text in the debug areas
+of the executable and in those overlays' data (address, bytes with the terminator, FNV-1a of the
+original bytes) into `private/notes/debugmenu/strings/all.tsv`; translations are in
+`private/notes/debugmenu/strings/en-labels.py` (Japanese stays private, as for the map names).
+`merge` checks each English string fits the original's bytes and keeps its `%` specifiers in the
+same order, and writes `runtime/debugroom-strings.tsv` (435 strings); the default command generates
+`runtime/suikoden5_debugroom_strings.inc`; `tests/test_debugroom_strings.py` checks fit, overlap and
+that the table is up to date. Left out on purpose: two strings of single kanji the table test indexes
+character by character (0xA5AB40, 0xA5AB80).
+
+**Runtime** (`runtime/suikoden5_turbo.cpp`, development builds only): when the debug room opens, the
+executable's strings are overwritten in place (zero-filled, then the English); once per frame
+afterwards, if the loaded overlay's first listed string still hashes to its original, all of that
+overlay's are (an overlay reloaded from the disc comes back in Japanese). A string whose bytes do
+not hash to the original (another disc, an overlay half loaded) is left alone.
+
+**Checked** (`dbg-en-battle-2924`, `dbg-en-sound-2925`, `dbg-en-duel-2926`): the battle setup (labels,
+help, the background list in two columns, the encounter name), the sound test help, the duel select
+(title, help, the 14 matchups) in English; 98 executable strings and 154 battle-overlay strings
+written. Two fixes on the way: the sound test's help block is anchored at the bottom, so a line that
+wrapped pushed the first one off the screen (shortened); two strings the scan's filter missed (the
+encounter name 0x6E8908 after binary bytes, "+L1 声B" with one kanji) are listed by address.
+Not seen yet: the parameter table test, the army-battle and duel debug lines (R1).

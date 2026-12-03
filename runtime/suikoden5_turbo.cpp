@@ -251,6 +251,63 @@ namespace
     }
 #endif
 
+    // Debug room labels and help in English (DEVLOG "Debug room: English labels",
+    // tools/debugroom_strings.py): each listed Japanese string is overwritten in place, when its bytes
+    // still hash to the original (another disc, a half-loaded overlay: left alone). The executable's
+    // when the room opens; an overlay's whenever it is loaded (checked once per frame while the room is
+    // in use: an overlay reloaded from the disc comes back in Japanese).
+#ifdef FALENA_DEV
+    struct DebugRoomString
+    {
+        uint8_t overlay; // 0 = the executable, else the overlay id
+        uint32_t addr;
+        uint32_t size;   // bytes with the terminator
+        uint32_t hash;   // FNV-1a of the original bytes
+        const char *text;
+    };
+    const DebugRoomString kDebugRoomStrings[] = {
+#include "suikoden5_debugroom_strings.inc"
+    };
+    bool g_debugRoomOpen = false;
+    uint32_t fnv1a(const uint8_t *data, uint32_t size)
+    {
+        uint32_t h = 0x811C9DC5u;
+        for (uint32_t i = 0; i < size; ++i)
+            h = (h ^ data[i]) * 0x01000193u;
+        return h;
+    }
+    void debugRoomEnglishStrings(uint8_t *ram, uint8_t overlay)
+    {
+        int written = 0;
+        for (const DebugRoomString &s : kDebugRoomStrings)
+        {
+            if (s.overlay != overlay || fnv1a(ram + s.addr, s.size) != s.hash)
+                continue;
+            std::memset(ram + s.addr, 0, s.size);
+            std::memcpy(ram + s.addr, s.text, std::strlen(s.text));
+            ++written;
+        }
+        if (written)
+            std::fprintf(stderr, "[DEBUGROOM] %d labels in English (%s 0x%02X)\n", written, overlay ? "overlay" : "executable", overlay);
+    }
+    // Once per frame while the debug room is in use: the loaded overlay's strings, if still Japanese.
+    void debugRoomOverlayStrings(uint8_t *ram)
+    {
+        uint32_t magic = 0, id = 0;
+        std::memcpy(&magic, ram + 0x00A51600u, 4);
+        std::memcpy(&id, ram + 0x00A51604u, 4);
+        if (magic != 0x336F574Du || id == 0u || id > 0xFFu) // "MWo3"
+            return;
+        for (const DebugRoomString &s : kDebugRoomStrings)
+            if (s.overlay == id)
+            {
+                if (fnv1a(ram + s.addr, s.size) == s.hash)
+                    debugRoomEnglishStrings(ram, static_cast<uint8_t>(id));
+                return; // the first string of this overlay decides
+            }
+    }
+#endif
+
     // SUIKODEN_DEBUG_ROOM=1: the menu at the title; =MODE:SUB: that test directly (e.g. 6:5 the
     // movie test), without the menu.
     void debugRoomPoll()
@@ -273,6 +330,8 @@ namespace
             requested = true;
             std::fprintf(stderr, "[DEBUGROOM] requested (F8): opens at the title screen\n");
         }
+        if (g_debugRoomOpen && g_suikodenWatchRdram)
+            debugRoomOverlayStrings(g_suikodenWatchRdram);
         if (!requested || !g_suikodenWatchRdram)
             return;
         uint32_t state = 0;
@@ -281,6 +340,8 @@ namespace
             return;
         requested = false;
         debugRoomEnglishNames(g_suikodenWatchRdram);
+        debugRoomEnglishStrings(g_suikodenWatchRdram, 0);
+        g_debugRoomOpen = true;
         if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
         {
             const uint32_t target = debugStateOfMode(directMode);

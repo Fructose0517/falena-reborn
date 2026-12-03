@@ -1,0 +1,438 @@
+# Debug room labels and help in English (DEVLOG "Debug room: English labels").
+# source (elf or overlay stem), address, bytes with terminator, FNV-1a of the original bytes, English
+# (\n escapes). Made by tools/debugroom_strings.py merge; runtime table: tools/debugroom_strings.py.
+elf	48d960	19	ddb645e7	Tray open
+elf	48d978	14	5080463d	Stopped\n
+elf	48d990	25	622b307d	Spindle spinning
+elf	48d9b0	13	593faf37	Reading
+elf	48d9c0	11	df795803	Paused
+elf	48d9d0	9	7742da37	Seeking
+elf	48d9e0	13	9048448d	Error stop
+elf	48da30	31	680144de	Ready for commands
+elf	48da50	37	5bc8c108	Drive does not accept commands
+elf	48daa0	35	c9156bbb	Not a PS/PS2 disc
+elf	48dad0	47	6afd8afb	Not a PS/PS2 disc, DVD Video
+elf	48db00	46	97bd810b	Not a PS/PS2 disc, with DA tracks
+elf	48db30	30	1063be51	PS2 DVD
+elf	48db50	45	fda40fdb	PS2 CD with DA tracks
+elf	48db80	49	f595b423	PS2 CD without DA tracks
+elf	48dbc0	44	7dd05ce1	PS CD with DA tracks
+elf	48dbf0	48	fb3f0ba9	PS CD without DA tracks
+elf	48dc20	19	edf261ee	Detecting disc
+elf	48dc40	32	f7aa6924	No disc
+elf	48dc60	9	fb875205	Unknown
+elf	48dcd0	35	e972b7c3	Command failed (error)
+elf	48dd00	19	f0915084	Not an error
+elf	48dd20	31	3947cd00	Reached outer edge (error)
+elf	48dd40	33	f26b97b7	Lid opened while playing (retry)
+elf	48dd70	35	c67bab27	Read problem (retry)
+elf	48dda0	31	4a5f1a39	Bad command parameter
+elf	48ddc0	17	a1cd5c28	Bad length
+elf	48dde0	27	e2d20a40	Bad start address
+elf	48de00	39	2c067989	Wrong disc for this (error)
+elf	48de28	15	09f40226	Busy
+elf	48de38	15	4e30c168	No disc
+elf	48de48	15	a6cc71af	Lid open
+elf	48de60	25	59724dea	Unsupported command
+elf	48de80	39	fe626fb7	Abort received (error 2)
+elf	48deb0	31	7317de8a	Read command failed
+elf	48df58	11	26d42d20	Some error
+elf	48df68	13	f2ca4a82	\nError!\n
+elf	48df78	9	2e0ffcc0	\n\nBack\n\n
+elf	48e0c0	52	18050d3d	Font %s: no glyph for row %d cell %d.\n
+elf	491cb0	47	f8c7c9fc	Warning! St Talk data may be missing!\n
+elf	491ce0	28	0d65becc	Warning! Too short!\n
+elf	491d00	59	4e0cf14a	Warning! There may be extra St Talk data!\n
+elf	4a5240	26	503fb18d	I'm a sound big boss\n
+elf	4a5260	26	cefce48b	I'm a sound mid boss\n
+elf	4a5390	11	43b764a0	Demo chars
+elf	4a53a0	13	4a610b4c	 Up/Dn +-1
+elf	4a53b0	15	91141a7d	 L/R  +-10
+elf	4a53c0	11	91919f51	 O  OK
+elf	507af0	17	1ce0c8dd	Effect test
+elf	507b08	9	149da87d	Movie
+elf	507b40	19	ccfb0426	Up/Dn  move
+elf	507b60	17	b5b99b9b	L/R  +-10
+elf	507b80	20	34760161	LR  chapter  >>
+elf	507b98	11	bf546b79	O    OK
+elf	519f10	9	602294b5	Duel
+elf	519f20	10	13aa0234	 O  OK
+elf	519f30	14	e462e675	 +R1 debug
+elf	519f40	9	6967adf9	 +L1 vcB
+elf	519f50	9	65391587	D-pad
+elf	519f60	12	c2b1836e	 Enemy move
+elf	519fa0	21	7f20f434	Prince  vs Shoon
+elf	519fc0	23	2acb03d6	Prince  vs Chuck
+elf	519fe0	25	3f17c022	Prince  vs Lorelai
+elf	51a000	19	2fff6133	Prince  vs Roy
+elf	51a020	23	0ea43ca2	Prince  vs Miakis
+elf	51a040	28	6aed3a96	Prince  vs mad Childerich
+elf	51a060	27	7eb4e701	Zegai   vs mad Childerich
+elf	51a080	27	27b92bcd	Belcoot vs mad Childerich
+elf	51a0a0	27	be35e98a	Richard vs mad Childerich
+elf	51a0c0	21	ff24512d	Prince  vs Gizel
+elf	51a0e0	21	6b88ffaf	Lyon    vs Dolph
+elf	51a100	21	81cf44f7	Prince  vs Dolph
+elf	51a120	21	f0b4747f	Prince  vs Nikea
+elf	51a140	25	f6259492	Roy     vs Childerich
+elf	53f780	9	62db55fa	Beaver
+elf	53f7b0	13	75805229	Sol-Falena
+elf	53f7f0	33	4f1d76cd	Win   (%02d/%02d unit%03d): %s
+elf	53f820	33	faea2de5	Lose  (%02d/%02d unit%03d): %s
+elf	53f850	22	a5975428	Map 1 (%02d/%02d): 
+elf	53f870	22	41e3a033	Map 2 (%02d/%02d): 
+elf	53f890	22	09a61b5d	Mode (00/02): normal
+elf	53f8b0	26	9844600b	Mode (01/02): donut
+elf	53f8d0	34	882e026a	Mode (02/02): donut+path
+elf	53f900	47	01fa1fca	Skill%s (01/14): fire magic (Tri: on/off)
+elf	53f930	47	db46b188	Skill%s (02/14): wind magic (Tri: on/off)
+elf	53f960	47	a1c8b1bb	Skill%s (03/14): earth magic (Tri: on/off)
+elf	53f990	45	aa545440	Skill%s (04/14): charge (Tri: on/off)
+elf	53f9c0	49	6c7c07c8	Skill%s (05/14): lone charge (Tri: on/off)
+elf	53fa00	26	c3eabbe8	Skill x (06/14): Kajikaji
+elf	53fa20	47	99ed6fed	Skill%s (07/14): lightning (Tri: on/off)
+elf	53fa50	24	96523879	Skill x (08/14): water
+elf	53fa70	49	96a917db	Skill%s (09/14): Dawn magic (Tri: on/off)
+elf	53fab0	49	92db2f38	Skill%s (10/14): Twilight (Tri: on/off)
+elf	53faf0	47	ab9248ed	Skill%s (11/14): star magic (Tri: on/off)
+elf	53fb20	22	c89fd8f2	Skill x (12/14): heal
+elf	53fb40	47	d04f8bb5	Skill%s (13/14): arrow rain (Tri: on/off)
+elf	53fb70	49	c8864163	Skill%s (14/14): long throw (Tri: on/off)
+elf	53fef8	11	ef148afa	Store all
+elf	53ff08	9	38245181	Withdraw
+elf	6e8908	7	9fa73ef0	Test
+batle	aaea50	19	9348eef0	Test        
+batle	aaea80	23	3fb2bf56	World       Forest
+batle	aaeab0	23	b2cdb119	World       Plains
+batle	aaeae0	25	8ed6aa96	World       Mountain 1
+batle	aaeb10	25	b4d924ff	World       Mountain 2
+batle	aaeb40	23	2d053220	World       Road
+batle	aaeb60	29	cd799534	World       Forest (night)
+batle	aaeb80	29	9c64a6cb	World       Plains (night)
+batle	aaebb0	23	10b91272	Sol-Falena  City
+batle	aaebe0	23	1b5dc153	Palace      Corridor
+batle	aaec10	23	6e142c55	Palace      Room
+batle	aaec40	27	c029ad09	Palace      Secret way
+batle	aaec70	27	70ccd79c	Palace      Audience hall
+batle	aaeca0	29	c30e24b0	Palace      Before audience
+batle	aaecd0	29	ac609ea0	Palace      Prince's room
+batle	aaed00	25	4d1babd7	Sol-Falena  On the dam
+batle	aaed30	29	27d3f469	Royal ship  vs Zadom
+batle	aaed60	31	3d27b380	Mtn forest  Lunas north wood
+batle	aaed90	23	cf2941bc	Bridge      Core
+batle	aaedb0	33	78a6662d	Bridge      Entrance (unused)
+batle	aaedf0	25	a60d9ea5	Stormfist   New town
+batle	aaee20	29	79ff3fdc	Stormfist   Arena hall
+batle	aaee50	35	250a632b	Stormfist   Godwin castle hall
+batle	aaee90	35	c151e48c	Stormfist   Godwin castle room
+batle	aaeed0	29	8dad3593	Stormfist   Arena room
+batle	aaef00	27	039f0309	Stormfist   Castle bridge
+batle	aaef30	29	8de27376	Stormfist   Gizel's room
+batle	aaef60	23	57f862c9	Stormfist   Basement
+batle	aaef90	25	0f91c866	Stormfist   Old town
+batle	aaefc0	25	212283ef	West Forest Forest
+batle	aaeff0	27	dcd8cc30	West Forest Hut
+batle	aaf010	31	160b6ad9	West Forest Forest (night)
+batle	aaf040	23	01471be8	Lelcar      Town
+batle	aaf070	31	2cc737f0	Lelcar      Oboro 1F
+batle	aaf0a0	31	071e322c	Lelcar      Oboro basement
+batle	aaf0d0	27	f6621363	Doraat      Fort path
+batle	aaf100	29	61417c77	Doraat      vs Alenia
+batle	aaf130	23	58ae1203	Doraat      Town
+batle	aaf160	19	0b97c61a	Baska mine  
+batle	aaf190	23	5974140c	Baska mine  Room
+batle	aaf1c0	23	9523419b	Agate       Cells
+batle	aaf1f0	23	29c13e7a	Agate       Room
+batle	aaf220	23	f87ac9aa	Queen's campCamp
+batle	aaf250	27	a4e42f00	Queen's campAround
+batle	aaf280	19	545b8c0c	Ship grave  
+batle	aaf2b0	23	92a1ef0a	Ship grave  Inside
+batle	aaf2e0	25	4686afca	Ship grave  Deepest
+batle	aaf310	25	2dbac20d	Estrise     Warehouses
+batle	aaf340	23	36cc97ba	Sable       Town
+batle	aaf370	31	bd25e100	Sable       Armes gate
+batle	aaf390	23	870ecc8e	Mt. Ranro   Path
+batle	aaf3c0	23	30f449cc	Mt. Ranro   Summit
+batle	aaf3f0	25	a44dee62	Mt. Ranro   Hideout
+batle	aaf420	27	a40533d7	Sable      West checkpoint
+batle	aaf450	25	a6aa3eb5	Haud       On the bridge
+batle	aaf480	33	4adc93ab	Haud        Cornelio's house
+batle	aaf4c0	35	c0a8c1bf	Haud        Near Cornelio's
+batle	aaf500	23	996fc3c1	Yashuna     Inn
+batle	aaf530	31	e38fb83b	Falena pass Falena pass
+batle	aaf560	27	e1d9481c	Lordlake   Withered forest
+batle	aaf590	27	cbb111e7	Dragon nest Nest
+batle	aaf5c0	29	6b4e7b0b	Dragon nest vs Dolph
+batle	aaf5f0	19	d11421d6	Dahak deck  
+batle	aaf620	19	2db81925	Norden part 
+batle	aaf650	23	f4c4eb00	Beaver LodgeBurning
+batle	aaf680	31	5fa277a5	Beaver LodgeFuwalafuwal
+batle	aaf6b0	31	74ac637d	Falls cave  Master's falls
+batle	aaf6e0	31	5d38f8c7	Dwarf camp - Agate prison
+batle	aaf710	19	89cca115	Waterway    
+batle	aaf730	33	92f074ae	Waterway    Hot spring (unused)
+batle	aaf770	27	33943b6e	Nirva       Lighthouse top
+batle	aaf7a0	27	96a0eb89	Sluice ruinsInside
+batle	aaf7c0	31	8256357a	Sluice ruinsSame (unused)
+batle	aaf7f0	27	e78cb4ac	Forest ruinsTwilight wood
+batle	aaf820	35	5d0fea89	Forest ruinsInside (unused)
+batle	aaf860	37	4d95b959	Forest ruinsInside 3 (unused)
+batle	aaf8a0	29	014d984c	Forest ruinsInside 4
+batle	aaf8d0	29	db4b1de3	Forest ruinsInside 5
+batle	aaf900	37	9e6d521a	Forest ruinsInside 6 (boss)
+batle	aaf940	27	cbcb0b50	Ice ruins   Inside
+batle	aaf960	37	d5ec10e0	Ice ruins   Origin cave (unused)
+batle	aaf9a0	27	a5c0dfea	Ice ruins   Glacier
+batle	aaf9d0	23	efbb5379	Ice ruins   Maze
+batle	aafa00	27	5af0b357	Ice ruins   Last boss
+batle	aafa30	31	a60a18a9	HQ bridge   vs Byakuren
+batle	aafa60	35	9db8fe21	Great hole - Armes ruins
+batle	aafaa0	23	414398c4	Armes ruins Ground
+batle	aafad0	25	a986f1c0	Armes ruins Inside
+batle	aafb00	33	bc7548b5	Armes ruins vs Shepsuska
+batle	ace770	13	e7c99b58	Unbalance
+batle	ace780	11	793d3954	Paralyze
+batle	ace790	11	77a5d55d	Target
+batle	ace7a0	11	c324ed9d	Teleport
+batle	ace7b0	9	f2a827f5	Panic
+batle	ace7c0	9	3a8abfd7	Warm
+batle	ace7d0	9	52760bb4	Skunk
+batle	ace7e0	9	545f6ef0	Boost
+batle	ace7f0	11	ddcff4cb	Berserk
+batle	ace800	9	b1b38f07	Wall
+batle	ace810	9	4ecd8fbf	Leopard
+batle	ace820	9	857a04a4	Pitch
+batle	ace830	9	a46c7474	No magic
+batle	ace840	9	c2650e5d	Earth gd
+batle	ace850	9	ce6f1936	Shield
+batle	ace860	9	e4b637bf	MSwd F1
+batle	ace870	9	72aec884	MSwd F2
+batle	ace880	9	98b142ed	MSwd F3
+batle	ace890	9	38cce999	MSwd T1
+batle	ace8a0	9	5ecf6402	MSwd T2
+batle	ace8b0	9	84d1de6b	MSwd T3
+batle	ace8c0	9	688e2748	MSwd W1
+batle	ace8d0	9	da959683	MSwd W2
+batle	ace8e0	9	b4931c1a	MSwd W3
+batle	ace8f0	9	1a19dcc2	MSwd E1
+batle	ace900	9	f4176259	MSwd E2
+batle	ace910	9	ce14e7f0	MSwd E3
+batle	ace920	11	d0197dea	Leo rune
+batle	ace930	11	ead1e38f	Shrike rn
+batle	ace940	13	bd8554ef	Falcon rune
+batle	ace950	11	bdce21a8	Lion rune
+batle	ace960	9	4d88e274	Magic fx
+batle	ace970	9	041224c1	Unite fx
+batle	ace980	9	1c354149	Form fx
+batle	ace990	9	ef1f8adb	Cure
+batle	ace9a0	9	e4509d31	Cure sil
+batle	ace9b0	9	86ca2f4c	Cure drk
+batle	ace9c0	9	4847998e	Cure slp
+batle	ace9d0	10	2e38903c	ATK ADD
+batle	ace9e0	12	d409dd1e	DEF ADD
+batle	ace9f0	12	43930878	MDEF ADD
+batle	acea00	11	8d9d09d7	HIT DOWN
+batle	acea10	10	29f44af3	ATK MUL
+batle	ada768	13	bd6ade2c	Encounter
+batle	ada788	14	01d85cc6	%sBG %2d %s
+batle	ada798	12	545da810	%sFoes %s
+batle	ada7b0	17	00b88dfe	%sFoe party %d 
+batle	ada7d0	16	ba332285	%sOur party %d
+batle	ada7f0	16	5c6dd31e	%sFoe AI %s
+batle	ada800	16	aeecaad0	%sStart lv %d
+batle	ada810	14	71243aa7	O: details
+batle	ada898	10	50fc707d	Tri: back
+batle	ada8a8	14	b5e3acac	L2R2: switch
+batle	ada8d8	12	538ae4c6	O: add rune
+batle	ada8e8	12	66895d94	Sq: rmv rn
+batle	ada8f8	12	ce27e03d	%s Affinity
+batle	ada908	14	9519e9d0	O: affinity
+batle	ada918	12	6e35043b	%s Wpn lv
+batle	ada928	14	3fea69e2	O: weapon lv
+batle	ada938	11	20869456	Skills
+batle	ada948	14	b8d665fd	O: rank
+batle	ada958	14	e516f6ee	O: add skill
+batle	ada968	14	6a146578	Sq: rmv skl
+batle	ada978	11	ce7dc626	%s Garb %s
+batle	ada988	12	49c4b773	O: outfit
+sndtest	acf310	142	fcc92e16	Up/Dn: mode\nL/R: sound\nO: play\nX: stop\nTri/Sq: effect\nSELECT: pause\nSTART: back\nR1: all (voice)
+tbltest	a5aa34	5	cfa35d8f	XL
+tbltest	a5aa40	41	6b36d679	Parameters (O: level up)
+tbltest	a5aa70	11	6b41974a	Name: %s (
+tbltest	a5aa80	9	3f14597c	Level: 
+tbltest	a5aa90	9	71ccad9a	 HP: 
+tbltest	a5aaa0	9	c5d1f8b1	 MAG: 
+tbltest	a5aab0	13	ddfe07e6	Def: (
+tbltest	a5aac0	15	8269474f	 M.def: (
+tbltest	a5aad0	9	7df94220	 Other
+tbltest	a5aae0	9	52d03527	Skill 1
+tbltest	a5aaf0	9	2ccdbabe	Skill 2
+tbltest	a5ab00	11	01188225	Rune head
+tbltest	a5ab10	9	43ffbd4d	 Fixed (
+tbltest	a5ab20	13	c7b8104a	Rune R.hand
+tbltest	a5ab30	11	efa5e80f	Rune left
+tbltest	a5abb0	65	ad88379e	     Sun Fir Lig Wnd Wat Ear Sta Snd Hol Drk Sla Thr Blo Fly
+tbltest	a5abf8	11	fee466e2	Affinity: 
+tbltest	a5ac08	11	3936da40	Support: 
+tbltest	a5ac18	11	07c671bb	Resist: 
+tbltest	a5ac30	39	ccc9b63f	Correspond.xls: per type
+tbltest	a5ac58	9	66f3c4c0	Name: %s
+tbltest	a5ac68	9	b97f1e64	 Sex (
+tbltest	a5ac78	11	d677d7e9	 Late (
+tbltest	a5ac88	9	e671b1b6	 Battle(
+tbltest	a5ac98	9	f500eea8	 War (
+tbltest	a5aca8	13	4bc04d67	Btl type (
+tbltest	a5acb8	15	cdada811	Char size (
+tbltest	a5acc8	13	95d2e969	Temper (
+tbltest	a5acd8	11	3035907d	Taste (
+tbltest	a5acf0	41	c21e4415	Correspond.xls: element/growth
+tbltest	a5ad20	55	fac9571d	Sun Fir Lig Wnd Wat Ear Sta Snd Hol Drk Sla Thr Blo Fl
+tbltest	a5ad60	53	e4d00b67	HP  Str  Tec  Mag  Eva  Def  MDef  Spd  Luck
+tbltest	a5ada0	47	1d44bef2	Correspond.xls: skill start values
+tbltest	a5add0	47	207a51d5	Correspond.xls: skill limits
+tbltest	a5ae00	23	853ad980	Item.xls: weapons
+tbltest	a5ae58	9	b54c9f70	Range (
+tbltest	a5ae70	63	d4d791b4	Lv1  Lv2  Lv3  Lv4  Lv5  Lv6  Lv7  Lv8
+tbltest	a5aeb0	63	0d5ea6f2	Lv9  Lv10 Lv11 Lv12 Lv13 Lv14 Lv15 Lv16
+tbltest	a5aef0	21	3d7d7203	Item.xls: head
+tbltest	a5af08	9	405b5053	Eff: %s
+tbltest	a5af18	11	07017cbb	Defense (
+tbltest	a5af28	9	26b4f302	Type: %s
+tbltest	a5af38	9	d46b3519	Price (
+tbltest	a5af48	11	e7c821db	Desc: %s
+tbltest	a5af60	31	a0b67f6d	Atk: S M L  Hit: S M L
+tbltest	a5af80	75	85bed548	Stat up: HP Atk Tec Mag Eva Def MDef Spd Luck
+tbltest	a5aff0	21	42adf32d	HP: Rg Dr Cu %
+tbltest	a5b008	11	484fec90	)W.crit(
+tbltest	a5b018	9	a294cbf7	)BS(
+tbltest	a5b028	13	97c58c1e	)Counter(
+tbltest	a5b040	21	df98b486	Item.xls: body
+tbltest	a5b060	21	f81b0f72	Item.xls: arms
+tbltest	a5b080	21	9f0197d0	Item.xls: legs
+tbltest	a5b0a0	25	f1bb3adc	Item.xls: other
+tbltest	a5b0c0	25	9333b82d	Item.xls: rune orbs
+tbltest	a5b0e0	9	d9180adb	Type (
+tbltest	a5b0f0	20	116328d6	Equip 0=no 1=yes(
+tbltest	a5b108	15	b06ca7bf	Attach... (
+tbltest	a5b118	15	bc8cbf30	Tests... (
+tbltest	a5b130	29	9723c4c0	Item.xls: key items
+tbltest	a5b150	31	8fa48cf5	Message on getting it: %s
+tbltest	a5b170	31	0826c58e	Item.xls: rune pieces
+tbltest	a5b190	15	5efa0369	Stack max (
+tbltest	a5b1a0	31	c7b8eb02	Item.xls: medicine
+tbltest	a5b1c0	11	d6a3cad8	HP heal (
+tbltest	a5b1d0	11	1975f8dd	Atk+ (
+tbltest	a5b1e0	9	4f9f9c55	Mag+ (
+tbltest	a5b1f0	9	fea76485	Def+ (
+tbltest	a5b200	9	cbcec9ff	MDf+ (
+tbltest	a5b210	35	a332faf9	H All M Rev Rev Psn Sil Drk Slp
+tbltest	a5b240	31	056391db	Item.xls: attack items
+tbltest	a5b260	25	f6124fc9	Item.xls: warp
+tbltest	a5b280	37	b1cbce02	Item.xls: special (stones)
+tbltest	a5b2b0	33	b12a475d	Item.xls: set items
+tbltest	a5b2e0	23	d6df5d71	Item.xls: food
+tbltest	a5b300	21	c69d9b09	Item.xls: books
+tbltest	a5b320	25	2a579fd3	Item.xls: trade
+tbltest	a5b340	25	d4b44b19	Item.xls: appraisal
+tbltest	a5b360	23	08437873	Item.xls: bath
+tbltest	a5b380	19	d69b6288	(O: use)
+tbltest	a5b3a0	19	c40f3c02	Psn Ven Sil Drk Sl
+tbltest	a5b3f8	11	13e589be	Rune: mag
+tbltest	a5b440	31	0608abf8	      : elem(%s): cast time(
+tbltest	a5b460	13	16635c15	): value (
+tbltest	a5b470	11	713fbdb2	): target(
+tbltest	a5b480	9	c92b6638	Unite
+tbltest	a5b4a0	35	03a9083c	Skill.xls: effect by rank
+tbltest	a5b4c8	13	10b25e1a	Skill: %s
+tbltest	a5b4d8	9	e9c41ec7	Eff: %s
+tbltest	a5b4f0	55	d00a0e33	  E   D   C   B   A   S   SS
+tbltest	a5b530	27	71a1c92f	Enemy.xls: enemies
+tbltest	a5b550	13	f336d934	Data: %s
+tbltest	a5b560	9	1fd16c2a	Size (
+tbltest	a5b570	11	03a29f42	Atk first(
+tbltest	a5b580	9	a94d58eb	Level (
+tbltest	a5b590	9	8baa63ed	Attack (
+tbltest	a5b5a0	11	8ff8d921	M.def (
+tbltest	a5b5b0	9	48604757	Speed (
+tbltest	a5b5c0	45	fe7dfa6c	KO Slp Stn Par Sil Slw  Shd Wpn Brs Ctr Chg
+tbltest	a5b5f0	17	51416684	Skill points (
+tbltest	a5b608	9	dcda40f8	Money (
+tbltest	a5b618	13	ff17da4f	Item 1: 
+tbltest	a5b628	13	7fc79604	Item 4: 
+tbltest	a5b640	31	c269756b	Enemy.xls: enemy attacks
+tbltest	a5b660	9	49fb3db0	Attack: 
+tbltest	a5b670	18	7e89292d	    Damage(
+tbltest	a5b688	10	3e8b03b3	 Range(
+tbltest	a5b6a0	16	64b7c7ee	    Add 1(
+tbltest	a5b6b0	10	7461372a	 Rate1(
+tbltest	a5b6c0	10	5f6b6b58	 Add 2(
+tbltest	a5b6d0	10	33e684b5	 Rate2(
+tbltest	a5b6f0	16	dea9f0b5	%s equips [%s]\n
+tbltest	a5b700	19	1a17836a	\tIt's locked\n
+tbltest	a5b720	23	bf8d83ec	\tLevel too low\n
+tbltest	a5b740	31	dd7db047	\tRune can't go there\n
+tbltest	a5b760	33	d67542c6	\tCan't attach it there\n
+tbltest	a5b790	31	72625b59	\tCan't equip that\n
+war	a9c070	9	62db55fa	Beaver
+war	a9c0a0	13	75805229	Sol-Falena
+war	a9c0e0	31	1526c37e	Win  (%02d/%02d unit%03d): %s
+war	a9c100	31	8014f836	Lose (%02d/%02d unit%03d): %s
+war	a9c120	26	76f297aa	Winner map(%02d/%02d): 
+war	a9c140	26	aada10b2	Loser map(%02d/%02d): 
+war	a9c160	20	e29b8420	Mode(00/02): normal
+war	a9c180	24	c2558af6	Mode(01/02): donut
+war	a9c1a0	32	b61236eb	Mode(02/02): donut+path
+war	a9c1c0	22	16678ec6	Skill (01/14): fire
+war	a9c1e0	22	501ab7c4	Skill (02/14): wind
+war	a9c200	22	beabb981	Skill (03/14): earth
+war	a9c220	20	cac76708	Skill (04/14): chrg
+war	a9c240	24	0952a834	Skill (05/14): lone ch.
+war	a9c260	30	aa93734c	Skill (06/14): Kajikaji(off)
+war	a9c280	22	c78d17cb	Skill (07/14): lightn
+war	a9c2a0	28	ec539955	Skill (08/14): water (off)
+war	a9c2c0	24	34744551	Skill (09/14): Dawn
+war	a9c2e0	24	445c8684	Skill (10/14): Twilight
+war	a9c300	22	303e0d3f	Skill (11/14): star
+war	a9c320	26	f7c78c7e	Skill (12/14): heal (off)
+war	a9c340	22	625904e3	Skill (13/14): arrows
+war	a9c360	24	553ef6d9	Skill (14/14): long thr
+war	a9c9d8	13	61575f68	Neutral
+war	a9ca30	18	3e024568	Name(%02d/%02d): 
+war	a9ca50	24	313915de	Motion(%02d/%02d): 
+war	aac6a0	13	75805229	Sol-Falena
+war	aac700	40	fff29861	Cut-in(%02d/%02d): [%s -> %s](%s)
+war	aac730	20	4a6a9c8e	Map(%02d/%02d): 
+war	aad370	38	cd143576	Win  (%02d/%02d unit%03d): %s(%d:%s)
+war	aad3a0	38	a3b857ee	Lose (%02d/%02d unit%03d): %s(%d:%s)
+war	aad3d0	20	e29b8420	Mode(00/02): normal
+war	aad3f0	24	c2558af6	Mode(01/02): donut
+war	aad410	32	b61236eb	Mode(02/02): donut+path
+war	aad430	45	d0d858b5	Skill%s(01/14): fire (Tri: on/off)
+war	aad460	45	9654aa13	Skill%s(02/14): wind (Tri: on/off)
+war	aad490	45	324772a4	Skill%s(03/14): earth (Tri: on/off)
+war	aad4c0	20	2af3efaf	Skill x(04/14):chrg
+war	aad4e0	24	3bcefc6b	Skill x(05/14): lone ch
+war	aad500	47	c1cdba7d	Skill%s(06/14): Kajikaji (Tri: on/off)
+war	aad530	45	7e7f026e	Skill%s(07/14): lightn. (Tri: on/off)
+war	aad560	22	da18d924	Skill x(08/14): water
+war	aad580	47	ca9c0cac	Skill%s(09/14): Dawn (Tri: on/off)
+war	aad5b0	47	42d62e0b	Skill%s(10/14): Twilight (Tri: on/off)
+war	aad5e0	45	9c151352	Skill%s(11/14): star (Tri: on/off)
+war	aad610	20	318e4e7b	Skill x(12/14):heal
+war	aad630	45	d4cc007e	Skill%s(13/14): arrows (Tri: on/off)
+war	aad660	24	a5162a7a	Skill x(14/14): l.throw
+ikki	a72dd8	9	9dde1456	01 ready
+ikki	a72de8	9	7daabcd2	02 guard
+ikki	a72e00	17	c65fd14d	03 player hits
+ikki	a72e20	21	c0f6491e	04 player is hit
+ikki	a72e38	15	0b6c2b48	05 clash
+ikki	a72e50	21	85b41a8c	06 hit after clash
+ikki	a72e70	25	5ac344a1	07 hurt after clash
+ikki	a72e90	15	e47507fb	08 takes sp.
+ikki	a72ea0	15	39038e33	20 special tie
+ikki	a72eb0	29	59cdbe0b	09 counter enemy special
+ikki	a72ed0	13	10c427e9	10 stand-off
+ikki	a72ee0	39	ccf142dc	11 special dodged, countered
+ikki	a72f10	17	55fb4305	12 lands special
+ikki	a72f30	39	247046d2	15 dodge super special, counter
+ikki	a72f60	17	c4fca270	16 takes super

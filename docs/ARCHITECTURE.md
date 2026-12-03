@@ -96,6 +96,9 @@ values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`.
   (`--warp AREA:MAP`) to reach any map. In development builds the room's map warp shows its area and
   map names in English (`runtime/debugroom-map-names.tsv`, packed by `tools/debugroom_names.py` into
   `runtime/suikoden5_debugroom_names.inc`, written by `runtime/suikoden5_turbo.cpp` when the room opens).
+  The test screens' labels and help are English too: `runtime/debugroom-strings.tsv` (made by
+  `tools/debugroom_strings.py` from the private translation notes) lists strings of the executable and
+  of overlays that `runtime/suikoden5_turbo.cpp` overwrites in place, an overlay's whenever it is loaded.
 - Diagnostic switches (watchpoints, GS/VU1/IOP logs, dumps) are listed in [SWITCHES.md](SWITCHES.md).
 
 ## Tests
