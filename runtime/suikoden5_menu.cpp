@@ -288,7 +288,7 @@ namespace
         const Choice &c = item.choices[size_t(item.current)];
         // The battle speed is one atomic, set at once on either thread: the page's value label reads
         // it back (L2 changes it too), and a queued change was undone by that read before the
-        // window thread ran (user report: several presses to change the value).
+        // window thread ran (contributor report: several presses to change the value).
         if (item.live == Live::BattleSpeed)
             suikodenSetBattleSpeed(item.current + 1);
         else if (windowThread)

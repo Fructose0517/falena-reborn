@@ -10,8 +10,8 @@
 // the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
 // which writes settings.ini and applies live changes on the window thread. The last entry, "Quit
-// game" (user request 2026-12-02: a way to the quit dialog from a controller), asks like the
-// window's X button (runtime/suikoden5_resume.cpp).
+// game" (contributor request 2026-12-02: a way to the quit dialog from a controller), asks like
+// the window's X button (runtime/suikoden5_resume.cpp).
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
