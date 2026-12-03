@@ -234,23 +234,55 @@
       "defaults": {"SUIKODEN_FRAMEGEN": ""}
     },
     {
-      "id": "volume",
-      "label": "Volume",
+      "id": "musicvol",
+      "label": "Music volume",
       "group": "Sound",
       "choices": [
-        {"label": "0%", "set": {"SUIKODEN_VOLUME": "0"}},
-        {"label": "10%", "set": {"SUIKODEN_VOLUME": "10"}},
-        {"label": "20%", "set": {"SUIKODEN_VOLUME": "20"}},
-        {"label": "30%", "set": {"SUIKODEN_VOLUME": "30"}},
-        {"label": "40%", "set": {"SUIKODEN_VOLUME": "40"}},
-        {"label": "50%", "set": {"SUIKODEN_VOLUME": "50"}},
-        {"label": "60%", "set": {"SUIKODEN_VOLUME": "60"}},
-        {"label": "70%", "set": {"SUIKODEN_VOLUME": "70"}},
-        {"label": "80%", "set": {"SUIKODEN_VOLUME": "80"}},
-        {"label": "90%", "set": {"SUIKODEN_VOLUME": "90"}},
-        {"label": "100%", "set": {"SUIKODEN_VOLUME": ""}}
+        {"label": "0", "set": {"SUIKODEN_MUSIC_VOLUME": "0"}},
+        {"label": "1", "set": {"SUIKODEN_MUSIC_VOLUME": "1"}},
+        {"label": "2", "set": {"SUIKODEN_MUSIC_VOLUME": "2"}},
+        {"label": "3", "set": {"SUIKODEN_MUSIC_VOLUME": "3"}},
+        {"label": "4", "set": {"SUIKODEN_MUSIC_VOLUME": "4"}},
+        {"label": "5", "set": {"SUIKODEN_MUSIC_VOLUME": "5"}},
+        {"label": "6", "set": {"SUIKODEN_MUSIC_VOLUME": ""}},
+        {"label": "7", "set": {"SUIKODEN_MUSIC_VOLUME": "7"}},
+        {"label": "8", "set": {"SUIKODEN_MUSIC_VOLUME": "8"}}
       ],
-      "defaults": {"SUIKODEN_VOLUME": ""}
+      "defaults": {"SUIKODEN_MUSIC_VOLUME": ""}
+    },
+    {
+      "id": "sfxvol",
+      "label": "Effects volume",
+      "group": "Sound",
+      "choices": [
+        {"label": "0", "set": {"SUIKODEN_SFX_VOLUME": "0"}},
+        {"label": "1", "set": {"SUIKODEN_SFX_VOLUME": "1"}},
+        {"label": "2", "set": {"SUIKODEN_SFX_VOLUME": "2"}},
+        {"label": "3", "set": {"SUIKODEN_SFX_VOLUME": "3"}},
+        {"label": "4", "set": {"SUIKODEN_SFX_VOLUME": "4"}},
+        {"label": "5", "set": {"SUIKODEN_SFX_VOLUME": "5"}},
+        {"label": "6", "set": {"SUIKODEN_SFX_VOLUME": ""}},
+        {"label": "7", "set": {"SUIKODEN_SFX_VOLUME": "7"}},
+        {"label": "8", "set": {"SUIKODEN_SFX_VOLUME": "8"}}
+      ],
+      "defaults": {"SUIKODEN_SFX_VOLUME": ""}
+    },
+    {
+      "id": "voicevol",
+      "label": "Voice volume",
+      "group": "Sound",
+      "choices": [
+        {"label": "0", "set": {"SUIKODEN_VOICE_VOLUME": "0"}},
+        {"label": "1", "set": {"SUIKODEN_VOICE_VOLUME": "1"}},
+        {"label": "2", "set": {"SUIKODEN_VOICE_VOLUME": "2"}},
+        {"label": "3", "set": {"SUIKODEN_VOICE_VOLUME": "3"}},
+        {"label": "4", "set": {"SUIKODEN_VOICE_VOLUME": "4"}},
+        {"label": "5", "set": {"SUIKODEN_VOICE_VOLUME": "5"}},
+        {"label": "6", "set": {"SUIKODEN_VOICE_VOLUME": ""}},
+        {"label": "7", "set": {"SUIKODEN_VOICE_VOLUME": "7"}},
+        {"label": "8", "set": {"SUIKODEN_VOICE_VOLUME": "8"}}
+      ],
+      "defaults": {"SUIKODEN_VOICE_VOLUME": ""}
     },
     {
       "id": "voices",

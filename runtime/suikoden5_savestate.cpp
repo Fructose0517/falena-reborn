@@ -63,6 +63,7 @@ bool suikodenGsBackendSave(GSRasterBackend *backend, ps2x::StateWriter &out); //
 bool suikodenGsBackendLoad(GSRasterBackend *backend, ps2x::StateReader &in);
 void suikoden5OverridesSave(ps2x::StateWriter &out); // runtime/suikoden5_overrides.cpp
 void suikoden5OverridesLoad(ps2x::StateReader &in);
+void suikodenGameVolumeChanged(); // runtime/suikoden5_options_page.cpp
 // HLE library appendices (runtime/savestate/stub_*.inc).
 void suikodenSsSif(ps2x::StateWriter *out, ps2x::StateReader *in);
 void suikodenSsCd(ps2x::StateWriter *out, ps2x::StateReader *in);
@@ -1423,6 +1424,7 @@ struct PS2StateAccess
             {
                 suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (DEVLOG "Save states")
                 suikodenBattleHintReset();
+                suikodenGameVolumeChanged(); // the state's levels: the PC settings' instead
             }
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] load %s: %s (%lld ms, VBlank %llu, frame %llu)\n", loadPath.c_str(), ok ? "ok" : reason.c_str(),
@@ -1470,6 +1472,7 @@ struct PS2StateAccess
             {
                 suikodenRpcMarkIopPlaceholders(&runtime);
                 suikodenBattleHintReset();
+                suikodenGameVolumeChanged(); // the state's levels: the PC settings' instead
             }
             extern std::atomic<uint64_t> g_suikodenFlipCount;
             std::fprintf(stderr, "[STATE] hotkey load %s: %s (frame %llu)\n", path.c_str(), ok ? "ok" : reason.c_str(),

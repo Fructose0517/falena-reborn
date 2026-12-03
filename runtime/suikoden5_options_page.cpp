@@ -610,8 +610,105 @@ namespace
     }
 }
 
+// ---- Music, effects and voice volumes (DEVLOG "Music, effects and voice volumes in PC Settings") ----
+// The game's BGM, SFX and Voice bars (levels 0..8, default 6; 0xA49178, 0xA4917C, 0xA49180) are
+// the PC settings SUIKODEN_MUSIC_VOLUME, _SFX_VOLUME and _VOICE_VOLUME. 0x3D3CF0 applies the
+// Options values (sound setters 0x26C990, 0x26C9E0, 0x26CA30 with level x 16 - 1): at every
+// redraw of the Options list (0x3D5FA0), after the memory card's options are loaded (0x3D4120),
+// at the defaults (0x3D6550) and from 0x3D6540. Only the redraw's call goes through the function
+// table (the others are tail jumps, direct calls in the translated code). Its override puts the
+// PC levels in the values first, except a level the player has just moved on the Options screen
+// (a redraw sees a value that differs from the last one applied): that one becomes the PC
+// setting. After the three others, a change from the F1 menu (window thread) or a state load, the PC
+// levels are applied on the game thread at the sound manager's next per-frame update (0x30D480).
+int suikodenGameVolumeSettingLevel(int which);              // runtime/suikoden5_menu.cpp
+void suikodenGameVolumeSettingAdopt(int which, int level);
+
+namespace
+{
+    constexpr uint32_t kApplyOptions = 0x003D3CF0u;
+    constexpr uint32_t kRedrawApplyReturn = 0x003D6194u; // 0x3D5FA0's jal 0x3D3CF0
+    constexpr uint32_t kSoundUpdate = 0x0030D480u;
+    constexpr std::array<uint32_t, 3> kApplyCallers{0x003D4120u, 0x003D6550u, 0x003D6540u};
+    constexpr uint32_t kLevelAddress[3] = {0x00A49178u, 0x00A4917Cu, 0x00A49180u};
+    constexpr uint32_t kLevelSetter[3] = {0x0026C990u, 0x0026C9E0u, 0x0026CA30u};
+    constexpr int kMaxLevel = 8;
+
+    PS2Runtime::RecompiledFunction g_applyOriginal = nullptr;
+    PS2Runtime::RecompiledFunction g_soundUpdateOriginal = nullptr;
+    std::array<int, 3> g_lastApplied{-1, -1, -1}; // game thread
+    std::atomic<bool> g_volumePush{false};
+    std::array<PS2Runtime::RecompiledFunction, 3> g_applyCallerOriginal{};
+
+    template <int I>
+    void applyCallerOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        g_applyCallerOriginal[I](rdram, ctx, runtime);
+        g_volumePush.store(true, std::memory_order_release); // the memory card's or default levels: ours instead
+    }
+
+    int clampLevel(int level) { return std::clamp(level, 0, kMaxLevel); }
+
+    void applyOptionsOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const bool redraw = getRegU32(ctx, 31) == kRedrawApplyReturn;
+        for (int k = 0; k < 3; ++k)
+        {
+            const int guest = int(read32(rdram, kLevelAddress[k]));
+            if (redraw && g_lastApplied[size_t(k)] >= 0 && guest != g_lastApplied[size_t(k)] && guest >= 0 && guest <= kMaxLevel)
+            {
+                suikodenGameVolumeSettingAdopt(k, guest); // moved on the Options screen
+                std::fprintf(stderr, "[VOLUME] Options bar %d set to %d\n", k, guest);
+            }
+            const int level = clampLevel(suikodenGameVolumeSettingLevel(k));
+            write32(rdram, kLevelAddress[k], uint32_t(level));
+            g_lastApplied[size_t(k)] = level;
+        }
+        g_applyOriginal(rdram, ctx, runtime);
+    }
+
+    void soundUpdateOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        // The setters need the sound manager (*(gp + 0x439C)), as 0x30D480 itself does.
+        if (g_volumePush.load(std::memory_order_acquire) && read32(rdram, getRegU32(ctx, 28) + 0x439Cu) != 0u)
+        {
+            g_volumePush.store(false, std::memory_order_release);
+            Guest g{rdram, ctx, runtime};
+            for (int k = 0; k < 3; ++k)
+            {
+                const int level = clampLevel(suikodenGameVolumeSettingLevel(k));
+                write32(rdram, kLevelAddress[k], uint32_t(level));
+                g_lastApplied[size_t(k)] = level;
+                g.call(kLevelSetter[k], uint32_t(std::clamp(level * 16 - 1, 0, 0x7F)));
+            }
+            std::fprintf(stderr, "[VOLUME] music %d, effects %d, voice %d applied\n", g_lastApplied[0], g_lastApplied[1], g_lastApplied[2]);
+        }
+        g_soundUpdateOriginal(rdram, ctx, runtime);
+    }
+}
+
+// A volume changed in the settings model (F1 menu or PC Settings page): applied at the next
+// sound update (the PC Settings page's redraw applies it at once through 0x3D3CF0 too).
+void suikodenGameVolumeChanged()
+{
+    g_volumePush.store(true, std::memory_order_release);
+}
+
 void suikoden5OptionsPageApply(PS2Runtime &runtime)
 {
+    g_applyOriginal = runtime.lookupFunction(kApplyOptions);
+    g_soundUpdateOriginal = runtime.lookupFunction(kSoundUpdate);
+    if (g_applyOriginal && g_soundUpdateOriginal)
+    {
+        runtime.replaceFunction(kApplyOptions, &applyOptionsOverride);
+        runtime.replaceFunction(kSoundUpdate, &soundUpdateOverride);
+        constexpr std::array<PS2Runtime::RecompiledFunction, 3> wrappers{&applyCallerOverride<0>, &applyCallerOverride<1>, &applyCallerOverride<2>};
+        for (size_t i = 0; i < kApplyCallers.size(); ++i)
+            if ((g_applyCallerOriginal[i] = runtime.lookupFunction(kApplyCallers[i])))
+                runtime.replaceFunction(kApplyCallers[i], wrappers[i]);
+    }
+    else
+        std::fprintf(stderr, "[OPTIONS] no function at %08X or %08X: game volumes not in PC Settings\n", kApplyOptions, kSoundUpdate);
     g_original = runtime.lookupFunction(kOptionsTask);
     if (!g_original)
     {

@@ -79,7 +79,11 @@ the setup or launcher), **debug** (development builds only). `tools/switches.py`
 Settings model, the launcher's settings, the reader's constants and [SWITCHES.md](SWITCHES.md);
 code reads them with `suikodenSwitch(suikoden_switch::NAME)` (`runtime/suikoden5_switch.h`).
 `settings.ini` (in the data folder, `runtime/suikoden5_paths.h`) is applied to the environment at
-startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry".
+startup (`runtime/suikoden5_settings.cpp`). DEVLOG "Switch registry". A player setting appears
+everywhere at once (PC Settings page, F1 menu, launcher) only through the registry: a new option
+goes there with a `launcher` block (`"page": false` keeps one off the PC Settings page when the
+game's own Options screen already has it: the music, effects and voice volumes). The music, effects and voice volumes are the game's own Options
+values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`.
 
 ## Development builds and debugging
 
