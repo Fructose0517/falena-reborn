@@ -10467,3 +10467,15 @@ written. Two fixes on the way: the sound test's help block is anchored at the bo
 wrapped pushed the first one off the screen (shortened); two strings the scan's filter missed (the
 encounter name 0x6E8908 after binary bytes, "+L1 声B" with one kanji) are listed by address.
 Not seen yet: the parameter table test, the army-battle and duel debug lines (R1).
+
+## Palace freeze at 0x24BD20 (2026-12-03, user report)
+
+The user, playing from a palace save on the development build started as players start it (disc
+image, temporary settings, Battle speed x3), had the game stop while walking around the Sun Palace:
+`IndirectCall op=JALR source=0x24b5cc target=0x24bd20` (scratch log `play-x3-1`). 0x24BD20 lay in a
+gap of the instruction ranges (0x24BD14-0x24BD50), called through a function pointer; the map
+sweep, which waits a few seconds per map without walking, could not reach it.
+`RecoverIndirectTargets.java 0x0024BD20` (main project, backup `private/ghidra.backup-2026-12-03`)
+and the export add exactly one 48-byte range filling the gap (`private/notes/gap-24bd20/`,
+`address-lists/instruction-ranges.csv`); `recompile --update` added 1 function. The user then walked
+the same palace area on the rebuilt game without a missing target (`play-x3` second run).
