@@ -10388,8 +10388,16 @@ an indirect call to 0xA51680 (`duel-check-2898`): Ghidra had one range 0xA51640-
 end (`duel-hand-2902`, ~20 min). Story duels load the same overlay, so they were broken for players
 too.
 
-Still open: PS2Recomp ignores 3 more `ikki` and 6 `batle` Ghidra functions in data sections; not
-checked whether they are real code (no run has reached them).
+PS2Recomp ignores 3 more `ikki` and 6 `batle` Ghidra functions in data sections. Checked
+2026-12-03: none of them is code, so nothing is missing.
+- `batle`: 0xAC09C8, 0xACF990, 0xADDCB0, 0xADDF10, 0xAE0DE0 and 0xAE2110 (8-16 bytes each) are
+  records of pointers and small numbers (0x00A8BDF0, 0x00A882B0, 0x006E81F0, 8, 0x44,
+  0x000C0018). Read as code they give `jr $zero` and trap instructions.
+- `ikki`: 0xA78C00, 0xA7C6B0 and 0xA87090 are float constants (3.0, 58.0, 37.0) next to small
+  integers.
+
+Ghidra's auto-analysis took them for code; their ranges in `address-lists/overlays/` are left as
+they are, since PS2Recomp skips them.
 
 ## Music, effects and voice volumes in PC Settings (2026-12-03, user request)
 
