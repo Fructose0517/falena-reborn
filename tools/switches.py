@@ -67,6 +67,8 @@ def validate(reg: dict) -> list[str]:
                 errors.append(f"{name}: choices need distinct values and exactly one default (\"\")")
             if s.get("requires") and s["requires"] not in seen | {x["name"] for x in reg["switches"]}:
                 errors.append(f"{name}: requires an undeclared switch")
+            if s.get("page", True) is not True and s.get("page") is not False:
+                errors.append(f"{name}: page is true or false")
             if "launcher" in s and s.get("requires"):
                 errors.append(f"{name}: a switch that needs another one is not offered in the launcher")
     return errors
@@ -87,8 +89,9 @@ def render_inc(reg: dict) -> str:
             continue
         choices = ", ".join(f"{{{c_string(label)}, {c_string(value)}}}" for label, value in s["choices"])
         requires = c_string(s["requires"]) if s.get("requires") else "nullptr"
+        page = "true" if s.get("page", True) else "false"
         lines.append(f"{{{c_string(s['group'])}, {c_string(s['label'])}, {c_string(e['name'])}, {{{choices}}}, "
-                     f"Live::{s['live']}, {requires}}},")
+                     f"Live::{s['live']}, {requires}, {page}}},")
     return "\n".join(lines) + "\n"
 
 
@@ -159,6 +162,8 @@ def render_doc(reg: dict) -> str:
                 s = e["setting"]
                 values = ", ".join(f"{label} (`{value or 'unset'}`)" for label, value in s["choices"])
                 place = f"{s['group']} > {s['label']}" + (f" (with `{s['requires']}=1`)" if s.get("requires") else "")
+                if s.get("page") is False:
+                    place += " (launcher and F1 menu; not on the PC Settings page)"
                 out.append(f"| `{e['name']}` | {place} | {values} | {e['about']} |")
         else:
             out += ["| Switch | About |", "| --- | --- |"]

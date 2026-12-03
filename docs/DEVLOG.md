@@ -10423,3 +10423,10 @@ everything) was already the master volume; it is now labelled "Master volume".
 - Not checked: the bar-to-setting direction (moving a bar on the Options screen). Scripted presses
   did not get past name entry in this build, with or without this change (`vol-base-2906`), and
   every saved state predates the 2026-12-03 recompile. The F1 menu path was not driven either.
+- The user then tried it by hand ("it seems to work") and asked for coherence: one place per
+  volume. The three game volumes are off the PC Settings page (registry `"page": false`, a new
+  field: launcher and F1 menu only), since the game's own Options screen has their bars. Master
+  volume has no game bar and stays on the PC Settings page; at the user's request it uses the same
+  0-8 scale (stored as a percentage, 0, 12, 25 ... 88, unset = 100; an older 10, 20... still applies
+  as written and shows as the nearest level). A Master row on the game's screen was offered and
+  not chosen: the title variant uses all 10 rows.

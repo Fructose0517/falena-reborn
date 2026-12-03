@@ -159,11 +159,11 @@ added: Settings > Time & language > Speech > Add voices, English.
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
 button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter,
 rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
-(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, master volume, music volume,
-effects volume, voice volume, the voice language, reading unvoiced dialogue aloud and the
-speech speed. The music, effects and voice volumes are the game's own BGM, SFX and Voice bars (0 to 8):
-moving a bar on the Options screen changes the PC setting too, and the PC setting replaces the
-level a memory card brings. They are saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
+(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, master volume (0 to 8,
+like the game's bars), the voice language, reading unvoiced dialogue aloud and the speech speed.
+The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
+SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
+brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have

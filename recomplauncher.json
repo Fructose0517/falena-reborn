@@ -238,17 +238,15 @@
       "label": "Master volume",
       "group": "Sound",
       "choices": [
-        {"label": "0%", "set": {"SUIKODEN_VOLUME": "0"}},
-        {"label": "10%", "set": {"SUIKODEN_VOLUME": "10"}},
-        {"label": "20%", "set": {"SUIKODEN_VOLUME": "20"}},
-        {"label": "30%", "set": {"SUIKODEN_VOLUME": "30"}},
-        {"label": "40%", "set": {"SUIKODEN_VOLUME": "40"}},
-        {"label": "50%", "set": {"SUIKODEN_VOLUME": "50"}},
-        {"label": "60%", "set": {"SUIKODEN_VOLUME": "60"}},
-        {"label": "70%", "set": {"SUIKODEN_VOLUME": "70"}},
-        {"label": "80%", "set": {"SUIKODEN_VOLUME": "80"}},
-        {"label": "90%", "set": {"SUIKODEN_VOLUME": "90"}},
-        {"label": "100%", "set": {"SUIKODEN_VOLUME": ""}}
+        {"label": "0", "set": {"SUIKODEN_VOLUME": "0"}},
+        {"label": "1", "set": {"SUIKODEN_VOLUME": "12"}},
+        {"label": "2", "set": {"SUIKODEN_VOLUME": "25"}},
+        {"label": "3", "set": {"SUIKODEN_VOLUME": "38"}},
+        {"label": "4", "set": {"SUIKODEN_VOLUME": "50"}},
+        {"label": "5", "set": {"SUIKODEN_VOLUME": "62"}},
+        {"label": "6", "set": {"SUIKODEN_VOLUME": "75"}},
+        {"label": "7", "set": {"SUIKODEN_VOLUME": "88"}},
+        {"label": "8", "set": {"SUIKODEN_VOLUME": ""}}
       ],
       "defaults": {"SUIKODEN_VOLUME": ""}
     },

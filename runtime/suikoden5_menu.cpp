@@ -149,6 +149,7 @@ namespace
         std::vector<Choice> choices;
         Live live;
         const char *needs = nullptr; // shown on the PC Settings page only when this switch is "1"
+        bool onPage = true;          // false: launcher and F1 menu only (the game's own Options screen has it)
         int current = 0;
         int atStart = 0; // the value the game started with (restart options)
     };
@@ -203,7 +204,7 @@ namespace
             else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
             else if (item.live == Live::Volume)
-                item.current = int(std::lround(volumeFromEnv() * 10.0f));
+                item.current = int(std::lround(volumeFromEnv() * 8.0f)); // 0-8 like the game's bars; nearest level for any percentage
             else if (item.live == Live::BattleSpeed)
                 item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1;
             else if (item.live == Live::GameVolume)
@@ -259,7 +260,7 @@ namespace
                 suikodenFramegenSetEnabled(item.current == 1);
             break;
         case Live::Volume:
-            SetMasterVolume(float(item.current) / 10.0f);
+            SetMasterVolume(float(item.current) / 8.0f);
             break;
         case Live::BattleSpeed:
             suikodenSetBattleSpeed(item.current + 1);
@@ -560,12 +561,15 @@ const char *suikodenSettingName(int i)
     return i >= 0 && size_t(i) < g_items.size() ? g_items[size_t(i)].name : "";
 }
 // Whether the PC Settings page lists the option: always, or only when the switch it requires is "1"
-// (Auto-save needs the experimental quick resume, SUIKODEN_RESUME=1).
+// (Auto-save needs the experimental quick resume, SUIKODEN_RESUME=1); never for the music, effects
+// and voice volumes, which are the bars on the game's own Options screen ("page": false).
 bool suikodenSettingOnPage(int i)
 {
     std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
     ensureItems();
     if (i < 0 || size_t(i) >= g_items.size())
+        return false;
+    if (!g_items[size_t(i)].onPage)
         return false;
     const char *needs = g_items[size_t(i)].needs;
     if (!needs)
