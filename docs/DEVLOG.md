@@ -10390,3 +10390,36 @@ too.
 
 Still open: PS2Recomp ignores 3 more `ikki` and 6 `batle` Ghidra functions in data sections; not
 checked whether they are real code (no run has reached them).
+
+## Music, effects and voice volumes in PC Settings (2026-12-03, user request)
+
+User request: the three volumes in every settings list (F1 menu, launcher), and a master volume.
+The PC Settings page, the F1 menu and the launcher all come from `runtime/switches.json`, so three
+player entries there put them in all three places: `SUIKODEN_MUSIC_VOLUME`, `SUIKODEN_SFX_VOLUME`,
+`SUIKODEN_VOICE_VOLUME` ("Music volume", "Effects volume", "Voice volume"), levels 0-8 with 6 (the
+game's default) unset. The window volume `SUIKODEN_VOLUME` (raylib `SetMasterVolume`, on top of
+everything) was already the master volume; it is now labelled "Master volume".
+- The levels are the game's own bars: words at `0xA49178`, `0xA4917C`, `0xA49180` (maximum 8 from
+  the table at `0x53F720`), applied by `0x3D3CF0` through the sound setters `0x26C990` (BGM),
+  `0x26C9E0` (SFX), `0x26CA30` (voice) with `level × 16 − 1` clamped to 0..0x7F. The Options
+  screen reads them back from the sound manager's getters (`(value + 1) >> 4`), so its bars show
+  the PC level.
+- `0x3D3CF0` is reached through the function table only from the Options list's redraw
+  (`0x3D5FA0`, return address `0x3D6194`); the memory card load `0x3D4120`, the defaults
+  `0x3D6550` and `0x3D6540` reach it by a tail jump, a direct call in the translated code. So:
+  the `0x3D3CF0` override writes the PC levels into the values before applying them, except a level
+  that differs from the last one applied at a redraw (the player moved the bar): that level becomes
+  the PC setting (settings.ini). The three other functions are wrapped; after them, and after a
+  change from the F1 menu (window thread) or a save-state load, the sound manager's per-frame
+  update `0x30D480` applies the PC levels (the setters need the manager, `*(gp+0x439C)`).
+- Consequence: the PC setting wins over the level a memory card brings. A player who had changed
+  a bar in the game gets level 6 back once (release notes).
+- The F1 menu rebuilds its model from the environment when it opens; the game volumes keep the
+  model's levels, since a bar moved in the game does not change the environment.
+- Checks (`SUIKODEN_SPU2_STATS`, `[VOLUME]` lines): with Music 0, Effects 8, Voice 2 the boot
+  applies them (no hang from the setters' RPC) and the name-entry screen is silent between the
+  cursor effects (RMS 0), against RMS 1,700-2,200 of music with the defaults (`vol-boot-2901`,
+  `vol-sync-2910`, `vol-default-2911`); a state load applies them again (`vol-look-2909`).
+- Not checked: the bar-to-setting direction (moving a bar on the Options screen). Scripted presses
+  did not get past name entry in this build, with or without this change (`vol-base-2906`), and
+  every saved state predates the 2026-12-03 recompile. The F1 menu path was not driven either.

@@ -21,6 +21,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "raylib.h"
@@ -41,6 +42,7 @@ void suikodenSpeechSetRate(const char *value);
 int suikodenBattleSpeed();                  // runtime/suikoden5_turbo.cpp
 void suikodenSetBattleSpeed(int speed);
 void suikodenSetPromptStyle(int style);
+void suikodenGameVolumeChanged();           // runtime/suikoden5_options_page.cpp
 
 namespace
 {
@@ -136,6 +138,7 @@ namespace
         AutoSave,
         Speech,
         SpeechRate,
+        GameVolume, // the game's BGM, SFX and Voice bars (runtime/suikoden5_options_page.cpp)
     };
 
     struct Item
@@ -177,6 +180,12 @@ namespace
     {
         // The model comes from the switch registry (runtime/switches.json, tools/switches.py;
         // DEVLOG "Switch registry"): add or change settings there, not here.
+        // The game volumes can change on the game's Options screen, which does not set the
+        // environment: a rebuild (opening the F1 menu) keeps the model's levels.
+        std::vector<std::pair<std::string, int>> gameVolumes;
+        for (const Item &item : g_items)
+            if (item.live == Live::GameVolume)
+                gameVolumes.emplace_back(item.name, item.current);
         g_items = {
 #include "suikoden5_switches.inc"
         };
@@ -197,6 +206,10 @@ namespace
                 item.current = int(std::lround(volumeFromEnv() * 10.0f));
             else if (item.live == Live::BattleSpeed)
                 item.current = std::clamp(suikodenBattleSpeed(), 1, 3) - 1;
+            else if (item.live == Live::GameVolume)
+                for (const auto &[name, level] : gameVolumes)
+                    if (name == item.name)
+                        item.current = level;
         }
     }
 
@@ -260,6 +273,7 @@ namespace
         case Live::SpeechRate:
             suikodenSpeechSetRate(c.value);
             break;
+        case Live::GameVolume:
         case Live::Restart:
             break;
         }
@@ -291,6 +305,8 @@ namespace
         // window thread ran (contributor report: several presses to change the value).
         if (item.live == Live::BattleSpeed)
             suikodenSetBattleSpeed(item.current + 1);
+        else if (item.live == Live::GameVolume)
+            suikodenGameVolumeChanged(); // applied on the game thread
         else if (windowThread)
             applyLive(item);
         else
@@ -591,6 +607,40 @@ void suikodenSettingChange(int i, int step)
     else
         item.current = (item.current + step + n) % n;
     apply(item, false);
+}
+
+// The game's BGM (0), SFX (1) and Voice (2) volume levels, 0..8 (runtime/suikoden5_options_page.cpp):
+// the PC setting (choices in level order), and the level the player set on the Options screen.
+namespace
+{
+    Item *gameVolumeItem(int which)
+    {
+        static const char *const names[3] = {suikoden_switch::MUSIC_VOLUME.name, suikoden_switch::SFX_VOLUME.name,
+                                             suikoden_switch::VOICE_VOLUME.name};
+        if (which < 0 || which > 2)
+            return nullptr;
+        for (Item &item : g_items)
+            if (std::strcmp(item.name, names[which]) == 0)
+                return &item;
+        return nullptr;
+    }
+}
+int suikodenGameVolumeSettingLevel(int which)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    const Item *item = gameVolumeItem(which);
+    return item ? item->current : 6;
+}
+void suikodenGameVolumeSettingAdopt(int which, int level)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    Item *item = gameVolumeItem(which);
+    if (!item || level < 0 || level >= int(item->choices.size()) || item->current == level)
+        return;
+    item->current = level;
+    g_message = writeSetting(item->name, item->choices[size_t(level)].value) ? std::string() : std::string("Settings file not written (SUIKODEN_SETTINGS=0?)");
 }
 
 // One NAME=value line in the settings file ("" removes it), for settings outside the model

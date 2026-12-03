@@ -33,7 +33,7 @@ TIERS = {
     "debug": "developer diagnostics and workarounds",
 }
 LIVE = {"Restart", "WindowMode", "WindowSize", "Upscale", "ShowFps", "Interpolation", "Volume",
-        "BattleSpeed", "Prompts", "Colours", "ColourBlind", "AutoSave", "Speech", "SpeechRate"}
+        "BattleSpeed", "Prompts", "Colours", "ColourBlind", "AutoSave", "Speech", "SpeechRate", "GameVolume"}
 
 
 def load() -> dict:
