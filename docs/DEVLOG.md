@@ -10818,10 +10818,8 @@ window, and it depends on the emulated memory: not chosen.)
   0x7C, palette (index order, alpha 0-255) at 0x207C. Rendered: the frame atlas, the same layout
   as the HD pack's (`frame-linear-x4.png`). `GM_WAKU02`-`08` are probably the other frame
   colours.
-- **Selection bar: `COMMON2/LANG.ROM`** (`\0epb`, language select): palette at 0x1D04, pixels
-  before it (`bar-linear-x8.png`, a gold bar fading at its edges; the right edge suggests the
-  row width or start is a little off, to be read from the RenderWare header). The same palette is
-  in `OPTION.ROM`, `MCARD/MCARD.ROM` and `NENTRY/N_ENT.ROM`.
+- Selection bar, first guess: `COMMON2/LANG.ROM` matched the bar's palette (also in `OPTION.ROM`,
+  `MCARD/MCARD.ROM`, `NENTRY/N_ENT.ROM`); see the correction below.
 - **Font: `COMMON/L_FNT.ROM`** (`\0epb`, 65,792 bytes unpacked, a `\0nib` container). The game
   loads it as `VOL_COM:l_fnt.rom` in `0x225120`, which builds 256x256 4-bit rasters and copies, for
   each font, a 64-byte palette and 0x8000 bytes of pixels from the file (cells 10x20 for the
@@ -10830,8 +10828,36 @@ window, and it depends on the emulated memory: not chosen.)
   row, the same layout as the HD pack's font (`font-linear-x2.png`); the second, smaller font
   follows (palette at 0x80C0). Write watch on the font raster: one 32 KB `memcpy` from `0x225224`,
   then the 4-bit swizzle at `0x1CCC20` (`uiart-font-3010`).
-- Not done: parsing the RenderWare raster header (width, height, depth, offsets) instead of
-  finding the palette by colour; checking the language variants; the loader in the runtime.
+- **Texture file format** (`private/notes/uiart/texdict.py`). After BPE, a `\0dxt` file: 0x40-byte
+  header, dictionary chunk 0x23 at 0x40 with the texture count at 0x4C. From 0x50, per texture:
+  - a raster block `[1, 0x18, size, ver]`, then `[1, 0x10, ver]`, width, height, depth, row
+    stride, the pixels (row order, stride x height bytes) and the palette (2^depth entries
+    RGBA, index order); it spans `size + 0x10` bytes;
+  - a record `[6, 0x50, ver]` with the flags, the name (string chunk `[2, len, ver]`), the mask
+    name and an extension.
+- **Selection bar, corrected: `NENTRY/N_ENT.ROM`, texture `n_cursor01`**, 32x32 8-bit (the HD
+  key's size), a gold square with soft edges that the dialogs stretch (`N_ENT-bar-x8.png`).
+  `LANG.ROM` holds `waku10` (the language select's grey frame) and `choice` (64x32), and
+  `OPTION.ROM` its own `waku01`-`03` and `choice`: other screens' art.
+- Frame: `GM_WAKU01.ROM` holds one texture, `waku01` (64x128). None of the three files has
+  per-language variants.
+- `L_FNT.ROM` is not a texture dictionary but a `\0nib` container. The loader `0x225120` takes the
+  first font at `base + *(base+8) + 8` (palette 0x40 bytes, then 0x8000 bytes of 4-bit pixels) and
+  the second from `base + *(base+4) + 4`.
+
+**Loader plan (runtime).**
+- Open the disc image the game uses, find `DATA.PAK` in the ISO root, and walk the CVM's ISO
+  volume (+0x1800) to `COMMON2/GM_WAKU01.ROM`, `NENTRY/N_ENT.ROM` and `COMMON/L_FNT.ROM`.
+- Unpack each one (BPE, a few dozen lines) and take the three images by name (frame `waku01`, bar
+  `n_cursor01`) and offset (font).
+- Turn them into RGBA, doubling PS2 alpha where the file holds the 0-128 scale (the font; the
+  frame and bar palettes are 0-255 in the files).
+- Give them to `suikoden5_game_ui.cpp` in place of the pack's files, with its texel coordinates
+  divided by 4.
+- Check each file's size and the expected texture names, so another disc version keeps the plain
+  panel.
+
+Cost: three file reads of a few KB and a BPE pass at the first dialog. Nothing per frame.
 
 To check when built: the dialogue log and quit dialog with `--no-hd` against the HD pack's
 look, and the alpha scale (the pack keeps PS2 alpha, 0x80 = opaque, doubled when loaded).
