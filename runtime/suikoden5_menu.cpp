@@ -341,50 +341,84 @@ namespace
         }
     }
 
+    int g_scroll = 0; // first list row shown (section headers count as rows)
+
     void draw(int width, int height)
     {
         const int font = std::max(14, height / 32);
         const int line = font + font / 2;
         const int panelW = std::min(width - 40, font * 34);
-        int rows = 0;
-        const char *section = nullptr;
-        for (const Item &item : g_items)
+        // The list as rows: a section header row before each new section, then the item's row
+        // (item index, or -1 for a header).
+        struct Row
         {
-            if (!section || std::strcmp(section, item.section) != 0)
-                ++rows;
-            section = item.section;
-            ++rows;
+            int item;
+            const char *section;
+        };
+        std::vector<Row> list;
+        const char *section = nullptr;
+        for (size_t i = 0; i < g_items.size(); ++i)
+        {
+            if (!section || std::strcmp(section, g_items[i].section) != 0)
+                list.push_back({-1, g_items[i].section});
+            section = g_items[i].section;
+            list.push_back({int(i), nullptr});
         }
-        const int panelH = (rows + 5) * line;
+        // Taller than the window: the list scrolls with the cursor (scrollbar on the right).
+        const int fitRows = std::max(3, (height - 20) / line - 5);
+        const int shownRows = std::min(int(list.size()), fitRows);
+        const bool scrolls = shownRows < int(list.size());
+        int cursorRow = 0;
+        for (int r = 0; r < int(list.size()); ++r)
+            if (list[size_t(r)].item == g_cursor)
+                cursorRow = r;
+        if (cursorRow - 1 < g_scroll) // keep the section header above the cursor in view
+            g_scroll = std::max(0, cursorRow - 1);
+        if (cursorRow >= g_scroll + shownRows)
+            g_scroll = cursorRow - shownRows + 1;
+        g_scroll = std::clamp(g_scroll, 0, int(list.size()) - shownRows);
+        const int panelH = (shownRows + 5) * line;
         const int x = (width - panelW) / 2, y = std::max(10, (height - panelH) / 2);
         DrawRectangle(0, 0, width, height, Color{0, 0, 0, 120});
         DrawRectangle(x, y, panelW, panelH, Color{20, 22, 30, 235});
         DrawRectangleLines(x, y, panelW, panelH, Color{200, 170, 90, 255});
         DrawText("Options", x + font, y + font / 2, font + font / 3, Color{240, 210, 130, 255});
-        int cy = y + line * 2;
-        section = nullptr;
+        const int listTop = y + line * 2;
+        const int valueRight = x + panelW - font - (scrolls ? font : 0);
+        int cy = listTop;
         bool anyRestart = false;
-        for (size_t i = 0; i < g_items.size(); ++i)
+        for (const Item &item : g_items)
+            anyRestart = anyRestart || (needsRestart(item) && item.current != item.atStart);
+        for (int r = g_scroll; r < g_scroll + shownRows; ++r)
         {
-            const Item &item = g_items[i];
-            if (!section || std::strcmp(section, item.section) != 0)
+            const Row &row = list[size_t(r)];
+            if (row.item < 0)
             {
-                DrawText(item.section, x + font, cy, font, Color{150, 160, 190, 255});
+                DrawText(row.section, x + font, cy, font, Color{150, 160, 190, 255});
                 cy += line;
+                continue;
             }
-            section = item.section;
-            const bool selected = int(i) == g_cursor;
+            const Item &item = g_items[size_t(row.item)];
+            const bool selected = row.item == g_cursor;
             if (selected)
-                DrawRectangle(x + font / 2, cy - font / 4, panelW - font, line, Color{70, 60, 30, 255});
+                DrawRectangle(x + font / 2, cy - font / 4, valueRight - x, line, Color{70, 60, 30, 255});
             const bool pending = needsRestart(item) && item.current != item.atStart;
-            anyRestart = anyRestart || pending;
             DrawText(item.label, x + font * 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{220, 220, 220, 255});
             std::string value = std::string("< ") + item.choices[size_t(item.current)].label + " >";
             if (pending)
                 value += " *";
             const int vw = MeasureText(value.c_str(), font);
-            DrawText(value.c_str(), x + panelW - font - vw, cy, font, selected ? Color{255, 220, 120, 255} : Color{200, 200, 200, 255});
+            DrawText(value.c_str(), valueRight - vw, cy, font, selected ? Color{255, 220, 120, 255} : Color{200, 200, 200, 255});
             cy += line;
+        }
+        if (scrolls)
+        {
+            const int trackX = x + panelW - font + font / 4, trackW = font / 2;
+            const int trackH = shownRows * line;
+            DrawRectangle(trackX, listTop, trackW, trackH, Color{45, 48, 60, 255});
+            const int thumbH = std::max(font, trackH * shownRows / int(list.size()));
+            const int thumbY = listTop + (trackH - thumbH) * g_scroll / std::max(1, int(list.size()) - shownRows);
+            DrawRectangle(trackX, thumbY, trackW, thumbH, Color{200, 170, 90, 255});
         }
         cy += line / 2;
         const char *hint = "Up/Down: choose   Left/Right, Enter or Cross: change   Esc, Backspace, F1 or Circle: close";

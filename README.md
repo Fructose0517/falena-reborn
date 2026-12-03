@@ -86,7 +86,7 @@ down on purpose, not yet on the PCs named above. What counts is the speed of eac
 not their number: more than 4 cores change nothing. Integrated graphics (in the processor) are too
 slow for the default picture: setup sets *Picture quality* to Medium when it finds only those (PC
 Settings > Graphics; Low if it is still slow). If your PC is near the minimum, keep 30 fps and send
-us how it runs (F3 shows the frame rate).
+us how it runs (*PC Settings > Display > Show frame rate* shows the frame rate).
 
 Setup installs the free developer tools the build needs if they are missing: Visual Studio Build
 Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in the game's folder
@@ -138,8 +138,9 @@ completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Pl
 | Tab | Select |
 
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
-full screen. F3 shows the frame rate at the top right: the number of pictures reaching the screen
-each second, in-between pictures included when frame interpolation is on. Closing the window
+full screen. *Show frame rate* (PC Settings > Display) shows the frame rate at the top right: the
+number of pictures reaching the screen each second, in-between pictures included when frame
+interpolation is on. Closing the window
 (its X button, Alt+F4 or Esc) asks before quitting; on a controller, *Quit game* at the bottom of
 *PC Settings* (below) asks the same. Save at the game's save points as on the
 PS2: progress since your last save is lost when you quit.

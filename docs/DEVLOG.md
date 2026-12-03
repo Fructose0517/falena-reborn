@@ -10479,3 +10479,26 @@ sweep, which waits a few seconds per map without walking, could not reach it.
 and the export add exactly one 48-byte range filling the gap (`private/notes/gap-24bd20/`,
 `address-lists/instruction-ranges.csv`); `recompile --update` added 1 function. The user then walked
 the same palace area on the rebuilt game without a missing target (`play-x3` second run).
+
+## Development build: debug panel, F1 menu, F3 (2026-12-03, user report)
+
+The user, testing a palace save on the development build, reported the "Runtime Debugger" window at
+start and an F1 menu taller than the screen, and asked that the F-keys stay out of player builds.
+
+- **Runtime Debugger** (PS2Recomp's ImGui panel, `PS2X_ENABLE_DEBUG_UI`, development builds only
+  since v0.2.5): it opened at start and toggled on F1, the key of our own debug menu, so F1 opened
+  both. A build-copy patch of `ps2_debug_panel.cpp` (`tools/cmake/runtime-integration.cmake`; the
+  file belongs to `ps2EntryRunner`, which also needs upstream's `src/lib` on its include path for
+  the copy's relative includes) hides it at start and moves its toggle to F10.
+- **F1 menu** (`runtime/suikoden5_menu.cpp`): when its rows (section headers and items) do not fit
+  the window, the panel keeps the window's height and the list scrolls with the cursor, keeping the
+  section header above the cursor in view, with a scrollbar on the right.
+- **F3** (frame-rate counter) worked in player builds, like F11 (full screen). User decision: F11
+  stays, F3 becomes development-only; players turn the counter on with PC Settings > Display > Show
+  frame rate (the game-font counter, DEVLOG "Frame-rate counter"). README, CONTRIBUTING, the switch
+  description and the v0.4.0 release notes updated.
+
+Checked by the user on the lane build started as players start it (disc image, temporary settings
+with Battle speed x3, no debug switch): no Runtime Debugger at start, F1 opens only our menu and it
+scrolls; a battle at x2/x3 kept the music at its normal speed and pitch (`play-lane`, scratch log).
+F3 in a player build not checked (no player build made).

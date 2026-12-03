@@ -59,9 +59,9 @@ For day-to-day work:
 `-Dev` (CMake `FALENA_DEV`; `-DebugKeys` is its old name) makes a development build: the hotkeys
 (F1 debug menu, F4/Space fast-forward, F5/F9 save and load a state, F6 upscaler, F7 frame
 generation), every debug-tier switch of `runtime/switches.json`, and PS2Recomp's ImGui "Runtime
-Debugger" window (CMake `PS2X_ENABLE_DEBUG_UI`; open at start, F1 toggles it with the debug menu). Player builds (`setup.ps1`, the
-setup window) leave all of that out and read debug switches as unset; F3 (frame rate) and F11 (full
-screen) are in every build. `tools/probe.sh` sets only debug switches by default and runs without
+Debugger" window (CMake `PS2X_ENABLE_DEBUG_UI`; hidden at start, F10 toggles it), the F-key hotkeys
+(F1 menu, F3 frame rate, F4/Space, F5/F9, F6, F7, F8). Player builds (`setup.ps1`, the setup window)
+leave all of that out and read debug switches as unset; only F11 (full screen) is in every build. `tools/probe.sh` sets only debug switches by default and runs without
 settings.ini (`--settings user|none|FILE`; `--free` runs use the player's file).
 
 Every build uses one MSVC toolset, pinned in `tools/toolchain.ps1` (now 14.51, Visual Studio

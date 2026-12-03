@@ -14,7 +14,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_WINDOW_SIZE` | Display > Window size | Default (`unset`), 1280 x 720 (`1280x720`), 1600 x 900 (`1600x900`), 1920 x 1080 (`1920x1080`), 2560 x 1440 (`2560x1440`) | Window size at start. |
 | `SUIKODEN_WIDESCREEN` | Display > Aspect ratio | 16:9 (`unset`), 4:3 (original) (`0`) | 16:9 widescreen (default) or 4:3 (DEVLOG "Display aspect and widescreen"). |
 | `SUIKODEN_UPSCALE` | Display > Upscaling | FSR 1 (`unset`), Bilinear (`bilinear`) | How the picture is enlarged to the window (DEVLOG "Upscaling: FSR 1"). |
-| `SUIKODEN_SHOW_FPS` | Display > Show frame rate | Off (`unset`), On (`1`) | Frame-rate counter at the top right (F3 toggles). |
+| `SUIKODEN_SHOW_FPS` | Display > Show frame rate | Off (`unset`), On (`1`) | Frame-rate counter at the top right (F3 toggles it in development builds). |
 | `SUIKODEN_PGS_4X` | Graphics > Rendering resolution | 2560 x 1792 (4x) (`unset`), 1280 x 896 (2x) (`0`) | Internal resolution of the GPU renderer (DEVLOG "4x output"). |
 | `SUIKODEN_PGS_SS` | Graphics > Picture quality | High (x16) (`unset`), Medium (x4) (`4`), Low (x1) (`1`) | Supersampling of the GPU renderer: samples per PS2 pixel, 16 (default), 4 or 1 (2 and 8 also read). Nearly the whole GPU cost: integrated GPUs need 4 or 1 (DEVLOG "Hardware tiers", "Low picture setting"). The 4x rendering resolution needs 16; 4 gives the 2x picture, 1 the PS2's own size, enlarged by the window. Shadow mode defaults to 1. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_HD_TEXTURES` | Graphics > HD textures | On (`unset`), Off (`0`) | Use the installed HD texture pack (DEVLOG "HD textures"). |

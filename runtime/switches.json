@@ -56,7 +56,7 @@
     "readme": "upscaling",
     "launcher": {"id": "upscale", "help": "How the picture is enlarged to the window."}
   }},
-  {"name": "SUIKODEN_SHOW_FPS", "tier": "player", "about": "Frame-rate counter at the top right (F3 toggles).", "setting": {
+  {"name": "SUIKODEN_SHOW_FPS", "tier": "player", "about": "Frame-rate counter at the top right (F3 toggles it in development builds).", "setting": {
     "group": "Display",
     "label": "Show frame rate",
     "choices": [["Off", ""], ["On", "1"]],

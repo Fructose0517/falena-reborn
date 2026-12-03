@@ -172,8 +172,12 @@ function(suikoden_attach_generated_code)
             extern std::atomic<float> g_suikodenFpsVblanks;
             bool &suikodenShowFps(); // runtime/suikoden5_menu.cpp (SUIKODEN_SHOW_FPS, F3, the menu)
             bool &showFps = suikodenShowFps();
+#ifdef FALENA_DEV // F3: development builds only (user decision 2026-12-03); players use PC Settings
             if (IsKeyPressed(KEY_F3))
                 showFps = !showFps;
+#else
+            (void)showFps;
+#endif
             void suikodenTurboPoll(); // runtime/suikoden5_turbo.cpp: Space / F4 fast-forward
             suikodenTurboPoll();
             // Save states (runtime/suikoden5_savestate.cpp): F5 save, F9 load.
@@ -1027,6 +1031,28 @@ static void suikodenCountFrames(uint64_t dispfb1)
     endif()
     if(NOT DEFINED previous_rpc OR NOT previous_rpc STREQUAL rpc)
         file(WRITE "${patched_rpc}" "${rpc}")
+    endif()
+    # PS2Recomp's "Runtime Debugger" panel (ps2EntryRunner; development builds only, PS2X_ENABLE_DEBUG_UI; DEVLOG
+    # "Runtime Debugger window in player builds") opened over the game at start and toggled on F1,
+    # the key of our own debug menu, so F1 opened both. It now starts hidden and toggles on F10.
+    set(panel_source "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib/ps2_debug_panel.cpp")
+    set(patched_panel "${CMAKE_BINARY_DIR}/suikoden_debug_panel.cpp")
+    get_target_property(panel_sources ps2EntryRunner SOURCES)
+    list(FILTER panel_sources INCLUDE REGEX "(^|/)src/lib/ps2_debug_panel\\.cpp$")
+    if(panel_sources)
+        file(READ "${panel_source}" panel)
+        suikoden_replace_once(panel "    if (IsKeyPressed(KEY_F1))\n    {\n        toggleVisible();\n    }\n"
+            "    static const bool suikodenStartHidden = (setVisible(false), true); // Falena Reborn: hidden at start\n    (void)suikodenStartHidden;\n    if (IsKeyPressed(KEY_F10)) // Falena Reborn: F1 is the debug menu's key\n    {\n        toggleVisible();\n    }\n")
+        if(EXISTS "${patched_panel}")
+            file(READ "${patched_panel}" previous_panel)
+        endif()
+        if(NOT DEFINED previous_panel OR NOT previous_panel STREQUAL panel)
+            file(WRITE "${patched_panel}" "${panel}")
+        endif()
+        get_target_property(runner_sources ps2EntryRunner SOURCES)
+        list(FILTER runner_sources EXCLUDE REGEX "(^|/)src/lib/ps2_debug_panel\\.cpp$")
+        set_property(TARGET ps2EntryRunner PROPERTY SOURCES "${runner_sources}" "${patched_panel}")
+        target_include_directories(ps2EntryRunner PRIVATE "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib") # its relative includes
     endif()
     get_target_property(runtime_sources ps2_runtime SOURCES)
     list(FILTER runtime_sources EXCLUDE REGEX "(^|/)src/lib/ps2_runtime\\.cpp$")

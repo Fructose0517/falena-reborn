@@ -341,7 +341,7 @@ bool suikodenUiToast(int width, int height, const std::string &text)
     return true;
 }
 
-// The frame-rate counter for players (PC Settings > Show frame rate, F3): only the number of
+// The frame-rate counter for players (PC Settings > Show frame rate; F3 in development builds): only the number of
 // pictures shown per second, at the window's top right, in the game's font at 80% opacity. No
 // frame, box or shadow (user decision 2026-11-28). False without the art.
 bool suikodenUiCounter(int width, int height, const char *text)
