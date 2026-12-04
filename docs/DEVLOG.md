@@ -11513,3 +11513,7 @@ cannot run in the sandbox (no GPU); the player build of the same source was star
 development PC (`player-boot-3228`: renderer, sound and memory card up, clean exit). The runner now
 shuts the sandbox down at the end and gives up on a setup after 90 minutes, so a failed run no
 longer keeps the sandbox open (run 22 was stopped with `wsb stop`).
+
+Smoke test again on `e4c7456` (dev build rebuilt with the `suikoden5_turbo.cpp` change): passed,
+title 59.94, street 29.97, battle 29.95, movie 29.97, memory card 29.96 flips/s
+(`smoke-title-3229` to `smoke-memcard-3233`).
