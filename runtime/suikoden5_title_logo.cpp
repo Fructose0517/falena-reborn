@@ -13,6 +13,7 @@
 // SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN"; 0 keeps the
 // pack's image. SUIKODEN_TITLE_FONT=PATH picks the font.
 #include "suikoden5_switch.h"
+#include "suikoden5_paths.h" // suikodenSystemFont
 #include "raylib.h"
 
 #include <algorithm>
@@ -116,12 +117,7 @@ namespace
     {
         if (const char *v = suikodenSwitch(suikoden_switch::TITLE_FONT); v && *v)
             return v;
-        const char *windir = std::getenv("WINDIR");
-        const std::string fonts = std::string(windir && *windir ? windir : "C:\\Windows") + "\\Fonts\\";
-        for (const char *name : {"Candarab.ttf", "calibrib.ttf", "segoeuib.ttf", "arialbd.ttf"})
-            if (std::filesystem::exists(fonts + name))
-                return fonts + name;
-        return {};
+        return suikodenSystemFont({"Candarab.ttf", "calibrib.ttf", "segoeuib.ttf", "arialbd.ttf"}, "sans-serif:bold");
     }
 
     // Glyph coverage of `text` at `size` px: a w x h alpha mask (0..1), cap top at y = pad.

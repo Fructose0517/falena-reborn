@@ -36,7 +36,10 @@ class HdPackTest(unittest.TestCase):
                 self.assertFalse((dest / "readme.txt").exists())
 
     def test_7z_and_replacing_an_old_pack(self):
-        import py7zr
+        try:
+            import py7zr
+        except ImportError:
+            self.skipTest("py7zr is not installed")
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
@@ -50,6 +53,28 @@ class HdPackTest(unittest.TestCase):
             (dest / "old.dds").write_bytes(b"O")
             self.install(tmp / "pack.7z", dest)
             self.assertEqual(sorted(p.name for p in dest.iterdir()), ["new.dds"])
+
+    def test_7z_command_without_py7zr(self):
+        if not hd_pack.seven_zip():
+            self.skipTest("no 7z command")
+        import subprocess
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src = tmp / "src" / "SuikoV_3.0" / "SLUS-21291" / "replacements"
+            (src / "UI").mkdir(parents=True)
+            (src / "a b.dds").write_bytes(b"A")
+            (src / "UI" / "c.png").write_bytes(b"C")
+            (tmp / "src" / "SuikoV_3.0" / "readme.txt").write_bytes(b"R")
+            subprocess.run([hd_pack.seven_zip(), "a", "-bd", str(tmp / "pack.7z"), "SuikoV_3.0"],
+                           cwd=tmp / "src", check=True, capture_output=True)
+            dest = tmp / "textures" / "SLUS-21291" / "replacements"
+            with mock.patch.dict(sys.modules, {"py7zr": None}):  # import py7zr raises ImportError
+                self.install(tmp / "pack.7z", dest)
+            self.assertEqual((dest / "a b.dds").read_bytes(), b"A")
+            self.assertEqual((dest / "UI" / "c.png").read_bytes(), b"C")
+            self.assertFalse((dest / "readme.txt").exists())
 
     def test_checksum_and_wrong_archive(self):
         with tempfile.TemporaryDirectory() as tmp:

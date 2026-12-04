@@ -11216,3 +11216,135 @@ behave as before (all runs exited by their `quit` step).
 Not valid, kept for the record: `hotinl-*` 3131-3137 (window on a 1920x1080 screen while another
 lane's integrated-GPU test had made it the main display) and `hotinl2-b-cap82-3141` (emulated time
 fell to ~25 VBlanks/s a few seconds in, during that test's switch back of the main display).
+
+The arena basement is late-game content not run before. The full sweep is planned overnight.
+
+## Native Linux build (2026-11-29, ROADMAP section 5 item 9)
+
+The game now builds and runs natively on Linux (Fedora 45, GCC 16.2, RTX 4090 with NVIDIA 620,
+KDE Plasma on Wayland). The recompiler side already ran on Linux (DEVLOG "Building from the ISO
+alone"); only the game build was Windows-only.
+
+New files:
+- `tools/build-linux.sh`: the counterpart of `tools/build-windows.ps1` (stages `tools` and
+  `runtime`, `--dev`, `--lto`, `--jobs`), output `build/linux-runtime/ps2xRuntime/FalenaReborn`. The
+  upstream check is `tools/project.py verify-upstream [--translator-only]` (new subcommand around
+  the existing `verify_upstream`), so the rules match the Python side rather than a second copy.
+- `setup.sh` and `play.sh`: `setup.ps1` and `Play.bat`/`tools/play.ps1` for Linux, same steps,
+  same `.setup.json`, same options. `setup.sh` installs nothing: it lists the missing tools and
+  prints the packages for Fedora, Debian/Ubuntu and Arch.
+
+What GCC needed that MSVC let through:
+- SSE4.1 intrinsics (`_mm_extract_epi32`, `_mm_extract_epi64`) only compile for a target that has
+  them: `-march=x86-64-v2` for non-MSVC x86-64 builds (`tools/cmake/runtime-integration.cmake`;
+  every x86-64 CPU since about 2009, the Steam Deck included).
+- `tools/cmake/disc-voices.h` includes `suikoden5_switch.h` by bare name; MSVC also searches the
+  directories of the files that included it, GCC does not: `runtime/` is now on `ps2EntryRunner`'s
+  include path.
+- `__stdcall` on the GL function pointers of `runtime/suikoden5_game_ui.cpp`: now
+  `SUIKODEN_GLAPI`, empty outside Windows.
+- Function declarations inside functions of an anonymous namespace (`suikoden5OptionsPageApply`,
+  `suikoden5BattleHintApply`, `suikoden5TextApply` in `suikoden5_overrides.cpp`,
+  `suikodenPgsCopyVram`/`suikodenPgsTakeFrame` in `suikoden5_diagnostics.cpp`) name functions with
+  internal linkage, which do not link to the real definitions: moved to file scope.
+
+Linux differences in the runtime:
+- Data folder (`runtime/suikoden5_paths.h`): `$XDG_DATA_HOME/Falena-Reborn`, by default
+  `~/.local/share/Falena-Reborn`, where Windows uses `%LOCALAPPDATA%\Falena-Reborn`. Without it the
+  game had no settings.ini, HD textures or quick resume (no `LOCALAPPDATA` on Linux).
+- Fonts for the dialogue log and the title subtitle (`suikodenSystemFont`): fontconfig's match for
+  `sans-serif` / `sans-serif:bold` (`fc-match`; Noto Sans here) in place of Segoe UI, Calibri...
+- PS2Recomp's ImGui "Runtime Debugger" (`PS2X_ENABLE_DEBUG_UI`, upstream default ON, visible by
+  default) is built only with `--dev`: it opened over the game and takes F1, the game's own menu.
+- FFmpeg comes from the system (pkg-config, upstream's non-Windows path); raylib's GLFW is X11, so
+  on Wayland desktops the window runs under XWayland. The profiler and minidumps stay Windows-only
+  (their `#ifdef _WIN32` was already there).
+
+Checked: `./setup.sh --iso ...` on this tree (tools check, recompiler build, finished steps
+skipped, game build; the first full game build took about 9 minutes with 20 jobs), `./play.sh`
+for 95 s: Vulkan device on the RTX 4090, audio through miniaudio/PulseAudio (PipeWire) with
+`[AUDIO] playing the SPU2 output at 48000 Hz`, the intro movie played in 16:9 with 4:3 pillarboxing
+(window captures at 15 s steps), no missing translated functions or unhandled RPCs; the only warning
+is the known `unhandled import modload:22`. Python tests 54 of 55: `test_hd_pack` needs py7zr,
+which has no wheel for Python 3.15 yet (its C parts need `Python.h`, from python3-devel); GCC's
+`-Wvexing-parse` is off for the build-copy patches' local declarations.
+
+HD pack without py7zr: `tools/hd_pack.py` unpacks a .7z with the `7z` command (7-Zip's `7z`/`7zz`,
+p7zip's `7z`/`7za`) when py7zr does not import, through a member list file (thousands of names pass
+the command-line limit); 7-Zip 26 lists folders by their `D` attribute with `-ba`, p7zip by
+`Folder = +`, and both are read. Its default destination follows the game's data folder on Linux.
+`setup.sh` tries pip for py7zr only when neither is there. Checked: `tests/test_hd_pack.py`
+(`test_7z_command_without_py7zr`, py7zr hidden) and `setup.sh --hd-pack` with a test .7z
+(`FALENA_SETUP_DATA_DIR` in a scratch folder).
+
+Also passing on Linux: the IOP tests (3/3, `tests/iop-cd-buffer`) and the EE kernel regression test
+(`suikoden_priority_test`, built from `build/linux-runtime`: guest-call resume, priority, ResumeThread,
+INTC, DI/EI).
+
+Not yet checked: `tools/smoke.sh`/`probe.sh` (they drive the Windows build from WSL), Clang, the
+Steam Deck, AMD/Intel GPUs. Played by the user since: see "Linux play test" below.
+
+## Linux play test and controllers without a mapping (2026-12-01, user report)
+
+The user played the Linux build (clean clone of `linux-build` on `main` `14920a2`, PS2Recomp
+`ccc1655`; Fedora 45, RTX 4090, 120 Hz screen) from New Game through the harbour to Lordlake: picture
+and sound good, movies and voices played, saved at the Lordlake save point and loaded the save after
+a restart. MangoHud showed 120 presents per second with dips to about 100 (window presents, not game
+frames).
+
+**Controller: seen but no input.** A GameSir G7 Pro (USB, `3537:1022`) did nothing in the game; the
+keyboard worked. The quit dialog's log named the controller, so raylib reported it available.
+A probe against the game's raylib/GLFW showed GLFW had **no gamepad mapping** for its GUID
+`03000000373500002210000010010000` (`glfwJoystickIsGamepad` false) while `IsGamepadAvailable` was
+true: raylib marks any present joystick available, but takes buttons and axes only from
+`glfwGetGamepadState`, which needs a mapping. So every button read as released, on every path
+(`ps2_pad.cpp`, the menus, the quit dialog). Windows hides this for XInput pads, which need no
+mapping. SDL_GameControllerDB has this pad for Windows and Mac OS X but not Linux; on Linux it is a
+plain HID device (hid-generic) whose raw numbering matches the Mac OS X line exactly (buttons 0-14,
+hat 0, sticks on axes 0-3, triggers on axes 5 and 4 resting at -1; recorded with the probe).
+
+**Fix** (`runtime/suikoden5_gamepad.cpp`, called right after `InitWindow` in
+`tools/cmake/runtime-integration.cmake`): `SetGamepadMappings` with, in order (later lines replace
+earlier ones for the same GUID): a built-in Linux line for the GameSir G7 Pro;
+`<data folder>/gamecontrollerdb.txt` when present (SDL_GameControllerDB's file, or a player's own
+line); and `SDL_GAMECONTROLLERCONFIG`, which Steam sets for the controllers it knows (Steam Input,
+Steam Deck). GLFW skips lines for other platforms, so Windows is unchanged. A `[PAD]` line in the log
+says what was loaded.
+
+Checked: GLFW reports the pad as a gamepad with the line (probe: `gamepad-mapping=yes`); the user
+played with the controller only (stick and d-pad walking, menu, shoulder buttons, R3 dialogue log);
+the log shows the quit dialog driven by D-pad, Circle and Cross. Not checked: other controllers, a
+`gamecontrollerdb.txt` file, Steam's variable.
+
+## Review of the Linux PR: test programs, Windows controllers (2026-12-02)
+
+From the review of the Linux PR (Fructose0517/falena-reborn#8):
+
+- The controller commit broke the test programs' link: the patched window code calls
+  `suikodenLoadGamepadMappings()`, and `suikoden_priority_test`, `suikoden_vu1_replay`,
+  `suikoden_gs_replay` and `suikoden_gs_rasterization_test` take the game's hooks from
+  `tests/runtime-hook-stubs.cpp`, which had no version of it (`undefined reference` on Linux;
+  the "tests pass on Linux" note above predates the controller commit). The stubs now have an
+  empty one.
+- The mappings are Linux only for now: `runtime/suikoden5_gamepad.cpp` builds to nothing on
+  Windows and the window code calls it under `#ifndef _WIN32`. On Windows they would also change
+  how pads that work today are read (`gamecontrollerdb.txt`, Steam Input's
+  `SDL_GAMECONTROLLERCONFIG`), untested there.
+
+Checked on Linux after the change: the game links; `suikoden_priority_test` passes (guest-call
+resume, priority, ResumeThread, INTC, DI/EI); `suikoden_gs_rasterization_test` passes;
+`suikoden_gs_replay` links and prints its usage. `suikoden_vu1_replay` does not compile on Linux,
+before or after this change, for another reason: it includes `runtime/suikoden5_vu1_lean.h`, which
+needs the `ps2_vu1.h` copy that befriends `SuikodenVu1Upper`, and that copy is made only with
+`SUIKODEN_VU1_JIT=OFF` (the default is ON). A JIT-off configure stops earlier still: `vu1-lean.cmake`
+looks for `tools/runtime/suikoden5_vu1_upper_stub.cpp` (its `project_root` is `tools/cmake/..`).
+Not changed here.
+
+## Linux PR on v0.3.0: setup.sh follows rewrite changes (2026-12-02)
+
+Rebased onto main after v0.3.0. Main's setup.ps1 now refreshes recompiled code whose rewrite
+fingerprint (`tools/project.py fixes-id`, recorded in `provenance.json`) differs from the current one
+(DEVLOG "Generated code follows rewrite changes"); setup.sh does the same now (`recompile --update`
+for the main tree, `recompile-overlay` for an overlay whose fingerprint differs), so a Linux folder
+gets fixes such as the widescreen reflection one. The Linux lines of the release notes moved from
+v0.3.0 (released) to `docs/release-notes/v0.3.1.md`.

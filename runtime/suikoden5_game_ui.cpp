@@ -43,6 +43,12 @@
 
 extern "C" void *glfwGetProcAddress(const char *procname); // raylib's GLFW
 
+// OpenGL's calling convention (APIENTRY): __stdcall on Windows, the default elsewhere.
+#ifdef _WIN32
+#define SUIKODEN_GLAPI __stdcall
+#else
+#define SUIKODEN_GLAPI
+#endif
 struct SuikodenDiscImage
 {
     int width = 0, height = 0;
@@ -62,13 +68,13 @@ namespace
 
     struct Gl
     {
-        void(__stdcall *genTextures)(GLsizei, GLuint *) = nullptr;
-        void(__stdcall *bindTexture)(GLenum, GLuint) = nullptr;
-        void(__stdcall *texParameteri)(GLenum, GLenum, GLint) = nullptr;
-        void(__stdcall *compressedTexImage2D)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *) = nullptr;
-        GLenum(__stdcall *getError)() = nullptr;
-        void(__stdcall *getTexImage)(GLenum, GLint, GLenum, GLenum, void *) = nullptr;
-        void(__stdcall *deleteTextures)(GLsizei, const GLuint *) = nullptr;
+        void(SUIKODEN_GLAPI *genTextures)(GLsizei, GLuint *) = nullptr;
+        void(SUIKODEN_GLAPI *bindTexture)(GLenum, GLuint) = nullptr;
+        void(SUIKODEN_GLAPI *texParameteri)(GLenum, GLenum, GLint) = nullptr;
+        void(SUIKODEN_GLAPI *compressedTexImage2D)(GLenum, GLint, GLenum, GLsizei, GLsizei, GLint, GLsizei, const void *) = nullptr;
+        GLenum(SUIKODEN_GLAPI *getError)() = nullptr;
+        void(SUIKODEN_GLAPI *getTexImage)(GLenum, GLint, GLenum, GLenum, void *) = nullptr;
+        void(SUIKODEN_GLAPI *deleteTextures)(GLsizei, const GLuint *) = nullptr;
         bool load()
         {
             genTextures = reinterpret_cast<decltype(genTextures)>(glfwGetProcAddress("glGenTextures"));
@@ -432,8 +438,8 @@ bool suikodenUiCounter(int width, int height, const char *text)
 // of every pixel before each upload (DEVLOG "Window thread: the picture without copies").
 void suikodenTextureOpaque(unsigned int id)
 {
-    using TexParameteri = void(__stdcall *)(GLenum, GLenum, GLint);
-    using BindTexture = void(__stdcall *)(GLenum, GLuint);
+    using TexParameteri = void(SUIKODEN_GLAPI *)(GLenum, GLenum, GLint);
+    using BindTexture = void(SUIKODEN_GLAPI *)(GLenum, GLuint);
     static const auto texParameteri = reinterpret_cast<TexParameteri>(glfwGetProcAddress("glTexParameteri"));
     static const auto bindTexture = reinterpret_cast<BindTexture>(glfwGetProcAddress("glBindTexture"));
     if (!texParameteri || !bindTexture || id == 0)
