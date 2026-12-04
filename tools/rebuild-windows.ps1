@@ -1,6 +1,7 @@
 param(
     [string[]]$Target = @("ps2EntryRunner", "suikoden_priority_test"),
-    [ValidateRange(1, 256)][int]$Jobs = 12,
+    # 75% of the logical processors (12 of 16), so the PC stays usable while it builds.
+    [ValidateRange(1, 256)][int]$Jobs = [Math]::Max(1, [int][Math]::Floor([Environment]::ProcessorCount * 0.75)),
     [string]$BuildRoot = ""
 )
 

@@ -97,7 +97,7 @@ build)
     n="$(which_lane "${2:-}")"; dir="$(lane_dir "$n")"; [[ -d "$dir" ]] || die "no lane $n"
     cd "$(local_app)" # cmd.exe and the linker cannot run from a UNC working directory
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w "$dir/tools/build-windows.ps1")" \
-        -Stage Runtime -Dev -Jobs "$(nproc)"
+        -Stage Runtime -Dev -Jobs "$(( $(nproc) * 3 / 4 > 0 ? $(nproc) * 3 / 4 : 1 ))" # 75% of the threads
     ;;
 release)
     n="$(which_lane "${2:-}")"; dir="$(lane_dir "$n")"; [[ -d "$dir" ]] || die "no lane $n"
