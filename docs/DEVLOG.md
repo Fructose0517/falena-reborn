@@ -11216,3 +11216,56 @@ behave as before (all runs exited by their `quit` step).
 Not valid, kept for the record: `hotinl-*` 3131-3137 (window on a 1920x1080 screen while another
 lane's integrated-GPU test had made it the main display) and `hotinl2-b-cap82-3141` (emulated time
 fell to ~25 VBlanks/s a few seconds in, during that test's switch back of the main display).
+
+## Game thread: the IOP interpreter's fast path (2026-12-04)
+
+Issue #13 follow-up (after "60 fps: inlining the memory helpers"). The Lordlake profile put the IOP
+at ~6.8% of the game thread at an 82% cap, ~4.2% of it in the interpreter itself
+(`IopCpuCore::executeInstruction` 2.3%, `IopEmulator::Impl::step` 1.1%, `runCpu`,
+`schedulePendingDma`).
+
+**What the IOP runs** (temporary counters in the build copy, story Lordlake walk, `iopcount-3196`):
+~5.35 million instructions per 2 emulated seconds, steady (2.7 M/s, ~7% of the IOP's 36.9 MHz),
+~10,000 thread runs and ~50,000 `runCycles` calls per second, the rest of the IOP time idle
+(skipped to the next wake). The samples spread over a wide range of code at 0x83D00-0x8B0FF
+(the sound driver's per-tick work; `iopcount-3197` holds the PC histogram `iop-pc-hist.txt` and
+an IOP RAM dump): real work, not a busy wait to skip.
+
+**The IOP on its own thread is not safe as is.** While it runs, the IOP writes EE memory and calls
+EE functions through `IopHost` (`readGuest`/`writeGuest`, `invokeGuestFunction`, SIF), and RPCs run
+synchronously from the EE (`handleRpc`). Running it beside the game thread would need a join before
+every one of those and every EE access to IOP state; not attempted.
+
+**Change** (`tools/cmake/iop-fast.cmake`, `runtime/suikoden5_iop_fast.h`): `step()` keeps its
+checks (stopped thread, sentinel PCs, interrupts, the `jr ra` import stubs) and is forced inline
+into `runCpu`; the instruction word it already fetched for the stub check goes to
+`suikodenIopExecute`, which runs the ordinary instructions (shifts, ALU without overflow traps,
+MULT/MULTU, HI/LO moves, all branches and jumps, LB/LBU/LH/LHU/LW, SB/SH/SW) inline with
+`executeInstruction`'s exact effects: register write, load delay slot, branch delay slot, the
+target left 0 for a branch not taken, and the link register written before `rs` is read (JALR,
+BLTZAL/BGEZAL). Anything that can raise an exception (ADD/ADDI/SUB, DIV/DIVU, SYSCALL, BREAK,
+misaligned addresses, COP0) and LWL/LWR/SWL/SWR go to `executeInstruction` unchanged, before any
+state is touched. `SUIKODEN_IOP_FAST=0` (debug) restores the old path. The PS2Recomp checkout is
+untouched.
+
+**Checked** with a temporary shadow in the build copy: every fast-path instruction also ran through
+`executeInstruction` on a copy of the CPU state (RAM accesses only; hardware reads have side
+effects), and every field compared: 0 differences in ~84 million instructions on the Lordlake walk
+(`iopshadow-3203`), ~100 million in a battle (`iopshadow-user-battle-3206`) and ~17 million on the
+boat (`iopshadow-pre-boat-3207`; both states loaded with `SUIKODEN_STATE_ANY_BUILD=1`, they predate
+today's battle overlay recompile). Python tests, `suikoden_priority_test` and the IOP tests pass.
+
+**Result.** Profiler samples of the interpreter (`executeInstruction`, `runCpu`, `step`,
+`schedulePendingDma`, `checkInterrupt`) over the same 35 s at full speed: 378 with
+`SUIKODEN_IOP_FAST=0` (`iopprof0-3215`), 284 with the fast path (`iopprof1-3216`): ~25% less, about
+0.7% of the game thread (~9.6 -> ~6.3 ns per IOP instruction). Too small for the walk's frame rate
+to show: at a 74% cap the medians were 55.7 and 56.1 flips/s off, 55.1 and 56.5 on
+(`iopab74-1-3209`, `-5-3213`, `-4-3212`, `-6-3214`); runs 2 and 3 (`iopab74-2-3210`, `-3-3211`, 50.3
+and 46.7) were disturbed by a disk-wide search started during them and do not count. These runs had
+the window on the second screen, so their absolute figures differ from the main-screen tables of
+"Issue #13". Emulated time kept up in all of them (59.9 VBlanks/s median).
+
+What is left on that thread, by the same profiles: the SPU2 model's reverb and mixing (~1%), the
+scheduler's per-checkpoint work (`checkpointDue`, `advanceEeTimers`, `commitEvents` in VU1), VIF1
+unpack and VU1. Each is 1-3%; the checkpoint frequency itself sets emulated timing and is not a
+free lever.

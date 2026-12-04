@@ -32,6 +32,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/dma-chain-log.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/pad-input.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/gs-packet-record.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/spu2.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/iop-fast.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/savestate.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/parallel-gs.cmake")
 
@@ -1264,6 +1265,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     set_target_properties(ps2EntryRunner PROPERTIES OUTPUT_NAME "FalenaReborn")
     # Last: build on every other build copy (SPU2 before the save-state appendices).
     suikoden_setup_spu2()
+    suikoden_setup_iop_fast() # (iop-fast.cmake)
     suikoden_setup_savestate("${CMAKE_SOURCE_DIR}/ps2xRuntime" "${CMAKE_SOURCE_DIR}/ps2xIOP")
 endfunction()
 
