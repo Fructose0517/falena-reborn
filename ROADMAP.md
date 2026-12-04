@@ -237,6 +237,8 @@ the release commit `52996f3` plus the run lock and a DEVLOG note).
 upstream PRs (item 5, "Fixes to offer upstream") go on alongside other work, item 9 (Proton) moved to
 later.
 
+**v0.4.0 release checks (2026-12-04, prepared, not tagged):** player smoke test passed on `9f741db` plus the release notes (DEVLOG "Smoke test before v0.4.0"; the three smoke states re-saved for the battle overlay recompile), all five test programs build and the self-checking ones pass, release notes final (`docs/release-notes/v0.4.0.md`). Not done: a clean-PC update from v0.3.0 (Windows Sandbox), the user's listening check of the sound after *Return to title*, a Linux build of the merge.
+
 | # | Item | Notes | Status |
 | --- | --- | --- | --- |
 | 1 | Switch registry | One table for every `SUIKODEN_*` switch, docs and launcher derived and checked; stages A-C below | done |

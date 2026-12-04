@@ -11455,3 +11455,20 @@ MSVC build would be the next hurdle; the native build is the route for Linux and
 - Left for a decision: the `SUIKODEN_PGS_SHARE` prototype (`runtime/suikoden5_pgs_share.cpp`, ~320
   lines, off, no gain on either GPU: "Window thread: the picture in shared GPU memory") could go;
   `private/attempts` is 83 GB (`tools/compact-attempts.py` shrinks runs older than a week).
+
+## Smoke test before v0.4.0 (2026-12-04)
+
+`tools/smoke.sh -B` on main at `9f741db` (IOP fast path, pull request #8 merged, the cleanup), dev
+build rebuilt from it. The first run stopped at the street scene: the three smoke states
+(`field-savepoint`, `user-battle`, `pre-boat`) predate the battle overlay recompile of "Overlay
+sweep" (seven `batle` functions added), so the build refused them as made with other translated
+code (`smoke-street-3219`). Each was loaded once with `SUIKODEN_STATE_ANY_BUILD=1` and saved again
+at the same VBlank right after the load (`resave-field-savepoint-3220`, `resave-user-battle-3221`,
+`resave-pre-boat-3222`); the old files are in `private/states/before-batle-recompile-2026-12-04/`.
+
+Second run: **smoke test passed**: title 59.94 flips/s (`smoke-title-3223`), street 29.97
+(`smoke-street-3224`), battle 29.97 (`smoke-battle-3225`), movie 29.97 (`smoke-movie-3226`), memory
+card save 29.97 (`smoke-memcard-3227`); no missing function, no unhandled RPC, sound where expected,
+captures within the PSNR limit of the references; the memory card backed up and restored by the
+script. Not done for this release yet: a clean-PC update from v0.3.0 in Windows Sandbox, the
+user's listening check of the sound after *Return to title*, a Linux build of the merge.
