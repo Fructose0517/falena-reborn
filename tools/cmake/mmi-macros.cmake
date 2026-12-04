@@ -78,6 +78,7 @@ void suikodenReadHit(uint32_t guestAddr, const void *ctx);
         message(FATAL_ERROR "mmi-macros: expected 5 READ macro anchors, found ${load_count}")
     endif()
     string(REPLACE "${load_anchor}" "${load_hooked}" macros "${macros}")
+    suikoden_hot_inline_macros(macros) # (hot-inline.cmake)
     file(MAKE_DIRECTORY "${output_dir}")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

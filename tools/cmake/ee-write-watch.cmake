@@ -68,6 +68,7 @@ inline void ps2TraceGuestRangeWrite(uint8_t *rdram,
     if (phys < g_suikodenWatchEnd && phys + size > g_suikodenWatchLo)
         suikodenWatchHit(guestAddr, size, 0u, 0u, op, ctx);
 }]=])
+    suikoden_hot_inline_runtime_header(header) # (hot-inline.cmake)
     file(MAKE_DIRECTORY "${output_dir}")
     if(EXISTS "${output}")
         file(READ "${output}" previous)

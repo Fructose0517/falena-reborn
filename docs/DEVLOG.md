@@ -11000,7 +11000,15 @@ standing with the shopkeepers in view.
 | 66% | 66 | 38.7 (38.7, 35.2) | 59.9 | lordstory-cap66-3119 |
 | 58% | 58 | 31.6 (31.8, 27.8) | 59.8 | lordstory-cap58-3120 |
 
-82% (~3.85 GHz of the 9800X3D) gives the reporter's 49; the estimate from clocks and IPC was ~74%.
+**Correction (same day, 17:00-18:00): this sweep ran about 10 flips/s slow and does not
+reproduce.** The same build, state, steps and window (2560x1440 main screen) with the PC otherwise idle
+gives 58.4-59.4 at 82% (`hotinl3-a-*` 3146-3153), 54.4 at 74% (`hotinl74-a-*` 3160-3168), 50.2 at
+70%, 48.3 at 66%, 45.0 at 62% (`resweep2-*` 3172-3174) and 41.6 at 58% (`resweep-cap58-3158`); 100%
+is 59.9 as before. The reporter's 49 is therefore about **66-70%**, not 82%. Likely cause of the slow
+morning: lane 2's game was being rebuilt during the sweep (its exe was linked at 10:26, the sweep ran
+10:21-10:31) and builds do not take the run lock; not proven. The profile below (`lordprof-cap82-3125`,
+10:35) may carry the same load; its shares are still the only ones measured.
+82% (~3.85 GHz of the 9800X3D) gives the reporter's 49 in this sweep; the estimate from clocks and IPC was ~74%.
 Runs differ by ~3 flips/s (78% and 74% overlap). Story Lordlake is much heavier than the palace
 walk of "Lowest tier" (58.9 there at 75%). Emulated time keeps up at every cap (59.8-59.9 VBlanks/s):
 in 60 fps mode the game drops pictures, the sound and the game's speed stay right.
@@ -11028,3 +11036,59 @@ checkpoint calls, and the stack checks (`/GS` cookies) are spread through those 
 the IOP (and SPU2) to their own thread would take ~7% at most, the scheduler/timers ~5%: neither
 reaches 20% alone. Not measured: the reporter's exact square (more townspeople in view), the 30 fps
 mode at 82%, a profile at 82% without the profiler's own cost.
+
+## 60 fps: inlining the memory helpers (2026-12-04)
+
+The Lordlake profile above lists `isSpecialAddress` (1.5%), `Ps2FastRead32` (1.4%),
+`Ps2ExtractEpi64`, `Ps2SetGprLow64`, `Ps2FastRead128/64/16` and `ps2TraceGuestWrite` as functions
+of their own: tiny `static inline` helpers that every translated load, store and GPR write uses.
+The machine code confirms it: in eight hot units of the dev build (`dumpbin /disasm`) there are 1,254
+calls to `Ps2SetGprLow64`, 1,170 to `PS2Runtime::isSpecialAddress`, 863 to `Ps2ExtractEpi64`, 557 to
+`Ps2FastRead32`, 548 to `Ps2FastRead128`, 485 to `ps2TraceGuestWrite`, plus the fast paths of
+`ps2_fmul`/`ps2_fadd`/`ps2_vmul`. `/O2 /Ob2` is set (build-windows.ps1); MSVC stops inlining inside
+the very large translated functions. (Upstream's `EnableFastReleaseMode` flags, `/GS-` and others,
+apply only to `Release`; we build `RelWithDebInfo`. No `__security_check_cookie` call is in the
+translated code, so `/GS` costs nothing there.)
+
+**Change** (`tools/cmake/hot-inline.cmake`): the build copies of `ps2_runtime_macros.h` and
+`ps2_runtime.h` (made by `mmi-macros.cmake`, `ee-write-watch.cmake`) and a new copy of
+`runtime/ps2_address.h` (picked up through the copied `ps2_runtime.h`'s relative include) mark 33
+helpers plus `isSpecialAddress`, the two store hooks and the nine `Ps2*Address` tests
+`PS2X_HOT_INLINE` (`__forceinline`). Each name must be found exactly once, or the configure stops
+(`[PATCHCHECK]` with `SUIKODEN_PATCH_CHECK`). The deliberately out-of-line slow paths
+(`ps2_*_slow`, `ps2_vslow`) stay as they are. The PS2Recomp checkout is untouched. In the rebuilt
+units none of those calls is left; what remains is the runtime's slow paths (`Load32`/`Store32` for
+special addresses, `dispatchGuestBranch`, `eeCheckpointDue`, the read/write watch hooks behind
+their one compare).
+
+**Compile time.** Forced inlining multiplies MSVC's time on the giant functions (one unit at a time,
+dev build vs the change): `unity_guest_00267` (13,000-line `code_00267FB0`) 53 -> 269 s, `0033A`
+34 -> 137 s, `war 00A55` 22 -> 84 s, `war 00A5F` 14 -> 61 s, `rbrace 00A6C` 18 -> 62 s, while three
+hot units of ordinary size went 7.5 -> 8.4 s. The first full lane build took ~21 minutes at 16 jobs.
+The hot functions are all small (the largest of the profile's 40 hottest is 281 KB of source,
+6,610 lines), so sources over `SUIKODEN_HOT_INLINE_MAX_BYTES` (320,000) are built on their own:
+out of the unity groups, without the precompiled header, with `PS2X_HOT_INLINE=inline` (39 files
+here). The longest object after that: 65 s (`code_00267FB0` alone). The game exe: 230 MB before,
+290 MB with everything forced, 276 MB with the giants excluded. A player's full build time was not
+re-measured.
+
+**Result** (story Lordlake walk of "Issue #13", 2560x1440, `--fps60 --settings none`, the dev build
+(A) and lane 3's build (B) alternated, run lock held, PC otherwise idle). At 82% both are near the
+60 limit (A 58.4-59.9 median, B 59.9; B's worst second 57.2-57.4 in all three runs, A's 49.4-56.0;
+`hotinl3-*` 3146-3155), so the comparison is at 74%:
+
+| Build at 74% | flips/s median | mean | worst second | Attempts |
+|---|---|---|---|---|
+| A, dev build | 54.4, 54.4, 54.4 | 54.9-55.2 | 44.2-52.5 | `hotinl74-a-*` 3160-3168 |
+| B, everything forced | 55.9, 55.9, 55.8 | 56.5-56.6 | 53.8-54.1 | `hotinl74-b-*` 3162-3170 |
+| A, dev build | 53.4, 54.0 | 54.3, 55.2 | 51.5, 53.0 | `hotinl74g-a-*` 3185, 3187 |
+| B, giants not forced (kept) | 54.9, 56.0 | 55.9, 56.7 | 53.0, 54.0 | `hotinl74g-b-*` 3186, 3189 |
+
+About +1.5 flips/s while the game thread is the limit: ~2.7% less game-thread work, and the worst
+seconds are steadier. Less than the ~6% the helpers had in the profile; the rest of their cost moved
+into the callers. VBlanks/s stay at 59.6-59.9 in every run; walk, shops and the game's quit step
+behave as before (all runs exited by their `quit` step).
+
+Not valid, kept for the record: `hotinl-*` 3131-3137 (window on a 1920x1080 screen while another
+lane's integrated-GPU test had made it the main display) and `hotinl2-b-cap82-3141` (emulated time
+fell to ~25 VBlanks/s a few seconds in, during that test's switch back of the main display).
