@@ -27,3 +27,7 @@ void suikodenPgsFlushBatch() {}
 // No in-between picture: no static 2D cells (18 words, as g_takenMidCells in suikoden5_pgs.cpp).
 void suikodenPgsMidStaticCells(uint64_t *out) { std::memset(out, 0, 18 * sizeof(uint64_t)); }
 bool suikodenHdReplacedTex(uint64_t) { return false; }
+// Pictures in shared GPU memory (runtime/suikoden5_pgs_share.cpp): never without paraLLEl-GS.
+void suikodenPgsShareRequest(bool) {}
+bool suikodenPgsShareDevice(uint8_t *, uint8_t *) { return false; }
+bool suikodenPgsSharedFrame(const uint8_t *, void *&, uint64_t &, uint32_t &, uint32_t &) { return false; }

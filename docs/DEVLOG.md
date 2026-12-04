@@ -10968,6 +10968,130 @@ capture of the scene.
 Not changed: the in-between pictures of frame interpolation (`suikodenPgsTakeMid`) are still copied
 and get the alpha pass (`runtime/suikoden5_framegen.cpp`).
 
+## Window thread: the picture in shared GPU memory (2026-12-04, prototype, off by default)
+
+**Idea** (user pointer to PCSX2's renderers): PCSX2 shows its picture straight from the GPU. Here
+each picture still goes GPU -> host memory (paraLLEl-GS's readback ring) -> GPU (the window's
+`glTexSubImage2D`), 18 MB each way at 4x, up to 60 times a second.
+
+**Change** (`SUIKODEN_PGS_SHARE=1`, debug tier):
+- `runtime/suikoden5_pgs.cpp`: when the window asks for it (`suikodenPgsShareRequest`), the four
+  readback slots become device-local buffers exported as Win32 handles (Granite
+  `BUFFER_MISC_EXTERNAL_MEMORY_BIT`, dedicated allocations). The slot's address identifies the
+  picture where the mapped pointer did, so pinning and the two-VBlank publish stay as they were;
+  the fence wait before publishing is what makes the data complete for OpenGL. `suikodenPgsTakeFrame`
+  (VRAM dump `-gpu` picture) and `SUIKODEN_TEXT_INK` have no pixels while it is on.
+- `runtime/suikoden5_pgs_share.cpp` (window thread): imports each buffer once into the OpenGL
+  context (`GL_EXT_memory_object`, `GL_EXT_memory_object_win32`, `glBufferStorageMemEXT`) and fills
+  the picture texture from it as a pixel unpack buffer, a copy inside the GPU. The picture stays
+  pinned until a GL fence after that copy has signalled, checked at the next refresh
+  (`suikodenPgsShareSettle`), so Vulkan never overwrites a buffer OpenGL still reads. Only when the
+  OpenGL context's device and driver UUIDs match the Vulkan device's; otherwise, or when an
+  export/import fails, the host readback stays (`[PGSSHARE]` lines say which).
+- A shared picture is never compared with the one before (no bytes on the host): it is always
+  copied, so 30 fps scenes lose the "unchanged repeat keeps its EASU pass" saving.
+
+**Measured** (Lordlake outside, `--warp 32:0`, `--fps60`, walking, 60 Hz second screen, RTX 5070 Ti,
+host profile 65-95 s):
+- It works: `[PGSSHARE] on`, 60 GPU copies/s, the window waits 0.004 ms average (0.013 max) for the
+  copy's fence (`share-prof1-3121`). The window picture (`window-5500.png`) is right: same
+  orientation, colours and sharpness as with the readback (`share-prof0-3124`; positions differ
+  because the host-timed walk is not frame-exact, so no pixel comparison).
+- No gain on this PC: 59.9 flips/s both ways (`share-off-3112`, `share-prof0-3124`,
+  `share-prof1-3121`). The window thread was already under the profiler's 5% busy threshold with
+  the readback (not listed in `share-prof0-3124`); with sharing it shows ~6% busy, including the PNG
+  encoding of two window shots inside the sampled interval. The GS worker waits 78.5% / 77.5%.
+  After "the picture without copies" the host upload is the driver's DMA and costs the CPU next to
+  nothing on a discrete GPU.
+- Runs that did not count: `share-off-3110` (the state no longer loads: the shared generated code
+  was recompiled since), `share-prof1-3116` (sharing kept off by a guard against the VRAM dump
+  folder, which every probe sets; the guard is gone).
+
+**Integrated GPU (same day): no gain either.** Integrated GPUs share host memory, so the readback
+plus upload could have cost more there. Setup: a screen on the motherboard's output (Radeon of the
+Ryzen 7 9800X3D) made the main display for the runs, because Windows gives a window's OpenGL the
+main screen's GPU when the window is created (the game creates it hidden on the main screen, then
+moves it; neither the move nor the "Power saving" graphics preference changes the GPU:
+`igpu-where-3126`, "Window redraws: EASU once per picture"). `VK_LOADER_DRIVERS_DISABLE=*nv*` for
+Vulkan, `SUIKODEN_PGS_SS=4` (SS 16 holds ~14 flips/s there, "Hardware tiers"), 4x, `--fps60`, the
+same Lordlake walk, window at 40,40 on that screen. Both logs: `Renderer: AMD Radeon(TM) Graphics`,
+`Using Vulkan GPU: AMD Radeon(TM) Graphics`; with the switch, `[PGSSHARE] on`, ~47 GPU copies/s,
+0.003 ms average wait.
+
+| Sharing | flips/s mean (median, min) | Attempt |
+|---|---|---|
+| off | 40.6 (40.4, 26.9) | igpu-share0-3130 |
+| on | 41.8 (41.0, 22.0) | igpu-share1-3132 |
+| on | 41.7 (41.0, 22.4) | igpu-share1-3134 |
+| off | 41.8 (41.0, 22.3) | igpu-share0-3136 |
+
+The first pair (`igpu-share0-3128`, `igpu-share1-3129`: 32.8 / 31.4 median, emulated time down to
+10-22 VBlanks/s) ran while a compile used most of the CPU and does not count. The window picture
+with sharing (`igpu-share1-3134/window-4000.png`) is right on AMD too. The rendering itself
+(paraLLEl-GS compute) is the limit on this GPU; the 18 MB copy each way is not. Latency is
+unchanged: the ring still publishes two VBlanks after the copy.
+
+**Verdict:** kept as a debug switch, off by default; no reason to turn it on for players. The FPS
+overlay is missing from some window shots in both modes (`share-prof0-3124`, `share-prof1-3121`,
+`igpu-share1-3134`; present in `igpu-share0-3136`): unrelated to sharing, not looked into.
+
+## Window: vsync on a screen wired to the integrated GPU (2026-12-04, finding, no change)
+
+While measuring the shared picture, the window redrew ~220 times a second on the 59 Hz screen on
+the motherboard's output (`igpu-share0-3136`: `[WINGPU] redraws/s` 200-240, ~40 GPU ms/s), held
+only by the 240/s cap. The swap's vsync did not hold there, for either GPU: the Radeon's OpenGL
+(that screen main) and the NVIDIA card's OpenGL (NVIDIA screen main, window on the Radeon's screen:
+`cap-nv-3144`, `vbl-nv-3154`; the AMD driver's "Wait for vertical refresh" is "Off, unless
+application specifies", and the game asks for it). The same 60 Hz screen on the NVIDIA card held
+60 redraws/s (`share-prof0-3124`).
+
+Tried and reverted (`runtime/suikoden5_profiler.cpp`, `suikodenWindowFrameCap`):
+- A timer cap at 1.1x the window's screen refresh: 64.9 redraws/s on NVIDIA, but on the Radeon
+  21.6 (`igpu-cap-3142`; the game itself ran 42.4 flips/s median against 41.0, the redraws' GPU
+  time gone).
+- When redraws pass 1.25x the refresh, waiting after each swap: `DwmFlush` returned at once (3,500
+  to 5,000 redraws/s, `dwm-nv-3147`); `D3DKMTWaitForVerticalBlankEvent` failed with 0xC01E0006
+  (`vbl-nv-3152`); `IDXGIOutput::WaitForVBlank` returned at once (240 redraws/s, `vbl-nv-3154`).
+
+Every wait failing on that one output points at this PC's mixed setup (a display on the integrated
+GPU of a desktop whose main GPU is the NVIDIA card), not at a PC with only an integrated GPU, which
+could not be reproduced here. Not worth a workaround on this evidence. While the 60 Hz screen stays
+on the motherboard's output, probes on the second screen redraw at 240/s instead of 60: window
+GPU/CPU figures from them are not comparable with earlier runs (game frame rates are).
+
+## GPU renderer: time per stage (2026-12-04, debug tool and findings)
+
+**Tool.** `SUIKODEN_PGS_GPU_STATS=1` (debug) turns on paraLLEl-GS's own GPU timestamps and prints
+`[PGSGPU]` every 2 s (`runtime/suikoden5_pgs.cpp`, `pgsGpuStats`): GPU ms per second for each stage
+(triangle setup, binning, shading, texture uploads, palettes, VRAM copies, host sync, readback,
+scanout), the total and per scanout, then host ms per second the GS worker spends in flush+vsync,
+on the readback ring's fence, in `next_frame_context`, inside GIF packets, waiting for the window
+to release a picture, and in all paraLLEl-GS jobs (and their lock). The host timers run only with
+the switch. Read the lines from the scene being measured: the first ~20 s of a `--warp` run are
+loading, with very different figures (two wrong conclusions below came from reading those).
+
+**Measured** (Lordlake outside, `--warp 32:0`, `--fps60`, walking, 4x output):
+
+| GPU | SS | GPU ms/s (shading) | flips/s | Attempt |
+|---|---|---|---|---|
+| RTX 5070 Ti | 16 | 16-27 (7-11) walking; ~160 (116) standing | 59.9 | pgsgpu-nv-3159, pgsgpu-final-3192 |
+| Radeon (iGPU) | 16 | (loading lines only, ~500) | 12.3 | pgsgpu-igpu-ss16-3161 |
+| Radeon | 4 | ~954 (~860) | 43 | tl-igpu-ss4-3188 |
+| Radeon | 1 | ~410 (~325) | 59.9 | tl-igpu-ss1-3191 |
+
+- On the integrated GPU the renderer is GPU-bound, and shading (the supersampled rasteriser) is
+  ~90% of it. SS is the lever, as "Hardware tiers" found; it is a player setting.
+- With the GPU saturated, the GS worker blocks in the driver (Radeon SS 4: flush+vsync ~420 ms/s,
+  GIF packets ~410, frame context ~110, against ~11, ~100 and ~0.4 on the RTX), the worker is 99%
+  busy by `SUIKODEN_GS_STATS` and the game thread waits ~40% for it (`gsstat-igpu-ss4-3182`).
+- Ruled out on the way: the game thread's 2-frame lead over the GS worker (4 frames: 43.0 / 42.9 /
+  42.9 flips/s, `ahead4-ss4-3178`, `ahead2-ss4-3179`, `ahead4-ss4-3180`; temporary build), the
+  window holding pictures (0 ms/s), paraLLEl-GS's copy-hazard CPU stalls (`wait_timeline`: 0 calls,
+  `tl-igpu-ss4-3188`, temporary patch). Two early readings of "GPU mostly idle" (stage totals
+  ~18%, Windows' 3D engine counter ~31% at 70 s) were taken during loading.
+- Host profiler: `SUIKODEN_HOST_PROFILE_CALLERS=NtWaitForSingleObject` hung the game (stack walks
+  of threads blocked in the kernel, `pgscall2-ss4-3171`); `ZwWaitForAlertByThreadId` works.
+
 ## Issue #13: a Ryzen 7 5800X3D matched by a CPU cap, Lordlake profiled (2026-12-04, player report)
 
 **Report** ([issue #13](https://github.com/Fructose0517/falena-reborn/issues/13), v0.3.0): 49 fps in

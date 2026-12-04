@@ -133,6 +133,8 @@ inline constexpr Switch PGS_ASYNC{"SUIKODEN_PGS_ASYNC", Tier::Debug};
 inline constexpr Switch PGS_BATCH{"SUIKODEN_PGS_BATCH", Tier::Debug};
 inline constexpr Switch PGS_DUMP_AT{"SUIKODEN_PGS_DUMP_AT", Tier::Debug};
 inline constexpr Switch PGS_FRAME_CONTEXTS{"SUIKODEN_PGS_FRAME_CONTEXTS", Tier::Debug};
+inline constexpr Switch PGS_GPU_STATS{"SUIKODEN_PGS_GPU_STATS", Tier::Debug};
+inline constexpr Switch PGS_SHARE{"SUIKODEN_PGS_SHARE", Tier::Debug};
 inline constexpr Switch PGS_SS{"SUIKODEN_PGS_SS", Tier::Player};
 inline constexpr Switch PGS_SS_TEXTURES{"SUIKODEN_PGS_SS_TEXTURES", Tier::Debug};
 inline constexpr Switch PRESENT_DUMP_AT{"SUIKODEN_PRESENT_DUMP_AT", Tier::Debug};

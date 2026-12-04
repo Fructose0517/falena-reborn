@@ -391,6 +391,12 @@ function(suikoden_attach_generated_code)
             static uint64_t pgsSerial = 0;
             if (suikodenPgsPresenting())
             {
+                // SUIKODEN_PGS_SHARE=1 (prototype, runtime/suikoden5_pgs_share.cpp): pictures in
+                // shared GPU memory are copied into the texture on the GPU; the last one stays
+                // pinned until that copy has run, checked here at the next refresh.
+                void suikodenPgsShareSettle();
+                int suikodenPgsShareUpload(unsigned int texture, uint32_t width, uint32_t height, const uint8_t *pixels);
+                suikodenPgsShareSettle();
                 uint32_t w = 0, h = 0;
                 const uint8_t *pgsPixels = nullptr, *pgsPrevious = nullptr;
                 uint64_t pgsPreviousFlip = ~0ull;
@@ -420,16 +426,20 @@ function(suikoden_attach_generated_code)
                     suikodenFramegenBeforeUpdate(suikodenPgsTex, pgsFlip);
                     static const bool pgsKeepRepeats = !suikodenSwitchIs(suikoden_switch::UPSCALE_CACHE, "0");
                     // (only a repeat of the same game frame is compared, byte for byte)
-                    const bool pgsRepeat = pgsKeepRepeats && !pgsNewTexture && pgsPrevious && pgsFlip == pgsPreviousFlip &&
+                    // (a shared picture is not in host memory: never compared, always copied)
+                    const int pgsShared = suikodenPgsShareUpload(suikodenPgsTex.id, w, h, pgsPixels);
+                    const bool pgsRepeat = pgsShared == 0 && pgsKeepRepeats && !pgsNewTexture && pgsPrevious &&
+                                           pgsFlip == pgsPreviousFlip &&
                                            std::memcmp(pgsPixels, pgsPrevious, size_t(w) * h * 4u) == 0;
-                    if (!pgsRepeat)
-                    {
+                    const bool pgsUploaded = pgsShared == 1 || (pgsShared == 0 && !pgsRepeat);
+                    if (pgsShared == 0 && !pgsRepeat)
                         UpdateTexture(suikodenPgsTex, pgsPixels);
+                    if (pgsUploaded)
                         ++suikodenPgsTexSerial;
-                    }
-                    suikodenPgsReleaseFrame();
+                    if (pgsShared == 0)
+                        suikodenPgsReleaseFrame();
                     void suikodenWindowGpuNoteTake(bool uploaded); // SUIKODEN_WINDOW_GPU_STATS
-                    suikodenWindowGpuNoteTake(!pgsRepeat);
+                    suikodenWindowGpuNoteTake(pgsUploaded);
                     suikodenFramegenAfterUpdate(suikodenPgsTex, pgsFlip);
                     suikodenFramegenTest(suikodenPgsTex, pgsFlip);
                 }
