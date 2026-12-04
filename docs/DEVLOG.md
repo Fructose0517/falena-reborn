@@ -11501,3 +11501,15 @@ inside: `error C3861: 'debugRoomEnglishNames'` in every build without `-Dev`, i.
 The smoke test runs the development build, so it passed. **Fix:** that block is
 development-only too (`runtime/suikoden5_turbo.cpp`). Release checks now include a player build
 (`build-windows.ps1 -Stage Runtime` without `-Dev`, its own build root).
+
+**Checked on a clean PC (sandbox run 23, `private/attempts/sandbox-update-run23`, main `bee6a4b`):**
+A, a fresh v0.3.0 install: 25 minutes, fingerprint `e623c18532405b87` in the main tree and the 17
+overlays. Then a save on the card and `settings.ini` with `SUIKODEN_FPS60=1`. B, setup with main
+over it: "Unpacking the game's code overlays", "Updating the recompiled game code" (1 min 20 s),
+all 17 overlays recompiled, the game rebuilt; 21 minutes in all. Fingerprint `9f268874dca159f3`
+everywhere, the save unchanged (same hash), `settings.ini` still `SUIKODEN_FPS60=1` (rewritten by
+the setup window, as in run 21). C, setup again: no recompile, links only, 1 minute. The game
+cannot run in the sandbox (no GPU); the player build of the same source was started on the
+development PC (`player-boot-3228`: renderer, sound and memory card up, clean exit). The runner now
+shuts the sandbox down at the end and gives up on a setup after 90 minutes, so a failed run no
+longer keeps the sandbox open (run 22 was stopped with `wsb stop`).
