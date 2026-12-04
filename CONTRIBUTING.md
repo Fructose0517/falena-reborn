@@ -117,7 +117,10 @@ Linux: `cmake --build build/linux-runtime --target suikoden_priority_test`, then
 
 Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a battle, a movie ending,
 a memory card save) with what players get and checks each: no missing translated code, frame rate,
-sound, and the picture against stored references (`--update` stores new ones). Before moving
+sound, and the picture against stored references (`--update` stores new ones). It runs the
+development build, so also build the game as players do (`tools/build-windows.ps1 -Stage Runtime
+-BuildRoot <another folder>`, without `-Dev`) and update a folder set up by the last release in
+Windows Sandbox (DEVLOG "Updates missed address-list changes; player builds did not compile"). Before moving
 `ps2recomp-revision.txt`, `tools/check-upstream.ps1 -Ref <revision>` lists every one of our
 PS2Recomp changes that no longer applies, without touching the checkout; `-Compile` also builds and
 links the runtime and IOP libraries (name clashes), `-Checkout DIR` checks a checkout being reworked.
