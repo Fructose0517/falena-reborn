@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Starts Suikoden V (built by setup.sh) with the disc image it remembered (.setup.json): the Linux
+# counterpart of Play.bat. Settings: the PC Settings page (R1 on the Options screen).
+set -uo pipefail
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+exe="$root/build/linux-runtime/ps2xRuntime/FalenaReborn"
+elf="$root/private/game/SLUS_212.91"
+state="$root/.setup.json"
+if [[ ! -f "$state" || ! -x "$exe" || ! -f "$elf" ]]; then
+    echo "The game is not built yet: run ./setup.sh first." >&2
+    exit 1
+fi
+iso="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("iso", ""))' "$state")"
+if [[ ! -f "$iso" ]]; then
+    echo "Your disc image is no longer at $iso. Run ./setup.sh --iso with its new path." >&2
+    exit 1
+fi
+# The runtime reads the disc through the image, and the disc's own CD service (private/iop).
+export SUIKODEN_DISC_IMAGE="$iso"
+export SUIKODEN_EXPERIMENTAL_CDVD=1
+# The game's output goes to logs/play-<date>.out / .err; the 10 newest runs are kept.
+logs="$root/logs"
+mkdir -p "$logs"
+stamp="$(date +%Y-%m-%d_%H-%M-%S)"
+cd "$(dirname "$exe")"
+"$exe" "$elf" > "$logs/play-$stamp.out" 2> "$logs/play-$stamp.err"
+status=$?
+ls -1 "$logs"/play-*.out 2>/dev/null | sort -r | tail -n +11 | while read -r old; do
+    rm -f "$old" "${old%.out}.err"
+done
+exit $status

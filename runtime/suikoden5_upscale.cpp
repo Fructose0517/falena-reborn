@@ -414,17 +414,23 @@ void suikodenUpscaleSetFsr(bool on)
 // before and after the measured part, so batching differs slightly while it is on.
 #if defined(_WIN32)
 extern "C" __declspec(dllimport) void *__stdcall wglGetProcAddress(const char *);
+#define SUIKODEN_UPSCALE_GLAPI __stdcall
+#define SUIKODEN_UPSCALE_GETPROC wglGetProcAddress
+#else
+extern "C" void *glfwGetProcAddress(const char *procname); // raylib's GLFW
+#define SUIKODEN_UPSCALE_GLAPI
+#define SUIKODEN_UPSCALE_GETPROC glfwGetProcAddress
 #endif
 namespace
 {
     struct WindowGpuStats
     {
         bool tried = false, ok = false;
-        using GenQueries = void(__stdcall *)(int, unsigned int *);
-        using QueryOp = void(__stdcall *)(unsigned int, unsigned int);
-        using EndQuery = void(__stdcall *)(unsigned int);
-        using GetObjectUi = void(__stdcall *)(unsigned int, unsigned int, unsigned int *);
-        using GetObjectUi64 = void(__stdcall *)(unsigned int, unsigned int, unsigned long long *);
+        using GenQueries = void(SUIKODEN_UPSCALE_GLAPI *)(int, unsigned int *);
+        using QueryOp = void(SUIKODEN_UPSCALE_GLAPI *)(unsigned int, unsigned int);
+        using EndQuery = void(SUIKODEN_UPSCALE_GLAPI *)(unsigned int);
+        using GetObjectUi = void(SUIKODEN_UPSCALE_GLAPI *)(unsigned int, unsigned int, unsigned int *);
+        using GetObjectUi64 = void(SUIKODEN_UPSCALE_GLAPI *)(unsigned int, unsigned int, unsigned long long *);
         GenQueries genQueries = nullptr;
         QueryOp beginQuery = nullptr;
         EndQuery endQuery = nullptr;
@@ -450,11 +456,11 @@ namespace
         if (!g_wg.tried)
         {
             g_wg.tried = true;
-            g_wg.genQueries = reinterpret_cast<WindowGpuStats::GenQueries>(wglGetProcAddress("glGenQueries"));
-            g_wg.beginQuery = reinterpret_cast<WindowGpuStats::QueryOp>(wglGetProcAddress("glBeginQuery"));
-            g_wg.endQuery = reinterpret_cast<WindowGpuStats::EndQuery>(wglGetProcAddress("glEndQuery"));
-            g_wg.getUi = reinterpret_cast<WindowGpuStats::GetObjectUi>(wglGetProcAddress("glGetQueryObjectuiv"));
-            g_wg.getUi64 = reinterpret_cast<WindowGpuStats::GetObjectUi64>(wglGetProcAddress("glGetQueryObjectui64v"));
+            g_wg.genQueries = reinterpret_cast<WindowGpuStats::GenQueries>(SUIKODEN_UPSCALE_GETPROC("glGenQueries"));
+            g_wg.beginQuery = reinterpret_cast<WindowGpuStats::QueryOp>(SUIKODEN_UPSCALE_GETPROC("glBeginQuery"));
+            g_wg.endQuery = reinterpret_cast<WindowGpuStats::EndQuery>(SUIKODEN_UPSCALE_GETPROC("glEndQuery"));
+            g_wg.getUi = reinterpret_cast<WindowGpuStats::GetObjectUi>(SUIKODEN_UPSCALE_GETPROC("glGetQueryObjectuiv"));
+            g_wg.getUi64 = reinterpret_cast<WindowGpuStats::GetObjectUi64>(SUIKODEN_UPSCALE_GETPROC("glGetQueryObjectui64v"));
             g_wg.ok = g_wg.genQueries && g_wg.beginQuery && g_wg.endQuery && g_wg.getUi && g_wg.getUi64;
             if (g_wg.ok)
                 g_wg.genQueries(WindowGpuStats::kRing, g_wg.queries);
