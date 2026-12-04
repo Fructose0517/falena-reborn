@@ -77,8 +77,10 @@ void suikodenGsDispfbWrite(uint64_t) {}
 
 // Presentation: upscaling and frame generation (suikoden5_upscale.cpp, suikoden5_framegen.cpp).
 bool suikodenUpscaleDraw(Texture, Rectangle, Rectangle) { return false; }
+#ifndef SUIKODEN_STUBS_WITH_PROFILER // tests/gs-replay.cpp compiles runtime/suikoden5_profiler.cpp, which has these
 void suikodenShowWindowNoActivate(void *) {}
 void suikodenWindowFrameCap() {}
+#endif
 void suikodenDebugRoomAtLoopTop(uint8_t *) {}
 bool suikodenUpscaleDrawFrame(Texture, Rectangle, Rectangle, uint64_t) { return false; }
 void suikodenWindowGpuBegin() {}

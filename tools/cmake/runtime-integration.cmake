@@ -1169,6 +1169,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../tests/vu1-replay.cpp" "${suikoden_hook_stubs}")
     if(SUIKODEN_VU1_JIT)
         target_sources(suikoden_vu1_replay PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../tests/vu1-replay-jit-stubs.cpp")
+        target_compile_definitions(suikoden_vu1_replay PRIVATE SUIKODEN_VU1_REPLAY_JIT=1)
     endif()
     target_link_libraries(suikoden_vu1_replay PRIVATE ps2_runtime)
     target_include_directories(suikoden_vu1_replay PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
@@ -1178,6 +1179,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
     add_executable(suikoden_gs_replay EXCLUDE_FROM_ALL
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../tests/gs-replay.cpp" "${suikoden_hook_stubs}")
     target_link_libraries(suikoden_gs_replay PRIVATE ps2_runtime)
+    target_compile_definitions(suikoden_gs_replay PRIVATE SUIKODEN_STUBS_WITH_PROFILER=1)
     set_target_properties(suikoden_gs_replay PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ps2xRuntime")
 

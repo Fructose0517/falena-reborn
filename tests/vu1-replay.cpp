@@ -34,7 +34,9 @@
 #include "runtime/ps2_memory.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/ps2_vu1.h"
-#include "suikoden5_vu1_lean.h"
+#ifndef SUIKODEN_VU1_REPLAY_JIT
+#include "suikoden5_vu1_lean.h" // (the lean engine; not built with the VU1 JIT)
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -286,7 +288,17 @@ int main(int argc, char **argv)
                 uint64_t key = 0;
                 std::memcpy(&key, r.code + pc, 8);
                 if (lines.find(key) == lines.end())
+#ifndef SUIKODEN_VU1_REPLAY_JIT
                     lines.emplace(key, SuikodenVu1Lean::describePair(describer, r.code, pc));
+#else
+                {
+                    // The lean engine's disassembler is not built with the VU1 JIT: the words only.
+                    (void)describer;
+                    char text[32];
+                    std::snprintf(text, sizeof(text), "%016llx", static_cast<unsigned long long>(key));
+                    lines.emplace(key, text);
+                }
+#endif
             }
         FILE *out = std::fopen(describePath, "w");
         if (!out)

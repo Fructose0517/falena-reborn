@@ -39,6 +39,13 @@ and fixed) is in [docs/DEVLOG.md](docs/DEVLOG.md); code comments cite its sectio
 | `tools/analysis/` | Investigation tools: GS dump parsing, texture and frame dumps, FPU audit, IOP timing, IRX disassembly |
 | `tools/movies/` | Optional AI upscaling of the game's movies (local only) |
 | `tools/*.ps1`, `tools/probe.sh` | Windows build, play, and the one-command debug run |
+| `tools/smoke.sh`, `tools/map-sweep.sh`, `tools/overlay-sweep.sh` | The release smoke test and the debug-room sweeps of every map and test (on top of `probe.sh`) |
+| `tools/worktree.sh`, `tools/lane.sh`, `tools/lane.ps1`, `tools/run-lock.sh` | Work lanes and the one-game-at-a-time run lock ("Working in parallel" below) |
+| `tools/hd_pack.py`, `tools/jp_voices.py`, `tools/ps2_memcard.py` | Setup helpers: the HD texture pack, the Japanese voices, memory card import |
+| `tools/overlays.py`, `tools/overlay_seeds.py`, `tools/overlay_main_calls.py`, `tools/scan_code_pointers.py`, `tools/split_functions.py` | Overlay extraction and the static triage that feeds `RecoverIndirectTargets.java` |
+| `tools/text_dump.py`, `tools/debugroom_names.py`, `tools/debugroom_strings.py` | The game's text and the debug room's translated strings |
+| `tools/switches.py`, `tools/compact-attempts.py`, `tools/bmp2png.py` | Switch registry generator, lossless shrinking of old probe runs, frame dump conversion |
+| `tools/pgs/`, `tools/pgs-shaders/`, `tools/compile_pgs_shaders.sh` | paraLLEl-GS: offline GS dump replay, our shader variants and their SPIR-V headers |
 | `setup.sh`, `play.sh`, `tools/build-linux.sh` | The native Linux build and launch (DEVLOG "Native Linux build") |
 | `patches/ps2recomp/` | The small committed patch series applied to the PS2Recomp checkout |
 | `address-lists/` | Function ranges of the boot ELF and its 17 overlays (see its README) |

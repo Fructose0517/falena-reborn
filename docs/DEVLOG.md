@@ -11431,3 +11431,27 @@ build was `6ceb50e`, before main's newer code).
 0.90.0-beta.70, v0.2.2) stops before any setup step: Wine's `powershell.exe` is a 60 KB stub that
 exits 0, so `setup.ps1` never runs and the setup exe then finds no game. With a real PowerShell the
 MSVC build would be the next hurdle; the native build is the route for Linux and the Steam Deck.
+
+## Cleanup before v0.4 (2026-12-04)
+
+- **Test programs build again.** `suikoden_vu1_replay` did not compile with the VU1 JIT (the
+  default): it included `suikoden5_vu1_lean.h`, whose helpers need the `ps2_vu1.h` copy only the
+  lean engine makes (found by the Linux PR's author, "Review of the Linux PR"). With the JIT it now
+  skips that header (`SUIKODEN_VU1_REPLAY_JIT`) and `--describe` writes the instruction words
+  only; a palace corpus replays with 0 mismatches (`prof-cpu50-palace-2451`, 1000 calls).
+  `suikoden_gs_replay` stopped linking when `runtime/suikoden5_profiler.cpp` (which it compiles in)
+  gained `suikodenShowWindowNoActivate` and `suikodenWindowFrameCap`, also stubbed in
+  `tests/runtime-hook-stubs.cpp`; the stubs skip them there (`SUIKODEN_STUBS_WITH_PROFILER`). All
+  five test programs build; `suikoden_priority_test` and `suikoden_gs_rasterization_test` pass.
+- **Branches and lanes.** Local branches already in main (merged or the same patches) deleted:
+  seven merged `claude/*` and `work/*` branches, two whose commits main has under other hashes, and
+  `pr-8`/`pr8` (pull request #8, merged). Kept: `release/0.1`, `release/0.2` (hotfix lines) and
+  `claude/debug-menu-translation-5297b3` (a ROADMAP note main does not have). The
+  `private/release-0.2` worktree (clean) removed; its branch stays. All three lanes free.
+- **Layout.** No moves: paths are cited throughout DEVLOG and the scripts, and the top level is
+  already small (player scripts, docs, `runtime/`, `tools/`, `tests/`). CONTRIBUTING's layout table
+  now lists every tool group (sweeps, lanes, setup helpers, overlay triage, text, paraLLEl-GS).
+  Every switch in `runtime/switches.json` is read somewhere; no tracked file is unused.
+- Left for a decision: the `SUIKODEN_PGS_SHARE` prototype (`runtime/suikoden5_pgs_share.cpp`, ~320
+  lines, off, no gain on either GPU: "Window thread: the picture in shared GPU memory") could go;
+  `private/attempts` is 83 GB (`tools/compact-attempts.py` shrinks runs older than a week).
