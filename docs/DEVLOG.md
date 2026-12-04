@@ -11348,3 +11348,33 @@ fingerprint (`tools/project.py fixes-id`, recorded in `provenance.json`) differs
 for the main tree, `recompile-overlay` for an overlay whose fingerprint differs), so a Linux folder
 gets fixes such as the widescreen reflection one. The Linux lines of the release notes moved from
 v0.3.0 (released) to `docs/release-notes/v0.3.1.md`.
+
+## Linux PR merged (2026-12-04, issue #3)
+
+Pull request #8 (PlayingKarrde, `linux-build` at `6ceb50e`) merged into main after v0.3.0 and 41
+later commits. Conflicts: the window placement (`SUIKODEN_WINDOW_POS`) and the PR's Linux gamepad
+mappings after `InitWindow` both kept; the disc-art declarations next to `SUIKODEN_GLAPI`; the option
+page declaration at file scope, as the PR does. The PR's release-note lines moved from
+`docs/release-notes/v0.3.1.md` (no such release) into `v0.4.0.md`.
+
+Code added on main since the PR's base that GCC would not build, fixed the PR's way (a scan for
+function declarations inside anonymous-namespace functions plus a grep for MSVC-only keywords;
+no Linux build was possible here, WSL has no FFmpeg/X11 development packages and no sudo):
+`suikodenDebugRoomAtLoopTop` declared inside `sleepTicksOverride` (dev builds; now at file scope
+in `runtime/suikoden5_overrides.cpp`), `suikodenTextureOpaque` (`runtime/suikoden5_game_ui.cpp`)
+with `__stdcall` (now `SUIKODEN_GLAPI`), and the window GPU timer queries in
+`runtime/suikoden5_upscale.cpp` (`__stdcall` and `wglGetProcAddress`; now the default convention
+and `glfwGetProcAddress` outside Windows).
+
+**Windows check** (lane 3, MSVC, dev build): the game and `suikoden_priority_test` build (one more
+C4190 warning of the same kind as before, `suikodenSystemFont` in `runtime/suikoden5_paths.h`,
+harmless: an inline C++ function), the EE test passes, Python tests pass (67), and the Lordlake walk
+with the dialogue log and the menu runs at 59.9 flips/s with no missing function or unhandled RPC
+(`pr8-win-3217`). Windows controllers are unchanged (`runtime/suikoden5_gamepad.cpp` and its call
+are `#ifndef _WIN32`). Not checked here: a Linux build of the merge (the contributor's last Linux
+build was `6ceb50e`, before main's newer code).
+
+**Proton** (issue #3's other question): the contributor's run (GE-Proton11-12, RecompLauncher
+0.90.0-beta.70, v0.2.2) stops before any setup step: Wine's `powershell.exe` is a 60 KB stub that
+exits 0, so `setup.ps1` never runs and the setup exe then finds no game. With a real PowerShell the
+MSVC build would be the next hurdle; the native build is the route for Linux and the Steam Deck.
