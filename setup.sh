@@ -186,18 +186,25 @@ if [[ -n "$card" ]]; then
     step "Importing your PCSX2 saves"
     run "Importing the saves" "$venv_python" tools/ps2_memcard.py import "$card" private/game/mc0
 fi
-if [[ ! -f private/overlays/batle.elf ]]; then
-    step "Unpacking the game's code overlays"
-    run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays
-fi
-# The rewrites applied to the recompiled code (tools/project.py fixes-id) are recorded with it: when
-# a new version changes them, the code is refreshed in place and only the changed files rebuild
-# (as setup.ps1; DEVLOG "Generated code follows rewrite changes").
+# The rewrites applied to the recompiled code, the address lists and the overlay unpacker
+# (tools/project.py fixes-id) are recorded with it: when a new version changes them, the code is
+# refreshed in place and only the changed files rebuild (as setup.ps1; DEVLOG "Generated code follows
+# rewrite changes", "Updates missed address-list changes").
 fixes="$("$venv_python" tools/project.py fixes-id | tail -n 1)" || fixes=""
 [[ -n "$fixes" ]] || fail "Could not read the recompiler's rewrite list (tools/project.py fixes-id)."
 code_fixes() { # the fingerprint recorded in a provenance.json, or nothing
     [[ -f "$1" ]] && "$venv_python" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("fixes") or "")' "$1"
 }
+# Overlays are unpacked again with the code they feed (tools/overlays.py marks which data is code).
+stale_overlays=0
+for csv in private/overlays/ranges/*.csv; do
+    stem="$(basename "$csv" .csv)"
+    [[ "$(code_fixes "private/generated-ovl/$stem/provenance.json")" == "$fixes" ]] || stale_overlays=1
+done
+if [[ ! -f private/overlays/batle.elf || $stale_overlays == 1 ]]; then
+    step "Unpacking the game's code overlays"
+    run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays
+fi
 if [[ ! -f private/generated/provenance.json ]]; then
     rm -rf private/generated # (an interrupted run)
     step "Recompiling the game's code"

@@ -813,14 +813,18 @@ GENERATED_FIXES = (
 
 
 def generated_fixes_id() -> str:
-    """Fingerprint of the rewrites fix_generated_tree applies to translated code.
+    """Fingerprint of the rewrites fix_generated_tree applies to translated code, and of the
+    address lists and overlay unpacker the code is translated from.
 
     Recorded with each generated tree ("fixes" in provenance.json); setup.ps1 refreshes
     a tree whose fingerprint differs (`recompile --update`, `recompile-overlay`), so a
     changed or new rewrite reaches folders set up before it without a PS2Recomp move
     (DEVLOG "Generated code follows rewrite changes"). It hashes the source of
     fix_generated_tree, of every fixer and of the functions, patterns and constants
-    they use, found through their code objects: no version number to remember.
+    they use, found through their code objects: no version number to remember. Since
+    v0.4.0 it also hashes address-lists/**/*.csv and tools/overlays.py: a function range
+    added to fix a freeze reaches updated folders too (DEVLOG "Updates missed address-list
+    changes").
     """
     import inspect
     import types
@@ -862,6 +866,14 @@ def generated_fixes_id() -> str:
         return repr(value)
 
     visit("fix_generated_tree")
+    # The recompiler's other inputs shipped with the project: the function ranges (a range added
+    # for a freeze changes what is translated) and the overlay unpacker (which code it marks
+    # executable). Line ends normalised: a Windows checkout may have CRLF.
+    inputs = sorted((ROOT / "address-lists").rglob("*.csv")) + [ROOT / "tools" / "overlays.py"]
+    for path in inputs:
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+            parts.append(f"{path.relative_to(ROOT).as_posix()}:{digest}")
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
@@ -1123,7 +1135,7 @@ def main() -> None:
     prep = commands.add_parser("prepare")
     prep.add_argument("source", type=Path, help="Your local ZIP or ISO")
     commands.add_parser("extract-iop-cdvdfsv")
-    commands.add_parser("fixes-id", help="print the fingerprint of the generated-code rewrites")
+    commands.add_parser("fixes-id", help="print the fingerprint of the generated-code rewrites and recompiler inputs")
     recomp = commands.add_parser("recompile")
     recomp.add_argument("--tools", type=Path, default=ROOT / "build" / "tools")
     recomp.add_argument("--ghidra-csv", type=Path)

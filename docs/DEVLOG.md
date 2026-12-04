@@ -11472,3 +11472,32 @@ card save 29.97 (`smoke-memcard-3227`); no missing function, no unhandled RPC, s
 captures within the PSNR limit of the references; the memory card backed up and restored by the
 script. Not done for this release yet: a clean-PC update from v0.3.0 in Windows Sandbox, the
 user's listening check of the sound after *Return to title*, a Linux build of the merge.
+
+## Updates missed address-list changes; player builds did not compile (2026-12-04, before v0.4.0)
+
+Found by the clean-PC update test before v0.4.0 (sandbox run 22, `private/attempts/sandbox-update-run22`,
+setup window of run 21, which matches main's `launcher/`): A, a fresh v0.3.0 install, built in 25
+minutes; B, setup with main `4cf4a5b` over it, went from fetching the source straight to the build,
+which failed.
+
+**1. Updates kept the old translated code.** Setup refreshes recompiled code only when
+`project.py fixes-id` differs from the one in `provenance.json` ("Generated code follows rewrite
+changes"), and that fingerprint covered only the rewrites. v0.3.0 and main have the same one
+(`e623c18532405b87`), while main's freeze fixes are new function ranges (`address-lists/
+instruction-ranges.csv` +5, `overlays/batle.csv` +8, `ikki.csv`, `war.csv`) and a change to the
+overlay unpacker (`tools/overlays.py`: the duel constructor in data gets an executable section). An
+updated folder would have kept the battle, duel, army-battle and palace freezes; only fresh
+installs got the fixes. Updates to v0.3.0 were not affected: the pin move and folders without a
+`fixes` entry recompile everything (sandbox run 21); v0.4.0 is the first release with range changes
+over a folder that already has the same fingerprint.
+**Fix:** the fingerprint also hashes `address-lists/**/*.csv` and `tools/overlays.py` (line ends
+normalised; `GeneratedFixesIdTest.test_follows_the_address_lists_and_overlay_unpacker`), and
+`setup.ps1`/`setup.sh` unpack the overlays again before recompiling any whose fingerprint differs.
+Main's fingerprint is now `9f268874dca159f3`.
+
+**2. Player builds did not compile.** `8a5c98e` (debug room switch at the main loop's top) left
+`debugRoomSwitch` and the boot switch outside `#ifdef FALENA_DEV` while the helpers it calls are
+inside: `error C3861: 'debugRoomEnglishNames'` in every build without `-Dev`, i.e. every player's.
+The smoke test runs the development build, so it passed. **Fix:** that block is
+development-only too (`runtime/suikoden5_turbo.cpp`). Release checks now include a player build
+(`build-windows.ps1 -Stage Runtime` without `-Dev`, its own build root).

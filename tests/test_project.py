@@ -377,3 +377,29 @@ class GeneratedFixesIdTest(unittest.TestCase):
         before = project.generated_fixes_id()
         with patch.object(project, "_WIDESCREEN_MIRROR_QUAD_SITE", re.compile("changed")):
             self.assertNotEqual(project.generated_fixes_id(), before)
+
+    def test_follows_the_address_lists_and_overlay_unpacker(self):
+        # A function range added for a freeze must reach folders set up before it (DEVLOG
+        # "Updates missed address-list changes"); CRLF line ends do not count.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "address-lists" / "overlays").mkdir(parents=True)
+            (root / "tools").mkdir()
+            main_csv = root / "address-lists" / "instruction-ranges.csv"
+            overlay_csv = root / "address-lists" / "overlays" / "batle.csv"
+            unpacker = root / "tools" / "overlays.py"
+            main_csv.write_bytes(b"start,end\n100000,100010\n")
+            overlay_csv.write_bytes(b"start,end\nA51600,A51610\n")
+            unpacker.write_bytes(b"# unpacker\n")
+            with patch.object(project, "ROOT", root):
+                base = project.generated_fixes_id()
+                main_csv.write_bytes(b"start,end\r\n100000,100010\r\n")
+                self.assertEqual(project.generated_fixes_id(), base)
+                for path, text in ((main_csv, b"start,end\n100000,100010\n100020,100030\n"),
+                                   (overlay_csv, b"start,end\nA51600,A51620\n"),
+                                   (unpacker, b"# unpacker, changed\n")):
+                    before = path.read_bytes()
+                    path.write_bytes(text)
+                    self.assertNotEqual(project.generated_fixes_id(), base, path.name)
+                    path.write_bytes(before)
+                self.assertEqual(project.generated_fixes_id(), base)

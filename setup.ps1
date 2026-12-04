@@ -545,18 +545,22 @@ if ($ImportCard) {
     Step "Importing your PCSX2 saves" "saves"
     Invoke-Checked { & $python tools\ps2_memcard.py import $ImportCard private\game\mc0 } "Importing the saves"
 }
-if (-not (Test-Path private\overlays\batle.elf)) {
-    Step "Unpacking the game's code overlays" "overlays"
-    Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
-}
-# The rewrites applied to the recompiled code (tools/project.py fixes-id) are recorded with it: when
-# a new version changes them, the code is refreshed in place and only the changed files rebuild
-# (DEVLOG "Generated code follows rewrite changes").
+# The rewrites applied to the recompiled code, the address lists and the overlay unpacker (tools/project.py
+# fixes-id) are recorded with it: when a new version changes them, the code is refreshed in place and only
+# the changed files rebuild (DEVLOG "Generated code follows rewrite changes", "Updates missed
+# address-list changes").
 $fixes = (& $python tools\project.py fixes-id | Select-Object -Last 1)
 if ($LASTEXITCODE -ne 0 -or -not $fixes) { Fail "Could not read the recompiler's rewrite list (tools\project.py fixes-id)." }
 function Get-Fixes([string]$provenance) {
     if (-not (Test-Path $provenance)) { return $null }
     return (Get-Content $provenance -Raw | ConvertFrom-Json).fixes
+}
+# Overlays are unpacked again with the code they feed (tools/overlays.py marks which data is code).
+$staleOverlays = @(Get-ChildItem private\overlays\ranges\*.csv | Where-Object {
+    (Get-Fixes (Join-Path (Join-Path private\generated-ovl $_.BaseName) provenance.json)) -ne $fixes })
+if (-not (Test-Path private\overlays\batle.elf) -or $staleOverlays.Count -gt 0) {
+    Step "Unpacking the game's code overlays" "overlays"
+    Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
 }
 if (-not (Test-Path private\generated\provenance.json)) {
     if (Test-Path private\generated) { Remove-Item -Recurse -Force private\generated } # (an interrupted run)

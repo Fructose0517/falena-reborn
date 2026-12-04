@@ -308,6 +308,8 @@ namespace
     }
 #endif
 
+#ifdef FALENA_DEV
+    // (Development builds only, like everything it calls: player builds have no debug room.)
     // SUIKODEN_DEBUG_ROOM=1: the menu at the title; =MODE:SUB: that test directly (e.g. 6:5 the
     // movie test), without the menu.
     int g_directMode = -1, g_directSub = 0;
@@ -347,6 +349,7 @@ namespace
         std::memcpy(ram + kMainState, &kStateDebugMenu, 4);
         std::fprintf(stderr, "[DEBUGROOM] main loop state 6 (title) -> 0xB (debug menu)\n");
     }
+#endif
 
     void debugRoomPoll()
     {
