@@ -10967,3 +10967,64 @@ capture of the scene.
 
 Not changed: the in-between pictures of frame interpolation (`suikodenPgsTakeMid`) are still copied
 and get the alpha pass (`runtime/suikoden5_framegen.cpp`).
+
+## Issue #13: a Ryzen 7 5800X3D matched by a CPU cap, Lordlake profiled (2026-12-04, player report)
+
+**Report** ([issue #13](https://github.com/Fructose0517/falena-reborn/issues/13), v0.3.0): 49 fps in
+Lordlake's town after the prologue, 60 fps mode, 2560x1440 full screen, RX 7800 XT 50-60% busy, any
+picture setting. Ryzen 7 5800X3D (Zen 3, ~4.5 GHz, 96 MB L3 like this PC's 9800X3D). Their log still
+has raylib's 240 FPS cap (`TIMER: Target time per frame: 4.167 milliseconds`), so the window thread
+spun as before "Window thread: no busy wait". GPU half idle and settings without effect: the game
+thread is the limit.
+
+**A story Lordlake state.** The debug warp (`--warp 32:0`) is not the same scene: two party members,
+no townspeople, and it holds 59.9 flips/s even at a 74% cap (`lordcap-cap74-3105`; Sable `26:0`
+the same, `sablecap-cap74-3107`). The route of `boot-route-1668` (new game, Cross every 3 s)
+replayed as in-game steps (`--game`, emulated time) with `SUIKODEN_FAST_FORWARD=1` reaches the
+town at the Lordlake exit in 15 minutes (`lordroute-ff-3109`, states every 50 presses). Kept as
+`private/states/lordlake-story.state` (party of three, townspeople). As wall-clock steps without
+fast-forward the same route only reached the palace before the probe's limit (`lordroute-3108`).
+The reporter's square (obelisk, inn) was not reached by blind walking (`lordwalk-3111`, `lordwalk2-3113`, `lordwalk3-3115`); the
+benchmark is the walk from the gate to the shop street (DOWN, DOWN, LEFT, 240 reads each), then 30 s
+standing with the shopkeepers in view.
+
+**Matching cap** (power plan `PROCTHROTTLEMAX`, run lock held for the batch, reset to 100 after;
+`--fps60 --settings none`, default picture; `private/notes/hardware-tiers/capsweep.sh`: `SCENE=` and `STEPS=` choose the start and the walk):
+
+| Cap | Clock (% of base) | flips/s median (mean, min) | VBlanks/s median | Attempt |
+|---|---|---|---|---|
+| 100% | 108 | 59.9 (59.6, 53.3) | 59.9 | lordstory-cap100-3117 |
+| 82% | 81 | 49.1 (48.5, 39.2) | 59.9 | lordstory-cap82-3123 |
+| 78% | 77 | 45.3 (45.2, 40.2) | 59.9 | lordstory-cap78-3122 |
+| 74% | 74 | 44.5 (44.7, 41.7) | 59.9 | lordstory-cap74-3118 |
+| 66% | 66 | 38.7 (38.7, 35.2) | 59.9 | lordstory-cap66-3119 |
+| 58% | 58 | 31.6 (31.8, 27.8) | 59.8 | lordstory-cap58-3120 |
+
+82% (~3.85 GHz of the 9800X3D) gives the reporter's 49; the estimate from clocks and IPC was ~74%.
+Runs differ by ~3 flips/s (78% and 74% overlap). Story Lordlake is much heavier than the palace
+walk of "Lowest tier" (58.9 there at 75%). Emulated time keeps up at every cap (59.8-59.9 VBlanks/s):
+in 60 fps mode the game drops pictures, the sound and the game's speed stay right.
+
+**Game thread at 82%** (`lordprof-cap82-3125`, `--profile 40,35` while standing: 8,973 samples a
+thread, the run at 45.3 flips/s median under the profiler). The game thread waits ~2% of the time.
+Shares of all its samples (400 functions listed = 69%; the unlisted tail is nearly all translated
+game code):
+
+| Part | Share | Largest items |
+|---|---|---|
+| Translated game code | ~30% listed, ~55-60% with the tail | no function above 1.7% (`0x26A588`, `0x1731E0`, `0x1B1950`) |
+| Dispatch and memory helpers | ~8.7% | `isSpecialAddress` 1.5%, `Ps2FastRead32` 1.4%, `Ps2ExtractEpi64`, `hasFunction`, `dispatchGuestBranch`, `lookupFunction`, `Ps2FastRead128`, `setjmp` |
+| VIF1/VU1 | ~6.0% | `ps2vu1fast::run` 2.3%, `processVIF1Data` 1.3%, unpack helpers |
+| IOP + SPU2 model | ~6.8% | `IopCpuCore::executeInstruction` 2.3%, `SuikodenSpu2::reverb` 1.0% |
+| Scheduler, timers, events | ~4.7% | `checkpointDue` 1.6%, `commitEvents` 1.2%, `advanceEeTimers` 1.2% |
+| GS submission, HD, widescreen passes | ~2.5% | `suikodenTrackGsUploads`, `hdDetailPass`, `moviePass` |
+| memcpy (`_NLG_Return2`) | ~2.3% | |
+| Also seen | ~1.5% | `RtlSizeHeap`/heap 0.8%, `__security_check_cookie` 0.5%, `ps2TraceGuestWrite` 0.2%, `tolower` 0.1% |
+
+**What it means for "rely less on the CPU".** Reaching 60 at 82% needs about 20% less work on this
+thread. The translated game code is over half of it, so the code PS2Recomp emits matters most: the
+memory helpers it calls on every guest load (`isSpecialAddress` then `Ps2FastRead*`), the
+checkpoint calls, and the stack checks (`/GS` cookies) are spread through those functions. Moving
+the IOP (and SPU2) to their own thread would take ~7% at most, the scheduler/timers ~5%: neither
+reaches 20% alone. Not measured: the reporter's exact square (more townspeople in view), the 30 fps
+mode at 82%, a profile at 82% without the profiler's own cost.
