@@ -63,7 +63,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (169): developer diagnostics and workarounds
+## Debug (171): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -176,6 +176,8 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_PGS_BATCH` | SUIKODEN_PGS_BATCH=0 sends one job per packet. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_PGS_DUMP_AT` | SUIKODEN_PGS_DUMP_AT=S,D: everything sent to paraLLEl-GS from emulated second S for D seconds, as a GS dump (<dump dir>/pgs-dump.gs) that tools/pgs/pgs_replay replays. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_PGS_FRAME_CONTEXTS` | Granite frame contexts of the GPU renderer (default 8; DEVLOG "60 fps: performance") (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_PGS_GPU_STATS` | SUIKODEN_PGS_GPU_STATS=1: every 2 s, [PGSGPU] prints the GPU renderer's GPU time per stage (triangle setup, binning, shading, textures, readback, scanout) from paraLLEl-GS's own timestamps (runtime/suikoden5_pgs.cpp). |
+| `SUIKODEN_PGS_SHARE` | SUIKODEN_PGS_SHARE=1 (prototype): the GPU renderer's picture reaches the window in shared GPU memory (Vulkan external memory imported by OpenGL) instead of a readback to host memory and an upload; only when both run on the same GPU (DEVLOG "Window thread: the picture in shared GPU memory") (runtime/suikoden5_pgs_share.cpp). |
 | `SUIKODEN_PGS_SS_TEXTURES` | SUIKODEN_PGS_SS_TEXTURES=0 turns it off): narrowed 2D in widescreen keeps every texel column (12 texels on 9 pixels = 36 samples at 16x, 3 per texel) instead of losing a column in four. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_PRESENT_DUMP_AT` | SUIKODEN_PRESENT_DUMP_AT="START,DURATION" (emulated seconds): poll the frame latched for the window and append every new latch to present-frames.bin as {u64 vsyncTick, u32 width, u32 height, RGBA}. (runtime/suikoden5_diagnostics.cpp) |
 | `SUIKODEN_PRIM_LOG_TBP` | SUIKODEN_PRIM_LOG_TBP=HEX[,HEX...] (diagnosis): once per (texture, primitive type, FST, vertex count, flatness), how draws sampling those texture addresses are made. (runtime/suikoden5_widescreen_hud.cpp) |

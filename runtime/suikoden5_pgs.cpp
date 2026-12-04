@@ -55,6 +55,14 @@ bool suikodenTitleLogoImage(const std::filesystem::path &path, std::vector<uint8
 #include <deque>
 #include <thread>
 
+#ifdef _WIN32
+extern "C" __declspec(dllimport) int __stdcall CloseHandle(void *handle); // kernel32 (no windows.h here)
+static void suikodenCloseHandle(void *handle) { CloseHandle(handle); }
+#else
+#include <unistd.h>
+static void suikodenCloseHandle(void *handle) { close(static_cast<int>(reinterpret_cast<intptr_t>(handle))); }
+#endif
+
 
 // Scanout scale of the high-resolution output, 2 or 4 (read by the gs_renderer.cpp build copy,
 // tools/cmake/parallel-gs.cmake).
@@ -82,6 +90,14 @@ namespace
             uint64_t flip = 0; // game frame (g_suikodenFlipCount) at this VBlank
             uint64_t frame = 0; // frame shown (frame interpolation's count of DISPFB1 writes)
             uint64_t tick = 0;  // VBlank of this readback
+            // Shared with the window's OpenGL context (DEVLOG "Window thread: the picture in
+            // shared GPU memory", runtime/suikoden5_pgs_share.cpp): a device-local buffer exported
+            // as a Win32 handle instead of host memory; the window copies it into its texture on
+            // the GPU. The slot's address identifies the picture where a mapped pointer would.
+            bool shared = false;
+            void *handle = nullptr;     // exported memory (closed when the buffer is replaced)
+            uint64_t allocSize = 0;     // size of its dedicated allocation (the import size)
+            uint32_t generation = 0;    // counts buffers made in this slot (the window re-imports)
         };
         Readback ring[4];
         uint32_t ringIndex = 0;
@@ -107,6 +123,8 @@ namespace
     std::mutex g_pgsMutex;
     std::mutex g_frameMutex;
     const uint8_t *g_framePtr = nullptr; // mapped readback buffer of the latest picture
+    bool g_frameShared = false;          // g_framePtr is a shared slot (Pgs::Readback), not pixels
+    std::atomic<bool> g_shareWanted{false}; // the window can import shared buffers (suikodenPgsShareRequest)
     uint32_t g_frameWidth = 0, g_frameHeight = 0;
     uint64_t g_frameSerial = 0;
     uint64_t g_frameFlip = 0;
@@ -118,6 +136,7 @@ namespace
     // (the window's check for an unchanged repeat). All under g_frameMutex.
     const uint8_t *g_pinned[2] = {nullptr, nullptr};
     const uint8_t *g_takenPtr = nullptr;
+    bool g_takenShared = false;
     uint64_t g_takenPtrFlip = ~0ull;
     std::condition_variable g_frameReleased;
     // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
@@ -227,6 +246,14 @@ namespace
             char *end = nullptr;
             state->recStart = std::strtod(at, &end);
             state->recEnd = state->recStart + ((end && *end == ',') ? std::strtod(end + 1, nullptr) : 1.0);
+        }
+        // SUIKODEN_PGS_GPU_STATS=1 (debug): paraLLEl-GS's own GPU timestamps per stage, printed as
+        // [PGSGPU] every 2 s (pgsGpuStats; DEVLOG "GPU renderer: time per stage").
+        if (suikodenSwitchIs(suikoden_switch::PGS_GPU_STATS, "1"))
+        {
+            ParallelGS::DebugMode debug = {};
+            debug.timestamps = true;
+            state->iface.set_debug_mode(debug);
         }
         std::fprintf(stderr, "[PGS] paraLLEl-GS (%s) on %s, supersampling x%d%s\n",
                      std::strcmp(mode, "gpu") == 0 ? "GPU only" : std::strcmp(mode, "present") == 0 ? "shown, CPU rasteriser also drawing" : "shadow",
@@ -364,6 +391,14 @@ namespace
 
 namespace
 {
+    std::atomic<uint64_t> g_pgsGifNs{0}; // host time inside gif_transfer, for [PGSGPU]
+    // SUIKODEN_PGS_GPU_STATS=1: the host timers below run only then.
+    bool pgsGpuStatsOn()
+    {
+        static const bool on = suikodenSwitchIs(suikoden_switch::PGS_GPU_STATS, "1");
+        return on;
+    }
+
     void send(Pgs &p, const void *data, size_t size)
     {
         if (p.rec)
@@ -374,7 +409,15 @@ namespace
             std::fwrite(&bytes, 4, 1, p.rec);
             std::fwrite(data, 1, size, p.rec);
         }
-        p.iface.gif_transfer(3, data, size);
+        if (pgsGpuStatsOn())
+        {
+            const auto gifStart = std::chrono::steady_clock::now();
+            p.iface.gif_transfer(3, data, size);
+            g_pgsGifNs.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - gifStart).count()),
+                                 std::memory_order_relaxed);
+        }
+        else
+            p.iface.gif_transfer(3, data, size);
         if (p.interpCapturing)
             suikodenInterpCapture(data, size);
     }
@@ -437,6 +480,8 @@ namespace
         job();
     }
 
+    std::atomic<uint64_t> g_pgsJobLockNs{0}, g_pgsJobNs{0}; // for [PGSGPU]
+
     // Runs fn with g_pgsMutex held: on the GS worker when possible, else here.
     void pgsRun(std::function<void(Pgs &)> fn)
     {
@@ -444,9 +489,21 @@ namespace
         if (!pgsReady() || !g_pgs)
             return;
         auto job = [fn = std::move(fn)] {
+            if (!pgsGpuStatsOn())
+            {
+                std::lock_guard<std::mutex> lock(g_pgsMutex);
+                if (Pgs *p = pgs())
+                    fn(*p);
+                return;
+            }
+            const auto t0 = std::chrono::steady_clock::now();
             std::lock_guard<std::mutex> lock(g_pgsMutex);
+            const auto t1 = std::chrono::steady_clock::now();
             if (Pgs *p = pgs())
                 fn(*p);
+            const auto t2 = std::chrono::steady_clock::now();
+            g_pgsJobLockNs.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t1 - t0).count()), std::memory_order_relaxed);
+            g_pgsJobNs.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t2 - t1).count()), std::memory_order_relaxed);
         };
         if (pgsAsync() && !suikodenGsOnWorker() && suikodenGsEnqueueOrdered(job))
             return;
@@ -1333,6 +1390,81 @@ void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, 
 
 namespace
 {
+// Host time the GS worker spends blocked in the VBlank path, for [PGSGPU] (nanoseconds).
+std::atomic<uint64_t> g_pgsWaitRingNs{0}, g_pgsWaitContextNs{0}, g_pgsWaitVsyncNs{0}, g_pgsWaitPinNs{0};
+struct PgsWaitTimer // (times only with SUIKODEN_PGS_GPU_STATS=1)
+{
+    std::atomic<uint64_t> &total;
+    bool on = pgsGpuStatsOn();
+    std::chrono::steady_clock::time_point start = on ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    ~PgsWaitTimer()
+    {
+        if (on)
+            total.fetch_add(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count()),
+                            std::memory_order_relaxed);
+    }
+};
+// SUIKODEN_PGS_GPU_STATS=1: GPU time of each paraLLEl-GS stage, from its own timestamps (accumulated
+// as flushes complete), as milliseconds per second of host time and per scanout, every 2 s.
+// Shading is the rasteriser (the supersampled pixels); Readback is the picture copy to the host;
+// VSync the scanout. The totals grow with completed work, so the first line after a load is high.
+void pgsGpuStats(Pgs &p)
+{
+    if (!pgsGpuStatsOn())
+        return;
+    using Type = ParallelGS::TimestampType;
+    static const Type types[] = {Type::TriangleSetup, Type::Binning, Type::Shading, Type::TextureUpload,
+                                 Type::PaletteUpdate, Type::CopyVRAM, Type::SyncHostToVRAM, Type::Readback,
+                                 Type::VSync};
+    static const char *const names[] = {"setup", "binning", "shading", "textures", "palettes", "vram-copies",
+                                        "host-sync", "readback", "scanout"};
+    constexpr size_t count = sizeof(types) / sizeof(types[0]);
+    static double last[count] = {};
+    static uint64_t lastFrames = 0;
+    static auto lastAt = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const double elapsed = std::chrono::duration<double>(now - lastAt).count();
+    if (elapsed < 2.0)
+        return;
+    const double frames = double(p.frames - lastFrames);
+    char line[512];
+    int used = std::snprintf(line, sizeof(line), "[PGSGPU] GPU ms/s");
+    double total = 0.0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const double seconds = p.iface.get_accumulated_timestamps(types[i]);
+        const double ms = (seconds - last[i]) * 1000.0;
+        last[i] = seconds;
+        total += ms;
+        used += std::snprintf(line + used, sizeof(line) - size_t(used), " %s %.1f", names[i], ms / elapsed);
+    }
+    // Host side: the GS worker blocked in flush+vsync, on the readback ring's fence, and in
+    // next_frame_context (Granite waiting for the frame context it reuses).
+    static uint64_t lastRing = 0, lastContext = 0, lastVsync = 0, lastGif = 0, lastPin = 0, lastJobLock = 0, lastJob = 0;
+    const uint64_t jobLock = g_pgsJobLockNs.load(std::memory_order_relaxed), job = g_pgsJobNs.load(std::memory_order_relaxed);
+    const uint64_t pin = g_pgsWaitPinNs.load(std::memory_order_relaxed);
+    const uint64_t gif = g_pgsGifNs.load(std::memory_order_relaxed);
+    const uint64_t ring = g_pgsWaitRingNs.load(std::memory_order_relaxed);
+    const uint64_t context = g_pgsWaitContextNs.load(std::memory_order_relaxed);
+    const uint64_t vsync = g_pgsWaitVsyncNs.load(std::memory_order_relaxed);
+    std::fprintf(stderr, "%s | total %.1f ms/s, %.2f ms per scanout (%.1f scanouts/s) | host ms/s: flush+vsync %.1f, "
+                         "ring fence %.1f, frame context %.1f, GIF packets %.1f, window copy %.1f; jobs %.1f, their lock %.1f\n",
+                 line, total / elapsed, frames > 0.0 ? total / frames : 0.0, frames / elapsed,
+                 double(vsync - lastVsync) / 1e6 / elapsed, double(ring - lastRing) / 1e6 / elapsed,
+                 double(context - lastContext) / 1e6 / elapsed, double(gif - lastGif) / 1e6 / elapsed,
+                 double(pin - lastPin) / 1e6 / elapsed, double(job - lastJob) / 1e6 / elapsed,
+                 double(jobLock - lastJobLock) / 1e6 / elapsed);
+    lastJob = job;
+    lastJobLock = jobLock;
+    lastGif = gif;
+    lastPin = pin;
+    lastRing = ring;
+    lastContext = context;
+    lastVsync = vsync;
+    lastFrames = p.frames;
+    lastAt = now;
+}
+
 void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds,
                bool presented, const uint64_t *globalRegs)
 {
@@ -1432,9 +1564,14 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
     info.high_resolution_scanout = p->highResolution;
     // Draws are batched; without a flush the scanout misses everything still queued
     // (characters, trees, 2D and the haze were missing, pgs-shadow-786).
-    p->iface.flush();
-    ParallelGS::ScanoutResult result = p->iface.vsync(info);
+    ParallelGS::ScanoutResult result;
+    {
+        PgsWaitTimer timer{g_pgsWaitVsyncNs};
+        p->iface.flush();
+        result = p->iface.vsync(info);
+    }
     ++p->frames;
+    pgsGpuStats(*p);
 
     (void)presented;
     if (result.image)
@@ -1467,29 +1604,74 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         // since, and the lock waits for a window copy of it that might still be running.
         if (slot.buffer)
         {
-            const auto *mapped = static_cast<const uint8_t *>(p->device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+            const uint8_t *id = slot.shared ? reinterpret_cast<const uint8_t *>(&slot)
+                                            : static_cast<const uint8_t *>(p->device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
             std::unique_lock<std::mutex> frameLock(g_frameMutex);
-            // (the window holds a slot only for one upload: a few milliseconds)
-            g_frameReleased.wait(frameLock, [mapped] { return g_pinned[0] != mapped && g_pinned[1] != mapped; });
-            if (g_framePtr == mapped)
+            // (the window holds a slot only for one upload: a few milliseconds; a shared slot until
+            // its OpenGL copy has run, checked at the window's next refresh)
+            {
+                PgsWaitTimer timer{g_pgsWaitPinNs};
+                g_frameReleased.wait(frameLock, [id] { return g_pinned[0] != id && g_pinned[1] != id; });
+            }
+            if (g_framePtr == id)
                 g_framePtr = nullptr;
-            if (g_takenPtr == mapped)
+            if (g_takenPtr == id)
                 g_takenPtr = nullptr;
         }
-        if (!slot.buffer || slot.width != w || slot.height != h)
+        const bool wantShared = g_shareWanted.load(std::memory_order_acquire);
+        if (!slot.buffer || slot.width != w || slot.height != h || slot.shared != wantShared)
         {
+            if (slot.handle)
+            {
+                suikodenCloseHandle(slot.handle); // the window's import keeps its own reference
+                slot.handle = nullptr;
+            }
+            slot.buffer.reset();
+            slot.shared = false;
             Vulkan::BufferCreateInfo binfo = {};
-            binfo.domain = Vulkan::BufferDomain::CachedHost;
             binfo.size = VkDeviceSize(w) * h * 4u;
             binfo.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-            slot.buffer = p->device.create_buffer(binfo);
+            if (wantShared)
+            {
+                binfo.domain = Vulkan::BufferDomain::Device;
+                binfo.misc = Vulkan::BUFFER_MISC_EXTERNAL_MEMORY_BIT;
+                slot.buffer = p->device.create_buffer(binfo);
+                if (slot.buffer)
+                {
+                    Vulkan::ExternalHandle exported = slot.buffer->export_handle();
+                    if (exported)
+                    {
+                        slot.shared = true;
+                        slot.handle = reinterpret_cast<void *>(exported.handle);
+                        slot.allocSize = slot.buffer->get_allocation().get_size();
+                        ++slot.generation;
+                    }
+                    else
+                        slot.buffer.reset();
+                }
+                if (!slot.shared)
+                {
+                    std::fprintf(stderr, "[PGSSHARE] exporting the picture buffer failed: readback to host memory\n");
+                    g_shareWanted.store(false, std::memory_order_release);
+                }
+            }
+            if (!slot.buffer)
+            {
+                binfo.domain = Vulkan::BufferDomain::CachedHost;
+                binfo.misc = 0;
+                slot.buffer = p->device.create_buffer(binfo);
+            }
             slot.width = w;
             slot.height = h;
         }
         auto cmd = p->device.request_command_buffer();
         cmd->copy_image_to_buffer(*slot.buffer, *result.image, 0, {}, {w, h, 1}, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1});
-        cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
-                     VK_ACCESS_HOST_READ_BIT);
+        if (slot.shared) // OpenGL reads it after the fence (the VBlank side waits on it before publishing)
+            cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                         VK_ACCESS_2_MEMORY_READ_BIT);
+        else
+            cmd->barrier(VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+                         VK_ACCESS_HOST_READ_BIT);
         slot.fence.reset();
         slot.flip = g_suikodenFlipCount.load(std::memory_order_relaxed);
         slot.tick = tick;
@@ -1499,12 +1681,17 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         auto &ready = p->ring[readyIndex]; // submitted two VBlanks ago
         if (ready.fence)
         {
-            ready.fence->wait();
+            {
+                PgsWaitTimer timer{g_pgsWaitRingNs};
+                ready.fence->wait();
+            }
             // The in-between picture after this frame (drawn when the next frame ended).
-            const auto *rgba = static_cast<const uint8_t *>(p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+            const auto *rgba = ready.shared ? reinterpret_cast<const uint8_t *>(&ready)
+                                            : static_cast<const uint8_t *>(p->device.map_host_buffer(*ready.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
             {
                 std::lock_guard<std::mutex> frameLock(g_frameMutex);
                 g_framePtr = rgba;
+                g_frameShared = ready.shared;
                 g_frameWidth = ready.width;
                 g_frameHeight = ready.height;
                 g_frameFlip = ready.flip;
@@ -1518,7 +1705,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
                 static const bool ink = [] { const char *v = suikodenSwitch(suikoden_switch::TEXT_INK); return v && v[0] == '1'; }();
-                if (ink && ready.width == 1280 && ready.height == 896)
+                if (ink && !ready.shared && ready.width == 1280 && ready.height == 896)
                 {
                     uint32_t count = 0;
                     for (uint32_t y = 700; y < 830; y += 2)
@@ -1534,7 +1721,10 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         }
         p->ringIndex = (p->ringIndex + 1u) % 4u;
     }
-    p->device.next_frame_context();
+    {
+        PgsWaitTimer timer{g_pgsWaitContextNs};
+        p->device.next_frame_context();
+    }
     if (p->dump && seconds >= p->dumpEnd)
     {
         std::fclose(p->dump);
@@ -1578,7 +1768,7 @@ bool suikodenPgsPresenting()
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial)
 {
     std::lock_guard<std::mutex> frameLock(g_frameMutex);
-    if (g_frameSerial == serial || !g_framePtr)
+    if (g_frameSerial == serial || !g_framePtr || g_frameShared) // (shared pictures stay in GPU memory)
         return false;
     rgba.assign(g_framePtr, g_framePtr + size_t(g_frameWidth) * g_frameHeight * 4u);
     // SUIKODEN_AV_HOST_LOG=1: host time at which the window takes each picture, with the
@@ -1652,11 +1842,13 @@ bool suikodenPgsAcquireFrame(const uint8_t *&pixels, const uint8_t *&previous, u
                      std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),
                      (unsigned long long)g_frameFlip);
     pixels = g_framePtr;
-    previous = g_takenPtr != g_framePtr ? g_takenPtr : nullptr;
+    // (a shared picture is no pixels: the window never compares with one)
+    previous = g_takenPtr != g_framePtr && !g_takenShared && !g_frameShared ? g_takenPtr : nullptr;
     previousFlip = g_takenPtrFlip;
     g_pinned[0] = pixels;
     g_pinned[1] = previous;
     g_takenPtr = g_framePtr;
+    g_takenShared = g_frameShared;
     g_takenPtrFlip = g_frameFlip;
     width = g_frameWidth;
     height = g_frameHeight;
@@ -1675,6 +1867,55 @@ void suikodenPgsReleaseFrame()
         g_pinned[0] = g_pinned[1] = nullptr;
     }
     g_frameReleased.notify_all();
+}
+
+// Pictures in shared GPU memory (runtime/suikoden5_pgs_share.cpp, DEVLOG "Window thread: the picture
+// in shared GPU memory"). The window asks for them once it knows its OpenGL context can import
+// this Vulkan device's memory; slots switch over as they are reused.
+void suikodenPgsShareRequest(bool on)
+{
+    g_shareWanted.store(on, std::memory_order_release);
+}
+
+// The Vulkan device's and driver's UUIDs (to match the OpenGL context's); false without
+// external memory support.
+bool suikodenPgsShareDevice(uint8_t deviceUuid[16], uint8_t driverUuid[16])
+{
+    std::lock_guard<std::mutex> lock(g_pgsMutex);
+    Pgs *p = g_pgs.get();
+    if (!p)
+        return false;
+    const auto &features = p->device.get_device_features();
+    if (!features.supports_external)
+        return false;
+    std::memcpy(deviceUuid, features.vk11_props.deviceUUID, 16);
+    std::memcpy(driverUuid, features.vk11_props.driverUUID, 16);
+    return true;
+}
+
+// For a picture suikodenPgsAcquireFrame returned (still pinned): true when it is a shared slot,
+// with its exported memory. The window imports each (slot, generation) once.
+bool suikodenPgsSharedFrame(const uint8_t *pixels, void *&handle, uint64_t &allocSize, uint32_t &slotIndex,
+                            uint32_t &generation)
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    Pgs *p = g_pgs.get();
+    if (!p || !pixels || (pixels != g_pinned[0] && pixels != g_pinned[1]))
+        return false;
+    for (uint32_t i = 0; i < 4u; ++i)
+    {
+        const auto &slot = p->ring[i];
+        if (pixels != reinterpret_cast<const uint8_t *>(&slot))
+            continue;
+        if (!slot.shared)
+            return false;
+        handle = slot.handle;
+        allocSize = slot.allocSize;
+        slotIndex = i;
+        generation = slot.generation;
+        return true;
+    }
+    return false;
 }
 
 // The in-between picture to show after the picture suikodenPgsTakeFrame returned last (frame
