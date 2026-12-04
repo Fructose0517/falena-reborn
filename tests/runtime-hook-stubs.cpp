@@ -85,6 +85,9 @@ void suikodenWindowGpuBegin() {}
 void suikodenWindowGpuEnd() {}
 void suikodenWindowGpuNoteTake(bool) {}
 bool suikodenFramegenDraw(Texture, Rectangle, Rectangle) { return false; }
+// Picture in shared GPU memory (suikoden5_pgs_share.cpp): off, the window uploads the picture.
+void suikodenPgsShareSettle() {}
+int suikodenPgsShareUpload(unsigned int, uint32_t, uint32_t, const uint8_t *) { return 0; }
 void suikodenColourDraw(Texture tex, Rectangle src, Rectangle dst) { DrawTexturePro(tex, src, dst, Vector2{0.0f, 0.0f}, 0.0f, WHITE); }
 void suikodenFramegenBeforeUpdate(Texture, uint64_t) {}
 void suikodenFramegenAfterUpdate(Texture, uint64_t) {}
