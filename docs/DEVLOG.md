@@ -10861,3 +10861,38 @@ Cost: three file reads of a few KB and a BPE pass at the first dialog. Nothing p
 
 To check when built: the dialogue log and quit dialog with `--no-hd` against the HD pack's
 look, and the alpha scale (the pack keeps PS2 alpha, 0x80 = opaque, doubled when loaded).
+
+## Overlay sweep (2026-12-04)
+
+`tools/overlay-sweep.sh [-B] [MODE:SUB]...` opens each of 75 debug-room tests (development build), presses
+Cross three times and flags a test when a translated function is missing, an RPC is unhandled, the game
+stops presenting pictures, or the last capture is almost empty; results in
+`private/attempts/overlay-sweep-<NN>/summary.tsv`, one attempt `osweep-M-S-<NN>` per test, memory card
+backed up and restored. The scheduled night run (`overlay-sweep-02`, 23:00-00:27) flagged 11 tests;
+the script exits 1 when any test is flagged.
+
+**BATTLE VIEWER (7:2) needed seven functions of `batle`.** It stopped at `JAL source=0x295038
+target=0xa8e990` (`osweep-7-2-3037`, overlay 0x11 `batle` loaded). In `batle`, 0xA8E990 is an 8-byte
+getter (`jr ra; lw v0,0x4cd4(gp)`) between padding words, outside every range: a function Ghidra
+never found, unlike in `war` where the same address is mid-function (the lesson in "Battle freeze at 0x346F94").
+Recovered alone (`private/notes/gap-a8e990/`, backup `private/ghidra-ovl.backup-2026-12-04`), the
+viewer went on to the next one, 0xA85310 (`osweep-7-2-3088`). Of the nine mid-range targets of the
+main program listed in that section, six more start clean functions in gaps of `batle` (after padding or a
+`jr ra`): 0xA6E980 (8 bytes), 0xA70640 (68), 0xA70690 (48), 0xA79220 (16), 0xA7BB60 (12), 0xA85310
+(64); 0xA57500 and 0xA68FA0 lie inside real `batle` functions and stay untouched. The export only
+adds the seven ranges (`address-lists/overlays/batle.csv`, 2,508 to 2,515 ranges), `recompile-overlay
+batle` adds 7 functions, 0 errors. The viewer then plays the hero's motions with its motion list
+(`osweep-7-2-3090`, overlay-sweep-04: ok).
+
+**The other flags are not translation faults:**
+- WAR CHAR VIEWER (5:20) and CUTIN VIEWER (5:21): their menus work ("Name (01/134): Hero",
+  "Cut-in (01/60)"); a menu on black is too small for the capture check (`osweep-5-20-3086`, `-5-21-3087`).
+- MOVIE TEST (6:5): the first movie (`MOV1_02`) plays to its end (status 3, frame 261), then the test
+  asks for `\MOVIE\MOV1_04.PSS;1` (name read at 0x6F0AE4 in `movietest-3093`) and the player
+  `0x2EDB70` retries `sceCdSearchFile` forever: the retail disc's MOVIE folder has no MOV1_04
+  (MOV1_03 is followed by MOV1_05A). Same with Cross or Triangle (`movietest-3091`). A PS2 would wait
+  the same way.
+- EDL ENTRY (6:3), EDL CHECK (6:4), 2D_TEST (10:0, `JAL source=0x2940d8 target=0xa55d20` with no overlay
+  loaded), 2DOBJ_DRAW_TEST (10:2), RYUBA_SOUGI_ENSYUU (11:2), KEI_RYU (11:3): TCRF documents all six as
+  crashing on a PS2 (`private/notes/debugmenu/tcrf-debug-menu.md`).
+- 2DANIM_TEST (10:1): one blue rectangle on black, unverified (no reference).
