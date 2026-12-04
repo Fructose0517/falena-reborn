@@ -112,6 +112,14 @@ namespace
     uint64_t g_frameFlip = 0;
     std::atomic<uint64_t> g_takenFlip{0};
     uint64_t g_takenSerial = ~0ull; // under g_frameMutex
+    // suikodenPgsAcquireFrame: the window uploads straight from the mapped readback buffers. While
+    // it does, the pictures it reads are pinned and the VBlank side waits before reusing their
+    // slot (g_frameReleased). g_takenPtr is the picture taken last, while its slot is untouched
+    // (the window's check for an unchanged repeat). All under g_frameMutex.
+    const uint8_t *g_pinned[2] = {nullptr, nullptr};
+    const uint8_t *g_takenPtr = nullptr;
+    uint64_t g_takenPtrFlip = ~0ull;
+    std::condition_variable g_frameReleased;
     // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
     // Frame interpolation: the interpolation frame count of the latest published picture and of
     // the one the window took (the in-between picture after it is looked up by that count).
@@ -1457,10 +1465,16 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         const uint32_t w = result.image->get_width(), h = result.image->get_height();
         // This slot was published two VBlanks ago at the latest; a newer one has been published
         // since, and the lock waits for a window copy of it that might still be running.
+        if (slot.buffer)
         {
-            std::lock_guard<std::mutex> frameLock(g_frameMutex);
-            if (slot.buffer && g_framePtr == p->device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT))
+            const auto *mapped = static_cast<const uint8_t *>(p->device.map_host_buffer(*slot.buffer, Vulkan::MEMORY_ACCESS_READ_BIT));
+            std::unique_lock<std::mutex> frameLock(g_frameMutex);
+            // (the window holds a slot only for one upload: a few milliseconds)
+            g_frameReleased.wait(frameLock, [mapped] { return g_pinned[0] != mapped && g_pinned[1] != mapped; });
+            if (g_framePtr == mapped)
                 g_framePtr = nullptr;
+            if (g_takenPtr == mapped)
+                g_takenPtr = nullptr;
         }
         if (!slot.buffer || slot.width != w || slot.height != h)
         {
@@ -1620,6 +1634,47 @@ void suikodenGsDispfbWrite(uint64_t value)
         if (Pgs *p = pgs())
             interpFrameEnd(*p, value);
     }
+}
+
+// The window thread's take without a copy: *pixels is the latest picture in its mapped readback
+// buffer, *previous the picture taken last when its buffer is untouched (else null), both readable
+// until suikodenPgsReleaseFrame(), which the window calls right after its upload. Same bookkeeping
+// as suikodenPgsTakeFrame.
+bool suikodenPgsAcquireFrame(const uint8_t *&pixels, const uint8_t *&previous, uint64_t &previousFlip,
+                             uint32_t &width, uint32_t &height, uint64_t &serial)
+{
+    std::lock_guard<std::mutex> frameLock(g_frameMutex);
+    if (g_frameSerial == serial || !g_framePtr)
+        return false;
+    static const bool hostLog = [] { const char *v = suikodenSwitch(suikoden_switch::AV_HOST_LOG); return v && v[0] == '1'; }();
+    if (hostLog)
+        std::fprintf(stderr, "[AVHOST] video %.1f flip %llu\n",
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(),
+                     (unsigned long long)g_frameFlip);
+    pixels = g_framePtr;
+    previous = g_takenPtr != g_framePtr ? g_takenPtr : nullptr;
+    previousFlip = g_takenPtrFlip;
+    g_pinned[0] = pixels;
+    g_pinned[1] = previous;
+    g_takenPtr = g_framePtr;
+    g_takenPtrFlip = g_frameFlip;
+    width = g_frameWidth;
+    height = g_frameHeight;
+    serial = g_frameSerial;
+    g_takenSerial = g_frameSerial;
+    g_takenInterpFrame = g_frameInterpFrame;
+    g_takenFirstTick = g_frameFirstTick;
+    g_takenFlip.store(g_frameFlip, std::memory_order_relaxed);
+    return true;
+}
+
+void suikodenPgsReleaseFrame()
+{
+    {
+        std::lock_guard<std::mutex> frameLock(g_frameMutex);
+        g_pinned[0] = g_pinned[1] = nullptr;
+    }
+    g_frameReleased.notify_all();
 }
 
 // The in-between picture to show after the picture suikodenPgsTakeFrame returned last (frame

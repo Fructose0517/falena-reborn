@@ -426,3 +426,20 @@ bool suikodenUiCounter(int width, int height, const char *text)
     }
     return true;
 }
+
+// The window's game picture textures: the renderer's scanout alpha is not opacity, so sampling
+// reads alpha as 1 (GL_TEXTURE_SWIZZLE_A = GL_ONE) instead of the window rewriting the alpha byte
+// of every pixel before each upload (DEVLOG "Window thread: the picture without copies").
+void suikodenTextureOpaque(unsigned int id)
+{
+    using TexParameteri = void(__stdcall *)(GLenum, GLenum, GLint);
+    using BindTexture = void(__stdcall *)(GLenum, GLuint);
+    static const auto texParameteri = reinterpret_cast<TexParameteri>(glfwGetProcAddress("glTexParameteri"));
+    static const auto bindTexture = reinterpret_cast<BindTexture>(glfwGetProcAddress("glBindTexture"));
+    if (!texParameteri || !bindTexture || id == 0)
+        return;
+    rlDrawRenderBatchActive();
+    bindTexture(kTexture2D, id);
+    texParameteri(kTexture2D, 0x8E45 /* GL_TEXTURE_SWIZZLE_A */, 1 /* GL_ONE */);
+    bindTexture(kTexture2D, 0);
+}

@@ -43,6 +43,7 @@ void suikodenResumeFrame(int, int) {}
 bool suikodenQuitFrame(bool closeEvent) { return closeEvent; }
 bool suikodenUiToast(int, int, const std::string &) { return false; }
 bool suikodenUiCounter(int, int, const char *) { return false; }
+void suikodenTextureOpaque(unsigned int) {}
 void suikodenTurboPoll() {}
 
 // Save states and diagnostics (suikoden5_savestate.cpp, suikoden5_diagnostics.cpp).
@@ -65,6 +66,8 @@ void suikodenPgsGif(const uint8_t *, uint32_t) {}
 void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, uint32_t) {}
 void suikodenPgsRegister(uint8_t, uint64_t) {}
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
+bool suikodenPgsAcquireFrame(const uint8_t *&, const uint8_t *&, uint64_t &, uint32_t &, uint32_t &, uint64_t &) { return false; }
+void suikodenPgsReleaseFrame() {}
 uint64_t suikodenPgsTakenFlip() { return 0u; }
 int suikodenPgsMidSpan() { return 0; }
 uint64_t suikodenPgsTakenTick() { return 0u; }

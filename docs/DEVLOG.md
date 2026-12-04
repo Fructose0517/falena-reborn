@@ -10935,3 +10935,35 @@ Options screen holds the help-string copies already tagged, at the address the e
 allocated; the new process does not recognise them and tagged them again (`discart-3095`). The tag
 is now added only to strings that do not already end with it (`runtime/suikoden5_options_page.cpp`);
 once in `discart-hd-3098`. Only states were affected (hidden from players).
+
+## Window thread: the picture without copies (2026-12-04)
+
+Follow-up to "Window thread: no busy wait". For each new picture the window thread copied the whole
+scanout out of the renderer (`suikodenPgsTakeFrame`, 18 MB at 4x), set the alpha byte of every
+pixel, compared it with the picture before (a repeat of the same game frame is not uploaded again)
+and uploaded it.
+
+**Change.**
+- `suikodenPgsAcquireFrame` (`runtime/suikoden5_pgs.cpp`) hands the window the latest picture in its
+  mapped readback buffer and the picture taken last (still in its buffer, else null), both pinned
+  until `suikodenPgsReleaseFrame`, which the window calls right after `UpdateTexture`
+  (`glTexSubImage2D` has read the memory when it returns). Before reusing a ring slot, the VBlank
+  side waits while the window holds it (a few milliseconds; it already waited on the same lock for
+  the copy) and forgets it as the last taken picture.
+- The repeat check compares the new picture with the last taken one in place (`memcmp` of the two
+  buffers); no kept copy.
+- The picture texture reads alpha as 1 (`GL_TEXTURE_SWIZZLE_A = GL_ONE`, `suikodenTextureOpaque` in
+  `runtime/suikoden5_game_ui.cpp`) instead of the alpha loop. Every reader of the texture samples it
+  in a shader (FSR, colour pass, frame generation); only debug dumps read its bytes and ignore alpha.
+- `suikodenPgsTakeFrame` (with its copy) stays for the diagnostics.
+
+**Measured** (`field-savepoint`, `--fps60`, walking, 60 Hz second screen, host profile 10 s): before
+(`wincopy-before-3100`) the window thread spent 6.7% in the copy (`_NLG_Return2`) and 5.8% in the
+inlined loop code (`PS2Runtime::run`: alpha pass and compare), 86.8% waiting for vsync; after
+(`wincopy-after-3101`) it waits 95% or more of the time, so the profiler no longer lists it.
+At 30 fps (`wincopy-check-3102`): 60 pictures taken and 29-30 uploaded per second as before, 29.97
+game frames/s; the window screenshot (`wincopy-check-3103`) is opaque and matches the renderer's own
+capture of the scene.
+
+Not changed: the in-between pictures of frame interpolation (`suikodenPgsTakeMid`) are still copied
+and get the alpha pass (`runtime/suikoden5_framegen.cpp`).

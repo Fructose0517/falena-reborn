@@ -9,6 +9,8 @@ void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, u
 void suikodenPgsRegister(uint8_t, uint64_t) {}
 bool suikodenPgsPresenting() { return false; }
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
+bool suikodenPgsAcquireFrame(const uint8_t *&, const uint8_t *&, uint64_t &, uint32_t &, uint32_t &, uint64_t &) { return false; }
+void suikodenPgsReleaseFrame() {}
 bool suikodenPgsGpuOnly() { return false; }
 void suikodenPgsCopyVram(uint8_t *, size_t) {}
 
