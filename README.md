@@ -38,7 +38,8 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   internal resolution with 16× supersampling, sharpened FSR 1 upscaling to your window.
 - **Widescreen 16:9** with a wider camera, menus and dialogue kept at their 4:3 proportions, and
   4:3 movies pillarboxed. The original 4:3 picture is one setting away.
-- **HD textures**: PCSX2-format texture packs are used when present.
+- **HD textures**: PCSX2-format texture packs are used when present. Without them, the PC
+  dialogs (dialogue log, quit dialog, frame rate) still use the game's own window art, read from your disc.
 - **60 fps** option, with the game's walking and timing corrected for it, and experimental frame
   interpolation.
 - **Japanese voices** from your own Japanese disc (Gensou Suikoden V), movies included, with the

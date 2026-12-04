@@ -17,9 +17,13 @@
 // shader. A custom alpha-doubling shader was used first: once it had been used, the game ran at
 // about 35 instead of 60 fps in 60 fps mode (DEVLOG "Frame-rate counter").
 // Layout is in the game's 640x448 space, mapped to the centred 4:3 area of the window like the
-// game's own 2D (PS2 pixels are 1/480 of the height wide and 1/448 high). Without the pack (or
-// with SUIKODEN_HD_TEXTURES=0 or SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers
-// keep their plain panels.
+// game's own 2D (PS2 pixels are 1/480 of the height wide and 1/448 high).
+//
+// Without the pack, or with HD textures off (SUIKODEN_HD_TEXTURES=0), the same three images come
+// from the player's disc image at the PS2's size (runtime/suikoden5_disc_art.cpp; frame 64x128,
+// bar 32x32, font 256x256). Source rectangles are written in the pack's texels and scaled by each
+// texture's real size. Only when both fail (or with SUIKODEN_GAME_UI=0) does suikodenUiBegin return
+// false and the callers keep their plain panels.
 #include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include "raylib.h"
@@ -38,6 +42,13 @@
 #include <vector>
 
 extern "C" void *glfwGetProcAddress(const char *procname); // raylib's GLFW
+
+struct SuikodenDiscImage
+{
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba; // alpha 0-255
+};
+bool suikodenDiscArt(SuikodenDiscImage &frame, SuikodenDiscImage &bar, SuikodenDiscImage &font); // runtime/suikoden5_disc_art.cpp
 
 namespace
 {
@@ -93,10 +104,11 @@ namespace
     // Level 0 of a DDS file (BC1/BC3/BC7, or 32-bit BGRA) as a plain RGBA texture with the PS2's
     // alpha (0x80 = opaque) doubled to the full range, so it draws with raylib's default shader.
     // Compressed data is decompressed by the driver: uploaded, read back (glGetTexImage), dropped.
-    Texture2D fromRgba(std::vector<uint8_t> &rgba, int w, int h)
+    Texture2D fromRgba(std::vector<uint8_t> &rgba, int w, int h, bool ps2Alpha = true)
     {
-        for (size_t i = 0; i < size_t(w) * h; ++i)
-            rgba[i * 4 + 3] = uint8_t(std::min(255, rgba[i * 4 + 3] * 2));
+        if (ps2Alpha)
+            for (size_t i = 0; i < size_t(w) * h; ++i)
+                rgba[i * 4 + 3] = uint8_t(std::min(255, rgba[i * 4 + 3] * 2));
         Image image{rgba.data(), w, h, 1, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
         Texture2D t = LoadTextureFromImage(image);
         if (t.id != 0)
@@ -177,18 +189,52 @@ namespace
     {
         bool tried = false, ok = false;
         Texture2D frame{}, font{}, bar{};
+        // Pack texels per texture texel: 1 with the HD pack, 1/4 with the disc's art.
+        float frameScale = 1, fontScale = 1;
         // Screen mapping of the game's 640x448 space.
         float x0 = 0, y0 = 0, ux = 1, uy = 1;
     } g_ui;
 
+
+    bool loadPack();
+    bool loadDisc();
 
     bool load()
     {
         g_ui.tried = true;
         const char *off = suikodenSwitch(suikoden_switch::GAME_UI);
         const char *hd = suikodenSwitch(suikoden_switch::HD_TEXTURES);
-        if ((off && off[0] == '0') || (hd && hd[0] == '0'))
+        if (off && off[0] == '0')
             return false;
+        if (!(hd && hd[0] == '0') && loadPack())
+            return true;
+        return loadDisc();
+    }
+
+    bool loadDisc()
+    {
+        SuikodenDiscImage frame, bar, font;
+        if (!suikodenDiscArt(frame, bar, font))
+        {
+            std::fprintf(stderr, "[GAMEUI] no window art: plain dialogs\n");
+            return false;
+        }
+        g_ui.frame = fromRgba(frame.rgba, frame.width, frame.height, false);
+        g_ui.bar = fromRgba(bar.rgba, bar.width, bar.height, false);
+        g_ui.font = fromRgba(font.rgba, font.width, font.height, false);
+        if (g_ui.frame.id == 0 || g_ui.bar.id == 0 || g_ui.font.id == 0)
+        {
+            std::fprintf(stderr, "[GAMEUI] could not upload the disc's window art: plain dialogs\n");
+            return false;
+        }
+        g_ui.frameScale = float(g_ui.frame.width) / 256.0f;
+        g_ui.fontScale = float(g_ui.font.width) / 1024.0f;
+        std::fprintf(stderr, "[GAMEUI] window art loaded from the disc\n");
+        return true;
+    }
+
+    bool loadPack()
+    {
         const std::filesystem::path dir = packDir();
         const std::filesystem::path frame = findFile(dir, "e740a895959158ed-fbdacd8e8e33a876-00005d93.dds");
         const std::filesystem::path font = findFile(dir, "d2e41745c8547fa8-a5afe48bc10e5f03-00006214.dds");
@@ -196,14 +242,22 @@ namespace
         Gl gl;
         if (frame.empty() || font.empty() || bar.empty() || !gl.load())
         {
-            std::fprintf(stderr, "[GAMEUI] HD pack window art not found: plain dialogs\n");
+            std::fprintf(stderr, "[GAMEUI] HD pack window art not found\n");
             return false;
         }
         if (!loadDds(frame, gl, g_ui.frame) || !loadDds(font, gl, g_ui.font) || !loadDds(bar, gl, g_ui.bar))
         {
-            std::fprintf(stderr, "[GAMEUI] could not load the window art: plain dialogs\n");
+            for (Texture2D *t : {&g_ui.frame, &g_ui.font, &g_ui.bar})
+                if (t->id != 0)
+                {
+                    UnloadTexture(*t);
+                    *t = Texture2D{};
+                }
+            std::fprintf(stderr, "[GAMEUI] could not load the HD pack's window art\n");
             return false;
         }
+        g_ui.frameScale = float(g_ui.frame.width) / 256.0f;
+        g_ui.fontScale = float(g_ui.font.width) / 1024.0f;
         std::fprintf(stderr, "[GAMEUI] window art loaded from %s\n", dir.string().c_str());
         return true;
     }
@@ -215,7 +269,8 @@ namespace
 
     void piece(const Rectangle &src, float x, float y, float w, float h, bool mirror)
     {
-        Rectangle s = src;
+        const float k = g_ui.frameScale;
+        Rectangle s{src.x * k, src.y * k, src.width * k, src.height * k};
         if (mirror)
             s.width = -s.width;
         DrawTexturePro(g_ui.frame, s, screen(x, y, w, h), Vector2{0, 0}, 0.0f, WHITE);
@@ -285,7 +340,8 @@ void suikodenUiText(float x, float y, const std::string &latin1, Color tint)
         if (c < 0x20 || c == ' ')
             continue;
         const int index = c - 0x20;
-        const Rectangle src{float(index % 25) * 40.0f, float(index / 25) * 80.0f, 40.0f, 80.0f};
+        const float k = g_ui.fontScale;
+        const Rectangle src{float(index % 25) * 40.0f * k, float(index / 25) * 80.0f * k, 40.0f * k, 80.0f * k};
         DrawTexturePro(g_ui.font, src, screen(x + float(i) * 10.0f, y, 10.0f, 20.0f), Vector2{0, 0}, 0.0f, tint);
     }
 }
@@ -364,7 +420,8 @@ bool suikodenUiCounter(int width, int height, const char *text)
         if (c <= 0x20)
             continue;
         const int index = c - 0x20;
-        const Rectangle src{float(index % 25) * 40.0f, float(index / 25) * 80.0f, 40.0f, 80.0f};
+        const float k = g_ui.fontScale;
+        const Rectangle src{float(index % 25) * 40.0f * k, float(index / 25) * 80.0f * k, 40.0f * k, 80.0f * k};
         DrawTexturePro(g_ui.font, src, Rectangle{x0 + float(i) * gw, y0, gw, gh}, Vector2{0, 0}, 0.0f, Color{255, 255, 255, 204});
     }
     return true;

@@ -10896,3 +10896,42 @@ batle` adds 7 functions, 0 errors. The viewer then plays the hero's motions with
   loaded), 2DOBJ_DRAW_TEST (10:2), RYUBA_SOUGI_ENSYUU (11:2), KEI_RYU (11:3): TCRF documents all six as
   crashing on a PS2 (`private/notes/debugmenu/tcrf-debug-menu.md`).
 - 2DANIM_TEST (10:1): one blue rectangle on black, unverified (no reference).
+
+## Window art from the disc (2026-12-04)
+
+With HD textures off or the pack missing, the window's own dialogs (dialogue log, quit dialog,
+on-screen messages, players' frame-rate counter) now keep the game's window art instead of the plain
+navy panel (ROADMAP QoL 24; findings and plan in "Window-drawn UI without the HD pack: findings").
+The battle speed hint and the PC Settings page are the game's own widgets and never needed it.
+
+- `runtime/suikoden5_disc_art.cpp` opens the disc image the runtime already uses
+  (`PS2Runtime::getIoPaths().cdImage`, from `SUIKODEN_DISC_IMAGE`), finds `DATA.PAK` in the ISO root,
+  walks the CVM's ISO-9660 volume at +0x1800 to `COMMON2/GM_WAKU01.ROM`, `NENTRY/N_ENT.ROM` and
+  `COMMON/L_FNT.ROM`, unpacks them (byte pair encoding, a C++ port of `private/notes/uiart/bpe.py`),
+  takes `waku01` (64x128) and `n_cursor01` (32x32) from the texture dictionaries by name and the
+  first font (palette 0x40, 4-bit pixels 0x80) from the `\0nib` file, and returns RGBA (font alpha
+  doubled from the PS2 scale). Every size, tag, name and format is checked; on any mismatch the log
+  says why (`[GAMEUI] window art from the disc: ...`) and the dialogs stay plain. A Python prototype
+  with the same plain reads found the same offsets first (N_ENT.ROM 283,515 -> 355,068 bytes).
+- `runtime/suikoden5_game_ui.cpp`: HD on and the pack's three files there -> the pack, as before;
+  otherwise the disc; `SUIKODEN_GAME_UI=0` keeps plain panels. Source rectangles stay in the pack's
+  texels and are scaled by the texture's real width (frame /256, font /1024), so the disc's PS2-size
+  images (1/4) use the same nine-slice and glyph code.
+- Cost: three file reads (~315 KB) and a BPE pass on the window thread at the first dialog or
+  counter; nothing per frame.
+
+Checked (development build, second screen):
+- HD off, `pre-boat`: the dialogue log (`discart-3094`, `dialogue-log.png`) matches the HD capture
+  `dlog-hd-3007` in frame, colours and font; the quit dialog with its gold bar and an "Auto-saved"
+  message (`discart-3095`, `quit-dialog.png`, `toast-1.png`).
+- Started as `tools/play.ps1` does (disc image, CD service, a temporary settings file with HD off and
+  Show frame rate, plus `SUIKODEN_FPS_DETAIL=0` so the development build draws the players' counter):
+  "30" top right in the game's font, `[GAMEUI] window art loaded from the disc`
+  (`discart-player-3097`; `-3096` without `FPS_DETAIL=0` shows the development line instead).
+- HD on: the pack is still used (`discart-hd-3098`, log names the pack folder).
+
+**"R1: PC Settings" twice in the Options help line after loading a state.** A state saved on the
+Options screen holds the help-string copies already tagged, at the address the earlier process
+allocated; the new process does not recognise them and tagged them again (`discart-3095`). The tag
+is now added only to strings that do not already end with it (`runtime/suikoden5_options_page.cpp`);
+once in `discart-hd-3098`. Only states were affected (hidden from players).

@@ -101,7 +101,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_FPS` | SUIKODEN_FPS=1): every two host seconds, the emulated VBlanks and the game's displayed-frame flips (DISPFB1 changes seen at VBlankStart) per host second. (tools/cmake/runtime-integration.cmake) |
 | `SUIKODEN_FPS_DETAIL` | SUIKODEN_FPS_DETAIL=0. (tools/cmake/runtime-integration.cmake) |
 | `SUIKODEN_FRAMEGEN_TEST` | SUIKODEN_FRAMEGEN_TEST=FLIP (with SUIKODEN_VRAM_DUMP_DIR, best with SUIKODEN_FPS60=1): pictures FLIP and FLIP+2 are interpolated at the midpoint and compared with the real picture FLIP+1 and with a plain 50% blend (PSNR… (runtime/suikoden5_framegen.cpp) |
-| `SUIKODEN_GAME_UI` | SUIKODEN_GAME_UI=0) suikodenUiBegin returns false and the callers keep their plain panels. (runtime/suikoden5_game_ui.cpp) |
+| `SUIKODEN_GAME_UI` | SUIKODEN_GAME_UI=0: the window's own dialogs use plain panels instead of the game's window art (from the HD pack, or from the disc when the pack is off or missing). (runtime/suikoden5_game_ui.cpp) |
 | `SUIKODEN_GS_ASYNC` | SUIKODEN_GS_ASYNC=0 keeps the synchronous backend. (runtime/suikoden5_gs_async.cpp) |
 | `SUIKODEN_GS_HISTORY_AT` | SUIKODEN_GS_HISTORY_AT="95" prints the GS frontend's recent event history (draws, transfers, presents) at those seconds. (runtime/suikoden5_diagnostics.cpp) |
 | `SUIKODEN_GS_PARTIAL_BARRIER` | SUIKODEN_GS_PARTIAL_BARRIER=0: every conflict waits for all queued entries. (runtime/suikoden5_gs_async.cpp) |

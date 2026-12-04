@@ -97,6 +97,7 @@ function(suikoden_setup_spu2)
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_menu.cpp") # in-game options menu
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_resume.cpp") # quick resume prompt
     target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_game_ui.cpp") # game-style dialog windows
+    target_sources(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_disc_art.cpp") # the window art from the disc (HD pack off or missing)
 
     # ---- IOP memory: upstream sends every SPU2 register access to its m_spu2 and starts SPU2
     # DMA in writeHardware32; with our model on, both go to ours instead.

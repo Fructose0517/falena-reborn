@@ -527,7 +527,10 @@ namespace
                     break;
                 help += c;
             }
-            help += "   R1: PC Settings";
+            // A save state made on this screen holds copies already tagged (at another address).
+            static const std::string kTag = "   R1: PC Settings";
+            if (help.size() < kTag.size() || help.compare(help.size() - kTag.size(), kTag.size(), kTag) != 0)
+                help += kTag;
             const uint32_t copy = g_helpCopies + kCopy * uint32_t(i);
             std::memcpy(g.rdram + (copy & 0x01FFFFFFu), help.c_str(), std::min<size_t>(help.size() + 1u, kCopy));
             g.rdram[(copy + kCopy - 1u) & 0x01FFFFFFu] = 0;
