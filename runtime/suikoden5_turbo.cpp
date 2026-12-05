@@ -290,6 +290,20 @@ namespace
         if (written)
             std::fprintf(stderr, "[DEBUGROOM] %d labels in English (%s 0x%02X)\n", written, overlay ? "overlay" : "executable", overlay);
     }
+    // The CHARA(Town) list's area 001 (the Sun Palace) has no name in the game's data: its pointer
+    // (area entry word at 0x4B1380) leads to "　001" at 0x6DEA68. Point it at the area list string
+    // the table above turns into "001 Palace" (DEVLOG "Debug room: the long lists in English"), only
+    // when both are as expected.
+    void debugRoomTownArea001(uint8_t *ram)
+    {
+        static const char kPalace[] = "001 Palace";
+        uint32_t word = 0;
+        std::memcpy(&word, ram + 0x4B1380u, 4);
+        if (word != 0x006DEA68u || std::memcmp(ram + 0x4A6350u, kPalace, sizeof(kPalace)) != 0)
+            return;
+        const uint32_t english = 0x004A6350u;
+        std::memcpy(ram + 0x4B1380u, &english, 4);
+    }
     // Once per frame while the debug room is in use: the loaded overlay's strings, if still Japanese.
     void debugRoomOverlayStrings(uint8_t *ram)
     {
@@ -336,6 +350,7 @@ namespace
     {
         debugRoomEnglishNames(ram);
         debugRoomEnglishStrings(ram, 0);
+        debugRoomTownArea001(ram);
         g_debugRoomOpen = true;
         if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
         {

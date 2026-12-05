@@ -11659,6 +11659,10 @@ Checked (lane 1 development build, `dbg-en-snd-3285`): the debug room logs 1,098
 rune-effect names in English. Labels longer than about 70 characters (some ad-lib notes) run past
 the screen edge, as their Japanese did. The CHARA test (`dbg-en-8-2-3286`: area list, 108 Stars,
 sub-characters, pets), the EFFECT TEST (`dbg-en-11-1-3287`: "Sp:Dance Flame") and EDL & MAP
-(`dbg-en-8-1-3288`) show English. Open point: in the CHARA(Town) list, area 001 reads only "001";
-its name pointer shares a MAP-test name string that tools/debugroom_names.py repacks (from the
-2026-12-02 map-name change, not this one).
+(`dbg-en-8-1-3288`) show English.
+
+**CHARA(Town) area 001.** That list showed area 001 as only "001". Not a translation fault: the
+area entry's name pointer (word at 0x4B1380) leads to "　001" at 0x6DEA68, a string with no name
+(the Japanese showed the same). When the room opens, `debugRoomTownArea001`
+(`runtime/suikoden5_turbo.cpp`) points that word at the area list string at 0x4A6350, which the
+table makes "001 Palace", if the word and the string are as expected. Checked: `dbg-en-town-3289`.
