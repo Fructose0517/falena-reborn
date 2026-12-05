@@ -88,7 +88,8 @@ else
         "-DPS2X_ENABLE_DEBUG_UI=$dev"
         -DFALENA_DEBUG_KEYS=OFF
         "-DSUIKODEN_RUNTIME_LTO=$lto"
-        -DSUIKODEN_PGO=off
+        "-DSUIKODEN_PGO=${SUIKODEN_PGO:-off}"
+        "-DSUIKODEN_PGO_PGD=${SUIKODEN_PGO_PGD:-}"
     )
     targets=(ps2EntryRunner)
 fi
