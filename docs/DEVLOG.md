@@ -11827,3 +11827,36 @@ one after a short wait on this GPU), falling back to two back on slow GPUs: 17-3
 tuned to the two-VBlank delay ("Sound: output latency": ~60 ms target, "the picture trails the game
 by about two VBlanks"), so audio would then trail the picture by 17-33 ms more; its target would
 need a look, and interpolation's pairing reads the ring too. Not changed yet.
+
+## Input delay: the newest finished picture (2026-12-06)
+
+Follow-up of "Input delay measured": 33.8 of the 37.5 ms from the emulated VBlank to the window's
+swap were the GPU renderer's fixed two-VBlank readback delay.
+
+**Change** (`runtime/suikoden5_pgs.cpp`, the scanout's ring): at each VBlank the renderer publishes
+the readback submitted one VBlank ago when its fence has already signalled (`wait_timeout(0)`;
+~2.5 ms of GPU per scanout here, so nearly always), else the one of two VBlanks ago, waited for as
+before. A published slot's fence is reset, so an older picture never follows a newer one. While
+frame interpolation captures, the two-VBlank delay stays: an in-between picture needs the next
+frame to have ended. `SUIKODEN_PGS_RING_DELAY=2` (debug) keeps the old delay.
+
+**Measured** (direct-call build, story Lordlake walk, 60 fps, full CPU, `SUIKODEN_LATENCY_LOG=1`,
+alternated; `latab-*` 3453-3457):
+
+| | VBlank -> swap (median, p90) | pad read -> swap (median) | flips/s |
+|---|---|---|---|
+| new | 20.9 (22.6), 20.6 (22.3) ms | 46.9, 47.1 ms | 59.9 |
+| `SUIKODEN_PGS_RING_DELAY=2` | 37.5 (39.3), 37.4 (39.0) ms | 63.7, 69.3 ms | 59.9 |
+| interpolation (unchanged by design) | 37.4 (39.0) ms | 68.0 ms | 59.9 |
+
+16.7 ms less, exactly one VBlank; frame rate, sound underruns (none) unchanged. Smoke test passed
+(`smoke-title-3448`..`smoke-memcard-3452`).
+
+**Found on the way: the sound queue grows in 60 fps mode.** `SUIKODEN_AUDIO_STATS` in every run here,
+old and new alike: the game produces ~48.5 kHz (48.2-48.8) against the device's 48 kHz, the
+resampler's ratio sits at its ±0.5% limit (1.0050), and the queue grows ~6 ms a second from the
+60 ms target (122 ms after ~20 s in `latab-n-3453`) until the 3x-target drop. "Sound: output
+latency" saw 48.1-48.9 kHz at 30 fps too. So sound trails the picture by 60-180 ms over time, more
+than the picture delay changed here. Next: why the emulated machine makes ~1% more samples per host
+second than 48,000 (the SPU2 clock against the IOP's, or host pacing), rather than a wider
+resampling range (±4% was audible).

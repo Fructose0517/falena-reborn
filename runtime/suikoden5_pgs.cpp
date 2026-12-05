@@ -1680,8 +1680,22 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         slot.tick = tick;
         p->device.submit(cmd, &slot.fence);
         slot.frame = p->frameId;
-        const uint32_t readyIndex = (p->ringIndex + 2u) % 4u;
-        auto &ready = p->ring[readyIndex]; // submitted two VBlanks ago
+        // The picture for the window (DEVLOG "Input delay: the newest finished picture"): the readback
+        // submitted one VBlank ago when the GPU has finished it (~2.5 ms of GPU per scanout on an
+        // RTX 5070 Ti, so nearly always), else the one submitted two VBlanks ago, waited for as
+        // before. That took ~17 ms off the input delay. A published slot's fence is reset, so an
+        // older picture never follows a newer one. With frame interpolation the two-VBlank delay
+        // stays: an in-between picture needs the next frame to have ended. SUIKODEN_PGS_RING_DELAY=2
+        // (debug) keeps the old delay.
+        static const bool oneBack = [] { const char *v = suikodenSwitch(suikoden_switch::PGS_RING_DELAY); return !(v && v[0] == '2'); }();
+        uint32_t readyIndex = (p->ringIndex + 2u) % 4u; // submitted two VBlanks ago
+        if (oneBack && !p->interpCapturing)
+        {
+            auto &previous = p->ring[(p->ringIndex + 3u) % 4u]; // submitted one VBlank ago
+            if (previous.fence && previous.fence->wait_timeout(0))
+                readyIndex = (p->ringIndex + 3u) % 4u;
+        }
+        auto &ready = p->ring[readyIndex];
         if (ready.fence)
         {
             {
