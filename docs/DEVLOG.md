@@ -10332,8 +10332,8 @@ dialog opens over the page, pauses the game, and "Keep playing" returns to the p
 - Checked headless on Linux (gamescope `--backend headless`, development build, scripted input):
   the title's Options screen (10 rows) with `SUIKODEN_QUIT_AUTO=keep` and the in-game one (9 rows,
   from the contributor's Lordlake save) with `=quit`.
-- Open: in the 9-row variant "Back" lands on a row that has the game's own value box, which stays
-  (empty).
+- In the 9-row variant "Back" landed on a row that has the game's own value box, which stayed
+  (empty); fixed 2026-12-05 (section "PC Settings: no empty boxes beside Back and Return to title").
 
 **Battle speed on the PC Settings page needed several presses (contributor report, same day).** The page
 changes a setting on the game thread and queues its live part for the window thread
@@ -11589,3 +11589,23 @@ one sandbox run 23 checked) and the states on their copies in
 
 After the revert: dev build rebuilt, smoke test passed (`smoke-title-3263`..`smoke-memcard-3267`),
 `suikoden_priority_test` passes.
+
+## PC Settings: no empty boxes beside Back and Return to title (2026-12-05, user report)
+
+On the in-game Options screen (9 rows) the page's list scrolls so that "Back" and "Return to title"
+land on rows 6 and 7, which carry the game's own value boxes: two empty boxes stood beside them
+(seen when the cursor reached the bottom of the list). A log of every sprite of the widget table
+with its parent node (`optpage-boxes-3270`) showed the layout: node 1 + 2 * row holds the label's
+two sprites (x 0 and 250), node 2 + 2 * row the value box's three (x 0, 20, 320); the cursor's pair
+(widgets 0x35/0x36) moves to the selected row's label node.
+- `extraBoxes()` in `runtime/suikoden5_options_page.cpp` moves the value node (x at +0) of each of
+  rows 0 to 7 that shows an extra entry 1200 to the right; every redraw first puts the nodes back,
+  and so does leaving the page.
+- Tried first: moving the label node's x-250 sprites (`optpage-boxes-3269`) cut the label's frame
+  instead; moving the value node by 4000 (`-3271`) drew the box back inside the screen (GS
+  coordinates wrap at 4096).
+- Checked (`optpage-boxes-3272`, development build, from `field-savepoint`): cursor on Quit game,
+  Return to title, Back, the last option (no box beside the three extra entries, the options' boxes
+  intact), wrapping to the top (all boxes back) and R1 back to the game's Options screen (its own
+  boxes and volume bars as before). The title screen's 10-row variant was not run.
+

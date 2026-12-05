@@ -293,11 +293,13 @@ namespace
 
     void bars(Guest &g, bool show);
     void rowBox(Guest &g, int which, bool create);
+    void extraBoxes(Guest &g, int rows, bool hide);
 
     void drawPage(Guest &g)
     {
         uint8_t *rdram = g.rdram;
         const int rows = rowCount(g);
+        extraBoxes(g, rows, false); // the value nodes back before the game's redraw
         g_page.nextString = 0u;
         std::string help;
         if (g_page.cursor < int(settingsList().size()))
@@ -359,6 +361,7 @@ namespace
         rowBox(g, 0, g_page.top + 8 < int(settingsList().size()));
         if (rows == 10)
             rowBox(g, 1, g_page.top + 9 < int(settingsList().size()));
+        extraBoxes(g, rows, true);
     }
 
     // The volume bars (sprites 0x2F..0x34 of the widget table: track, fill per bar). Neither
@@ -432,6 +435,37 @@ namespace
             rowBox(g, 1, false);
     }
 
+    // The game's own value boxes (rows 0 to 7) stood empty beside "Back" and "Return to title"
+    // when the list scrolled them onto those rows (user report 2026-12-05). Each row's value box
+    // (three sprites at x 0, 20 and 320) hangs from the row's value node, node 2 + 2 * row (the
+    // label's sprites from node 1 + 2 * row; optpage-boxes-3270): while the row shows an extra
+    // entry that node is moved off the screen (x at +0). Each redraw first puts the nodes back
+    // where they were, and so does leaving the page.
+    constexpr float kAway = 1200.0f; // past the right edge; 4000 wrapped round the GS's 4096-pixel coordinates (optpage-boxes-3271)
+    std::vector<std::pair<uint32_t, float>> g_movedBoxes; // value node, its x
+    void extraBoxes(Guest &g, int rows, bool hide)
+    {
+        uint8_t *rdram = g.rdram;
+        for (const auto &[valueNode, x] : g_movedBoxes)
+            writeFloat(rdram, valueNode, x);
+        g_movedBoxes.clear();
+        if (!hide)
+            return;
+        for (int row = 0; row < rows && row < 8; ++row)
+        {
+            if (g_page.top + row < int(settingsList().size()))
+                continue;
+            const uint32_t valueNode = node(rdram, 2 + 2 * row);
+            if (!valueNode)
+                continue;
+            const float x = readFloat(rdram, valueNode);
+            if (logOn())
+                std::fprintf(stderr, "[OPTPAGE] row %d value node 0x%X x %.1f hidden\n", row, valueNode, x);
+            writeFloat(rdram, valueNode, x + kAway);
+            g_movedBoxes.emplace_back(valueNode, x);
+        }
+    }
+
     void enterPage(Guest &g)
     {
         g_page.shown = true;
@@ -489,6 +523,7 @@ namespace
             restore(v);
         bars(g, true);
         row8Box(g, false);
+        extraBoxes(g, 0, false);
         if (g_page.rowMoved)
         {
             if (const uint32_t last = node(rdram, 19))
@@ -653,6 +688,7 @@ namespace
         {
             if (g_page.shown)
                 row8Box(g, false);
+            g_movedBoxes.clear(); // the screen's nodes go with it
             g_page.shown = false; // left the screen some other way
             untagTitle(g);
         }
