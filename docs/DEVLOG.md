@@ -11629,3 +11629,36 @@ another structure layout, other translated code) happens before anything is rest
   meanwhile) now starts the game as if the title was chosen and removes the state.
 - Checked: `refused-load-3274` (a state from before the battle-code recompile: refused, the run
   stopped after 5 s, no dump written); `good-load-3275` (`field-savepoint` loads as before).
+
+## Debug room: the long lists in English (2026-12-05, user request)
+
+The user asked for the whole debug room in English. The labels and help were done on 2026-12-03
+("Debug room: English labels"); this adds the long lists left in Japanese then.
+
+- **Scan** (`tools/debugroom_strings.py`): the executable areas now run to 0x4B2000 and 0x510000,
+  so they take in the character, model and map-variant lists (CHARA test, CHARA(Town), the 108 Stars
+  and their outfits, pets), the motion viewer's help, the EDL event and chapter lists, the movie list
+  and the EFFECT TEST list. The MAP test's own name strings in that range are skipped: tools/
+  debugroom_names.py packs its English into those spaces (`map_name_spaces`; a new test checks no
+  label overlaps them).
+- **Translations** (`private/notes/debugmenu/strings/en-*.py`, Japanese kept private): character
+  names as in the US release's name table; the second copy of the map names reuses the MAP test's
+  English (shorter where that does not fit). The army-battle overlay's 36 ship names. The SOUND
+  TEST's 4,114 names: music, voice-line labels (speaker, delivery, first words of the line), the
+  developers' ad-lib notes, rune sound effects, ambience; the duel and army-battle voice lines
+  (about 1,440) come from name, situation and phrase tables. The developers' circle and cross
+  (in use / unused) are `o` and `x`. English must fit the original bytes, so some long labels are
+  cut at a word.
+- **Left in Japanese on purpose:** 23 scan hits that are binary data (in batle and war), and the
+  table test's two strings of single kanji (indexed character by character, as before).
+- `runtime/debugroom-strings.tsv`: 5,587 strings (was 435). The per-frame overlay check still reads
+  only each overlay's first string.
+
+Checked (lane 1 development build, `dbg-en-snd-3285`): the debug room logs 1,098 executable and
+4,114 sound-test strings written, no missing code target; the sound test shows the music, voice and
+rune-effect names in English. Labels longer than about 70 characters (some ad-lib notes) run past
+the screen edge, as their Japanese did. The CHARA test (`dbg-en-8-2-3286`: area list, 108 Stars,
+sub-characters, pets), the EFFECT TEST (`dbg-en-11-1-3287`: "Sp:Dance Flame") and EDL & MAP
+(`dbg-en-8-1-3288`) show English. Open point: in the CHARA(Town) list, area 001 reads only "001";
+its name pointer shares a MAP-test name string that tools/debugroom_names.py repacks (from the
+2026-12-02 map-name change, not this one).

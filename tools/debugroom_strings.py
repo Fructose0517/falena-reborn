@@ -31,8 +31,10 @@ OVERLAYS = ROOT / "private" / "overlays"
 SCAN = ROOT / "private" / "notes" / "debugmenu" / "strings" / "all.tsv"
 
 # Areas of the executable used by the debug room's screens (DEVLOG "Debug room").
-ELF_AREAS = [(0x48D900, 0x48E100), (0x491C00, 0x491D80), (0x4A5200, 0x4A5FF0), (0x507A00, 0x508000),
+ELF_AREAS = [(0x48D900, 0x48E100), (0x491C00, 0x491D80), (0x4A5200, 0x4B2000), (0x507A00, 0x510000),
              (0x519E00, 0x51A200), (0x53F700, 0x540000)]
+# The MAP test's area and map names in that range are rewritten by tools/debugroom_names.py instead.
+MAP_NAMES = ROOT / "runtime" / "debugroom-map-names.tsv"
 # Single strings outside those areas, or that the Japanese filter misses (one kanji): the battle
 # test's encounter name "test" and the duel select's "+L1 voice B".
 ELF_EXTRA = [0x519F40, 0x6E8908]
@@ -92,13 +94,27 @@ def original_bytes(source: str, addr: int, size: int) -> bytes:
     return image[addr - 0xA51600:addr - 0xA51600 + size]
 
 
+def map_name_spaces():
+    """(start, end) of each original string space the MAP test's English names reuse."""
+    spaces = []
+    for line in MAP_NAMES.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        f = line.split("\t")
+        if int(f[5]):
+            spaces.append((int(f[4], 16), int(f[4], 16) + int(f[5])))
+    return spaces
+
+
 def scan() -> None:
     rows = []
     data = ELF.read_bytes()
+    taken = map_name_spaces()
     for lo, hi in ELF_AREAS:
         for kind, off, va, _pa, fs, _ms, _fl, _al in elf_segments(data):
             if kind == 1 and va <= lo and hi <= va + fs:
-                rows += [("elf",) + r for r in strings_in(data[off:off + fs], va, lo, hi)]
+                rows += [("elf",) + r for r in strings_in(data[off:off + fs], va, lo, hi)
+                         if not any(a < r[0] + r[1] and r[0] < b for a, b in taken)]
     for addr in ELF_EXTRA:
         for kind, off, va, _pa, fs, _ms, _fl, _al in elf_segments(data):
             if kind == 1 and va <= addr < va + fs:

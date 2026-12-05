@@ -23,6 +23,14 @@ class DebugRoomStringsTest(unittest.TestCase):
             for (a0, e0), (a1, _) in zip(spans, spans[1:]):
                 self.assertLessEqual(e0, a1, f"{source} {a0:#x}")
 
+    def test_clear_of_map_name_spaces(self):
+        # The MAP test's names are rewritten by tools/debugroom_names.py in these spaces.
+        spaces = debugroom_strings.map_name_spaces()
+        for r in self.rows:
+            if r["source"] == "elf":
+                for a, b in spaces:
+                    self.assertFalse(a < r["addr"] + r["size"] and r["addr"] < b, f"{r['addr']:#x}")
+
     def test_known_sources(self):
         for r in self.rows:
             self.assertIn(r["source"], ["elf"] + debugroom_strings.OVERLAY_STEMS)
