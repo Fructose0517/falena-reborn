@@ -96,6 +96,8 @@ function(suikoden_apply_vu1_jit runtime_root)
                 "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES
                 COMPILE_OPTIONS "-O3;-mcpu=apple-m1;-ffp-contract=off;-fprofile-instr-generate")
             target_link_options(ps2_runtime PUBLIC -fprofile-instr-generate)
+            set_source_files_properties("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_vu1_jit_support.cpp"
+                TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_DEFINITIONS SUIKODEN_PGO_INSTRUMENT=1)
         elseif(SUIKODEN_PGO STREQUAL "optimize" AND SUIKODEN_PGO_PGD)
             set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
                 "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES
