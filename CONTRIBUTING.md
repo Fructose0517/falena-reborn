@@ -97,7 +97,9 @@ tools/build-linux.sh --dev                # configure and build the game as a de
 cmake --build build/linux-runtime --target ps2EntryRunner   # incremental rebuild
 ```
 
-The game is `build/linux-runtime/ps2xRuntime/FalenaReborn`; `./play.sh` starts it with the disc image
+On macOS the same script builds into `build/macos-tools` and `build/macos-runtime`.
+
+The game is `build/linux-runtime/ps2xRuntime/FalenaReborn` (`build/macos-runtime/...` on macOS); `./play.sh` starts it with the disc image
 setup.sh remembered. Code shared with Windows has to compile with both MSVC and GCC: no MSVC-only
 keywords (`__stdcall`, `__forceinline`) without a guard, and no function declarations inside
 functions of an anonymous namespace (they get internal linkage and do not link under GCC).
