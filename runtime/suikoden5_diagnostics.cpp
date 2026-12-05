@@ -1172,6 +1172,23 @@ void suikodenLatencyNote(char kind, uint64_t tick)
     std::fprintf(stderr, "[LAT] %c %.3f %llu\n", kind, ms, static_cast<unsigned long long>(tick));
 }
 
+bool suikodenLatencyLogOn()
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::LATENCY_LOG); return v && v[0] == '1'; }();
+    return on;
+}
+
+// Frame interpolation's part (DEVLOG "Interpolation delay"): "[LAT] KIND MS A B". P at a publish
+// (A the VBlank tick, B the game frame number), m when the first in-between picture before frame A
+// is submitted and M when the GPU has finished it (B unused).
+void suikodenLatencyNote2(char kind, uint64_t a, uint64_t b)
+{
+    if (!suikodenLatencyLogOn())
+        return;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[LAT] %c %.3f %llu %llu\n", kind, ms, static_cast<unsigned long long>(a), static_cast<unsigned long long>(b));
+}
+
 // Called at every port-0 pad read with the current VBlank count. Recording writes
 // "v READ TICK" whenever the count differs from the previous read's, so a replay
 // can give the game exactly the same VBlanks between its reads.

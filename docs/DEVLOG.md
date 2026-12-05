@@ -11897,3 +11897,35 @@ The resampler now hovers at 0.998-1.003 instead of its 1.0050 limit; no underrun
 unchanged. Smoke test passed (`smoke-title-3464`..`smoke-memcard-3468`, the movie and memory card
 runs with their many RPCs included). With the picture's 20.8 ms, sound now trails it by ~40-50 ms
 plus the device's buffer, steadily. Not checked: a long play session, loading times.
+
+## Interpolation delay (2026-12-06)
+
+"Input delay: the newest finished picture" kept the two-VBlank readback delay while frame
+interpolation runs, on the assumption that an in-between picture needs the next frame to have
+ended: with interpolation on, the delay stayed 37.5 ms against 20.8 without. Measured whether that
+holds.
+
+**Instrument:** `SUIKODEN_LATENCY_LOG=1` also writes `P` at each publish (VBlank tick, game frame
+number) and `m`/`M` when the interpolation thread submits the first in-between picture before a
+frame and when the GPU has finished it (`suikodenLatencyNote2`; the fence wait for `M` happens only
+while logging). `tools/analysis/input_latency.py` reports when that picture is done, from its
+frame's VBlank, and how often it would be in time for a frame published one or two VBlanks after its
+VBlank (shown 1/(n+1) of a frame after the frame: n = 1 at 120 Hz, 3 at 240 Hz).
+
+**Measured** (`--interp`, which sets 60 fps mode; `idelay-*` 3469-3470): the first in-between picture
+is done 13.3 ms (median; p90 14.4, max 20.2) after its frame's VBlank on the Lordlake walk, 16.1 ms
+(p90 17.6) in the field at the save point. Published one VBlank after its VBlank, a frame is shown
+~20 ms after it, so the picture is needed by 23.9 ms (240 Hz) or 28.1 ms (120 Hz): in time for 100%
+(walk) and 99.4-99.9% (field) of frames. One that is late is skipped, not shown late.
+
+**Change:** the one-VBlank publish now applies with interpolation too (`runtime/suikoden5_pgs.cpp`).
+A/B on the walk, alternated (`iab-*` 3471-3476):
+
+| interpolation on | VBlank -> swap | pad read -> swap | pictures shown per second | flips/s |
+|---|---|---|---|---|
+| new | 20.6 ms | 46.3 ms | 119.2, 119.3 | 59.9 |
+| `SUIKODEN_PGS_RING_DELAY=2` | 36.9 ms | 62.7 ms | 118.0, 119.0 | 59.9 |
+
+The window ran at 240 fps with one in-between picture per frame (the interpolation's budget chose
+one). Not measured: three per frame (the later ones are drawn ~2-3 ms after the first), heavy scenes
+with many packets.
