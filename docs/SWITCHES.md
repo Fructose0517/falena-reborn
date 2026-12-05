@@ -63,7 +63,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (175): developer diagnostics and workarounds
+## Debug (176): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -152,6 +152,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_UV_STABLE` | 0: texture-coordinate pairing without the fixed-mapping rule (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_UV_TEX` | 0: texture-coordinate pairing for every texture, not only those drawn mostly by unpaired packets (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_UV_TOL` | SUIKODEN_INTERP_UV_TOL=0 for exact keys. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_IOP_CLOCK` | SUIKODEN_IOP_CLOCK=free: the IOP keeps the cycles it runs outside the EE's batches (synchronous RPCs, overshoot), as before; by default they are paid back so the IOP clock, and the sound's sample rate, stay at 1/8 of the EE's (DEVLOG "Sound drift") (tools/cmake/iop-cd-buffer.cmake). |
 | `SUIKODEN_IOP_DELAY_LATENCY` | SUIKODEN_IOP_DELAY_LATENCY=0 restores that. (tools/cmake/iop-thread-sample.cmake) |
 | `SUIKODEN_IOP_FAST` | SUIKODEN_IOP_FAST=0 runs every IOP instruction through PS2Recomp's IopCpuCore::executeInstruction instead of the inline fast path (DEVLOG "Game thread: the IOP interpreter's fast path"). (tools/cmake/iop-fast.cmake) |
 | `SUIKODEN_IOP_SAMPLE` | SUIKODEN_IOP_SAMPLE=1 the IOP kernel prints every thread's state, entry, PC/RA and wait object, plus semaphore and event-flag values, roughly every two emulated seconds, plus the words at SUIKODEN_IOP_WATCH addresses. (tools/cmake/iop-thread-sample.cmake) |

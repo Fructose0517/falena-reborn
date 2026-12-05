@@ -11860,3 +11860,40 @@ latency" saw 48.1-48.9 kHz at 30 fps too. So sound trails the picture by 60-180 
 than the picture delay changed here. Next: why the emulated machine makes ~1% more samples per host
 second than 48,000 (the SPU2 clock against the IOP's, or host pacing), rather than a wider
 resampling range (±4% was audible).
+
+## Sound drift (2026-12-06)
+
+Found with "Input delay: the newest finished picture": the sound queue grew ~6 ms a second, so sound
+slid from 60 to 180 ms behind the picture, then the queue dropped samples back to 60 ms (a skip
+every ~20 s). The device plays 48,000 samples a second; the game made ~48,500.
+
+**Where.** `SUIKODEN_AUDIO_STATS=1` now also prints "[CLOCK]" every 120 emulated VBlanks
+(`suikodenClockCheck`, `runtime/suikoden5_diagnostics.cpp`, called at VBlankStart): EE cycles per
+VBlank are exact (4,920,115 = 294.912 MHz / 59.94, 16.68 ms of host time each), but the IOP ran
+1.3-1.6% more than 1/8 of them (`clk-fps60-3458`: 623,800 against 615,014; the 30 fps field 1.7%),
+so the SPU2, clocked by the IOP (768 cycles a sample), made ~812 samples per VBlank instead of
+800.8. 30 fps drifted as well. The resampler is held to ±0.5% (larger was audible), so it could not
+absorb it. Two sources, both adding IOP time only: synchronous RPCs and waits outside an IOP
+thread (`handleRpc`, `waitOutsideThread`) run IOP cycles the EE never pays for, and each
+`runCycles` call overshoots its target and the next one starts from there.
+
+**Fix** (`tools/cmake/iop-cd-buffer.cmake`, the IOP's `runEeCycles`): the IOP cycles run since the
+previous batch (outside it) and each batch's overshoot are counted as "ahead" and paid back from the
+next batches, so the IOP clock stays at 1/8 of the EE's. A jump of more than one IOP second (a state
+load, a reset) starts over; "ahead" is not in save states (function statics, no layout change).
+`SUIKODEN_IOP_CLOCK=free` (debug) keeps the old behaviour.
+
+**Measured** (direct-call build, 60 s standing after the Lordlake walk at 60 fps, and a 30 fps field
+from `field-savepoint`; `drift-*` 3460-3463):
+
+| | IOP x8 / EE | samples per VBlank | queue (avg per second) | dropped |
+|---|---|---|---|---|
+| new, 60 fps | 1.0000 | 800.8 | 48-73 ms, steady | 0 |
+| new, 30 fps field | 1.0000 | 800.8 | 44-71 ms, steady | 0 |
+| old, 60 fps | 1.0129 | 811.2 | 59-145 ms, sawtooth to 177 | 29,275 |
+| old, 30 fps field | 1.0158 | 813.5 | 80-155 ms, sawtooth to 180 | 40,780 |
+
+The resampler now hovers at 0.998-1.003 instead of its 1.0050 limit; no underruns; frame rate
+unchanged. Smoke test passed (`smoke-title-3464`..`smoke-memcard-3468`, the movie and memory card
+runs with their many RPCs included). With the picture's 20.8 ms, sound now trails it by ~40-50 ms
+plus the device's buffer, steadily. Not checked: a long play session, loading times.

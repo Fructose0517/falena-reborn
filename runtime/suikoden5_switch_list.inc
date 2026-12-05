@@ -106,6 +106,7 @@ inline constexpr Switch INTERP_UV_REJECTED{"SUIKODEN_INTERP_UV_REJECTED", Tier::
 inline constexpr Switch INTERP_UV_STABLE{"SUIKODEN_INTERP_UV_STABLE", Tier::Debug};
 inline constexpr Switch INTERP_UV_TEX{"SUIKODEN_INTERP_UV_TEX", Tier::Debug};
 inline constexpr Switch INTERP_UV_TOL{"SUIKODEN_INTERP_UV_TOL", Tier::Debug};
+inline constexpr Switch IOP_CLOCK{"SUIKODEN_IOP_CLOCK", Tier::Debug};
 inline constexpr Switch IOP_DELAY_LATENCY{"SUIKODEN_IOP_DELAY_LATENCY", Tier::Debug};
 inline constexpr Switch IOP_FAST{"SUIKODEN_IOP_FAST", Tier::Debug};
 inline constexpr Switch IOP_SAMPLE{"SUIKODEN_IOP_SAMPLE", Tier::Debug};

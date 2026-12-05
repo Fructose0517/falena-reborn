@@ -1123,6 +1123,37 @@ static uint64_t hostMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+namespace ps2x::iop::detail
+{
+    extern const uint64_t *g_suikodenSpu2Cycle; // the IOP clock (runtime/suikoden5_spu2_glue.cpp)
+}
+
+// SUIKODEN_AUDIO_STATS=1 also prints "[CLOCK]" every 120 emulated VBlanks (game thread, at
+// VBlankStart): EE and IOP cycles per VBlank and host ms per VBlank, to find where the sound's
+// sample clock departs from the picture's (DEVLOG "Sound drift").
+void suikodenClockCheck(uint64_t eeCycle)
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::AUDIO_STATS); return v && v[0] == '1'; }();
+    if (!on)
+        return;
+    static uint64_t count = 0, lastEe = 0, lastIop = 0;
+    static auto lastHost = std::chrono::steady_clock::now();
+    const uint64_t iop = ps2x::iop::detail::g_suikodenSpu2Cycle ? *ps2x::iop::detail::g_suikodenSpu2Cycle : 0u;
+    if (++count % 120u != 0u)
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (lastEe != 0u)
+    {
+        const double ee = double(eeCycle - lastEe) / 120.0, io = double(iop - lastIop) / 120.0;
+        const double hostMsPerVblank = std::chrono::duration<double, std::milli>(now - lastHost).count() / 120.0;
+        std::fprintf(stderr, "[CLOCK] per VBlank: EE %.0f cycles, IOP %.0f cycles (x8 / EE %.4f), host %.3f ms, samples %.1f\n",
+                     ee, io, ee > 0.0 ? io * 8.0 / ee : 0.0, hostMsPerVblank, io / 768.0);
+    }
+    lastEe = eeCycle;
+    lastIop = iop;
+    lastHost = now;
+}
+
 // SUIKODEN_LATENCY_LOG=1 (DEVLOG "Input delay measured"): "[LAT] KIND MS TICK" lines on the
 // steady clock, keyed by VBlank tick: v every emulated VBlank (game thread), r every pad read
 // (game thread), p a new game frame's first picture published by the GPU renderer, s the window's

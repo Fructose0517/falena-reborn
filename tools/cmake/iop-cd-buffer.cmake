@@ -104,6 +104,41 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         "        const uint64_t total = m_impl->eeCycleCarry + eeCycles;\n        const uint64_t iopCycles = total / 8u;"
         "        const uint64_t total = m_impl->eeCycleCarry + eeCycles;\n        constexpr uint64_t kBatchEeCycles = 512u * 8u;\n        if (total < kBatchEeCycles)\n        {\n            m_impl->eeCycleCarry = total;\n            return;\n        }\n        const uint64_t iopCycles = total / 8u;")
 
+    # The IOP clock follows the EE's (DEVLOG "Sound drift"): synchronous RPCs and waits outside a
+    # thread (handleRpc, waitOutsideThread) run IOP cycles the EE never pays for, and each runCycles
+    # call overshoots its target; both only added IOP time, ~1.4-1.7% more than 1/8 of the EE's, so the
+    # SPU2 made ~812 samples per VBlank instead of 800.8 and the sound queue grew ~6 ms a second. The
+    # excess is now paid back from the next batches. A jump of more than an IOP second (a state load,
+    # a reset) starts over. SUIKODEN_IOP_CLOCK=free (debug) keeps the old behaviour.
+    suikoden_replace_once(emulator
+        "        if (iopCycles)\n            m_impl->runCycles(iopCycles);\n    }"
+        [=[        static const bool follow = [] { const char *v = suikodenSwitch(suikoden_switch::IOP_CLOCK); return !(v && std::string(v) == "free"); }();
+        if (!follow)
+        {
+            if (iopCycles)
+                m_impl->runCycles(iopCycles);
+            return;
+        }
+        static uint64_t lastTotal = ~0ull; // IOP clock when the previous batch ended
+        static uint64_t ahead = 0;         // IOP cycles run beyond the EE's share
+        constexpr uint64_t kResync = 36864000u;
+        uint64_t &clock = m_impl->totalCycles;
+        if (lastTotal != ~0ull && clock >= lastTotal && clock - lastTotal < kResync)
+            ahead = std::min<uint64_t>(ahead + (clock - lastTotal), kResync); // run outside the batches
+        else
+            ahead = 0;
+        if (iopCycles > ahead)
+        {
+            const uint64_t want = iopCycles - ahead;
+            const uint64_t before = clock;
+            m_impl->runCycles(want);
+            ahead = clock - before > want ? clock - before - want : 0u; // the overshoot
+        }
+        else
+            ahead -= iopCycles;
+        lastTotal = clock;
+    }]=])
+
     # The IOP module arena was a bump allocator that never reused a stopped module's image space
     # (CRI_ADXI.IRX loaded 7 times exhausted it, private/attempts/foam-snap-296). Upstream now loads
     # modules into the IOP heap and frees them on stop, so our cursor fix was dropped with the move
