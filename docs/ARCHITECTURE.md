@@ -37,7 +37,7 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
 
 | Piece | What it does | Where |
 | --- | --- | --- |
-| EE (game) thread | Runs the translated functions. A dispatcher resumes guest PCs through a function table; translated code returns to it at checkpoints, where the scheduler charges EE cycles (counted per basic block), runs timers, VBlank and interrupts | PS2Recomp runtime + `tools/cmake/runtime-integration.cmake`; DEVLOG "Forest speed: split functions and EE cycle charge" |
+| EE (game) thread | Runs the translated functions. A dispatcher resumes guest PCs through a function table; translated code returns to it at checkpoints, where the scheduler charges EE cycles (counted per basic block), runs timers, VBlank and interrupts. Each translated function keeps the guest GPRs it uses in C++ locals, written back to `ctx` only around guest calls, returns and other code that reads `ctx` (`tools/codegen_locals.py`, run last by `fix_generated_tree`; `runtime/suikoden5_cg.h`; `SUIKODEN_CODEGEN=classic` at recompile time leaves it out) | PS2Recomp runtime + `tools/cmake/runtime-integration.cmake`; DEVLOG "Forest speed: split functions and EE cycle charge", "Game thread: register locals" |
 | Game-specific overrides | Guest functions replaced by C++ (`runtime.replaceFunction`): MPEG end, pad, heap, frame interval, widescreen, options page, battle hint, battle clock (battle speed)... | `runtime/suikoden5_overrides.cpp` and the feature files |
 | IOP | The PlayStation 2's second processor, emulated: the game's own IOP modules (CRI ADX, sound driver, CD service) run on an R3000 interpreter driven by EE cycles; RPCs bridge the two | `external/PS2Recomp/ps2xIOP` + `tools/cmake/iop-*.cmake` (`iop-fast.cmake` + `runtime/suikoden5_iop_fast.h`: the common instructions inline); DEVLOG "Palace freeze: IOP critical sections", "Palace freeze: RPC server priority", "Game thread: the IOP interpreter's fast path" |
 | Sound | An SPU2 model (from transformers-armada-recomp) under the IOP, played through raylib | `third_party/transformers-armada-recomp/spu2`, `runtime/suikoden5_spu2_glue.cpp`, `runtime/suikoden5_audio.cpp`; DEVLOG "Sound: SPU2 model" |
@@ -65,7 +65,8 @@ pin moved from `e563698` to `ccc1655` on 2026-12-01 as a merge, area by area (RO
 "PS2Recomp upstream move"; DEVLOG "Upstream move: the pin moves to ccc1655"). `project.py bootstrap`
 moves an existing checkout to a new pin, and `setup.ps1` then rebuilds the recompiler and
 recompiles when `private/generated/provenance.json` names another revision. The rewrites
-`fix_generated_tree` applies to the translated code (R5900 corrections, widescreen, 60 fps...) are
+`fix_generated_tree` applies to the translated code (R5900 corrections, widescreen, 60 fps..., and
+last the register-locals pass of `tools/codegen_locals.py`) are
 fingerprinted (`project.py fixes-id`, recorded as `fixes` in `private/generated/provenance.json` and
 `private/generated-ovl/<overlay>/provenance.json`); when it differs, `setup.ps1` refreshes that tree
 in place (`recompile --update`, `recompile-overlay`) so only changed files rebuild. Library functions

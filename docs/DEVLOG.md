@@ -11666,3 +11666,61 @@ area entry's name pointer (word at 0x4B1380) leads to "　001" at 0x6DEA68, a st
 (the Japanese showed the same). When the room opens, `debugRoomTownArea001`
 (`runtime/suikoden5_turbo.cpp`) points that word at the area list string at 0x4A6350, which the
 table makes "001 Palace", if the word and the string are as expected. Checked: `dbg-en-town-3289`.
+
+## Game thread: register locals (2026-12-05)
+
+From the survey of other PS2 ports (`docs/research/ps2-ports-60fps-survey.md`): God of War's
+PS2Recomp patch 08 (Vnnc1/gow-native-pc, from KillzoneRecomp's patch 0017) keeps the guest GPRs a
+function uses in C++ locals and measured -22% on its game thread. Translated code reads and writes
+`ctx->r[]` for every instruction, and every store through `rdram` (which may alias anything) makes
+the compiler reload them.
+
+**Prototype** (`tools/codegen_locals.py`, `runtime/suikoden5_cg.h`): a pass over a finished
+generated tree (after `fix_generated_tree`, so the R5900 rewrites keep working on the classic text;
+no PS2Recomp patch). A function body is cut at depth 0 into chunks (one per label, one per top-level
+instruction; a branch with its delay slot is one). Chunks that only compute use `gprN` / `gprhN`
+locals (`L_GPR_*`, `L_SET_GPR_*`; loads through inline functions, since the classic `READn` lambdas
+would capture the locals). Chunks that hand `ctx` on (guest calls, returns, syscalls, stubs, runtime
+calls other than loads, stores and the checkpoint) stay classic between `PS2_FLUSH()` (written
+locals -> ctx) and `PS2_RELOAD()`; their gotos reload first. The loop checkpoint writes back only
+when it returns (`checkpointDue` runs no guest code). `ctx->pc` stores are unchanged. Memory
+accesses keep their form: the runtime's I/O paths never read the GPRs. Main program: 12,387 of
+13,442 functions rewritten (the rest use no register), 935,365 chunks on locals, 67,185 synced;
+overlays 5,242 of 5,666. Tests: `tests/test_codegen_locals.py`; 1,248 rewritten files checked with
+`g++ -fsyntax-only`.
+
+**Builds:** the rewrite is a copy (`private/cg-locals/generated` and `generated-ovl`), built with the
+new `build-windows.ps1 -GeneratedDir` into its own folder; a classic build of the same commit beside
+it. MSVC: the exe 211 MB against 276 MB, the full build 17 against 21 minutes (12 jobs). The smoke
+test passed on the locals build (`smoke-title-3384`..`smoke-memcard-3388`, pictures against the
+references); the classic build's save states load unchanged (the fingerprint is the function starts).
+
+**Measured** (story Lordlake walk of "Issue #13", `--fps60 --settings none`, A classic / B locals
+alternated, run lock held, power-plan cap, reset to 100 after):
+
+| Cap | A, classic (median, min) | B, register locals (median, min) | Attempts |
+|---|---|---|---|
+| 74% | 52.5 (43.5), 56.3 (52.8), 56.1 (52.8) | 59.9 (59.4), 59.9 (59.4), 59.9 (59.4) | `cgloc-*-cap74` 3389-3394 |
+| 66% | 49.7 (46.9), 49.5 (47.4) | 55.9 (52.1), 55.8 (53.2) | `cgloc-*-cap66` 3395-3398 |
+
+At 74% the locals build holds the 60 limit throughout (worst second 59.4); at 66%, where the game
+thread limits both, +6.3 flips/s (+12.7%), worst seconds +5-6. VBlanks/s 59.9 in every run; every
+run exited by its `quit` step. The classic numbers match "Game thread: dead PC stores" (49.5-49.9
+at 66%).
+
+**Wired in** (user decision, same day): `fix_generated_tree` runs `codegen_locals.rewrite_file` last
+on every translated file, after its R5900 checks (which look for the classic text), for the main
+program and every overlay. `SUIKODEN_CODEGEN=classic` at recompile time leaves it out (diagnostics; a
+tree made so has another fingerprint and is refreshed once the variable is gone). The fingerprint
+(`project.py fixes-id`) also hashes `tools/codegen_locals.py`: `9f268874dca159f3` ->
+`0fcc79c00f945629`, so setup re-translates every existing folder once on update (`recompile
+--update`, `recompile-overlay`). Checked: the pass over the 19,126 files of the classic trees gives
+exactly the measured `private/cg-locals` copy, byte for byte. Tests: `RegisterLocalsInTreeTest`,
+`test_follows_the_register_locals_pass`. `codegen_locals.py SRC DST` stays for A/B copies of a
+classic tree with `build-windows.ps1 -GeneratedDir`. The shared `private/generated` stays classic
+until the branch is merged (then `project.py recompile --update` and the overlays, and the states
+re-checked).
+
+Not done yet: a long play session, the battle overlay and other scenes under the cap, the Linux
+build (g++ syntax-checked only), and cheaper write-backs (only the registers written since the last
+one, or none around calls the MIPS ABI keeps).

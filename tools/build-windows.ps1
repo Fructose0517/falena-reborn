@@ -16,7 +16,11 @@ param(
     # Profile-guided optimisation with -Lto: "instrument" (then run tools/analysis/bench60.sh),
     # then "optimize" (relinks with the collected counts).
     [ValidateSet("off", "instrument", "optimize")]
-    [string]$Pgo = "off"
+    [string]$Pgo = "off",
+    # Another translated tree instead of private\generated (a Windows path; its overlays are read from
+    # the generated-ovl folder beside it), e.g. the register-locals rewrite of tools/codegen_locals.py
+    # (DEVLOG "Game thread: register locals"). Use it with its own -BuildRoot.
+    [string]$GeneratedDir = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -133,7 +137,8 @@ $dirty = @($dirty | Where-Object { $patched -notcontains $_.Substring(3) })
 if ($dirty) {
     throw "PS2Recomp tracked source has local changes outside patches/ps2recomp; review before building."
 }
-if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $shared "private\generated\provenance.json"))) {
+if (-not $GeneratedDir) { $GeneratedDir = Join-Path $shared "private\generated" }
+if ($Stage -eq "Runtime" -and -not (Test-Path (Join-Path $GeneratedDir "provenance.json"))) {
     throw "Run tools/project.py recompile before building the runtime."
 }
 
@@ -177,7 +182,7 @@ if ($Stage -eq "Tools") {
     $options += @(
         "-DPS2X_BUILD_RECOMP=OFF", "-DPS2X_BUILD_ANALYZER=OFF",
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'cmake\runtime-integration.cmake')",
-        "-DSUIKODEN_GENERATED_DIR=$(Join-Path $shared 'private\generated')",
+        "-DSUIKODEN_GENERATED_DIR=$GeneratedDir",
         "-DSUIKODEN_ELF=$(Join-Path $shared 'private\game\SLUS_212.91')",
         "-DSUIKODEN_REVISION=$revision",
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
