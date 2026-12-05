@@ -1096,8 +1096,12 @@ struct PS2StateAccess
         return static_cast<bool>(file);
     }
 
-    static bool load(PS2Runtime &runtime, EeScheduler &scheduler, const std::string &path, std::string &reason)
+    // false with `started` still false: the file was refused before anything was restored (not a
+    // state, another version, layout or translated code) and the machine runs on unchanged; false
+    // with `started` true: a section failed half-way and the machine must not run on.
+    static bool load(PS2Runtime &runtime, EeScheduler &scheduler, const std::string &path, std::string &reason, bool &started)
     {
+        started = false;
         std::ifstream file(path, std::ios::binary);
         std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
         if (bytes.size() < 16u || std::memcmp(bytes.data(), kMagic, sizeof(kMagic)) != 0)
@@ -1152,6 +1156,7 @@ struct PS2StateAccess
                 return false;
         }
         bool ok = true;
+        started = true;
         auto apply = [&](uint32_t t, const char *name, auto read) {
             auto in = reader(t);
             read(in);
@@ -1280,11 +1285,22 @@ struct PS2StateAccess
             std::filesystem::rename(r.path, loading, ec);
             const std::string from = ec ? r.path : loading;
             std::string reason;
-            const bool ok = load(runtime, scheduler, from, reason);
+            bool started = false;
+            const bool ok = load(runtime, scheduler, from, reason, started);
             std::fprintf(stderr, "[RESUME] load %s: %s\n", from.c_str(), ok ? "ok" : reason.c_str());
             std::fflush(stderr);
-            if (!ok)
+            if (!ok && started)
                 std::abort(); // a half-loaded machine must not run on
+            if (!ok)
+            {
+                // Refused before anything was restored (compatible() checked the file when it was
+                // offered, so only a file changed meanwhile gets here): of no use to this build;
+                // the game starts as if the title was chosen.
+                std::filesystem::remove(from, ec);
+                suikodenToast("Quick resume: the saved place is from another version and was not loaded");
+                finish();
+                return true;
+            }
             if (!ec)
                 std::filesystem::rename(loading, r.path, ec);
             suikodenRpcMarkIopPlaceholders(&runtime);
@@ -1419,7 +1435,8 @@ struct PS2StateAccess
             g_loadDone.store(true, std::memory_order_relaxed);
             std::string reason;
             const auto start = std::chrono::steady_clock::now();
-            const bool ok = load(runtime, scheduler, loadPath, reason);
+            bool started = false;
+            const bool ok = load(runtime, scheduler, loadPath, reason, started);
             if (ok)
             {
                 suikodenRpcMarkIopPlaceholders(&runtime); // restored IOP binds re-checked (DEVLOG "Save states")
@@ -1431,8 +1448,18 @@ struct PS2StateAccess
                          static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count()),
                          static_cast<unsigned long long>(scheduler.m_vsyncTick), static_cast<unsigned long long>(g_suikodenFlipCount.load()));
             std::fflush(stderr);
-            if (!ok)
+            if (!ok && started)
                 std::abort(); // a half-loaded machine must not run on
+            if (!ok)
+            {
+                // Refused before anything was restored (DEVLOG "Refused save states: no abort"):
+                // the run asked for that place and is of no use without it; it stops without
+                // abort(), whose crash dump would land in the player's crashes folder.
+                std::fprintf(stderr, "[STATE] load refused: stopping\n");
+                std::fflush(stderr);
+                runtime.requestStop(); // waitload never ends: no script step runs on the wrong place
+                return;
+            }
             resumeState().sessionStart = scheduler.m_vsyncTick; // the session starts at the loaded place
             g_loadFinished.store(true, std::memory_order_release);
             return;
@@ -1467,7 +1494,8 @@ struct PS2StateAccess
                     return;
                 }
             }
-            const bool ok = load(runtime, scheduler, path, reason);
+            bool started = false;
+            const bool ok = load(runtime, scheduler, path, reason, started);
             if (ok)
             {
                 suikodenRpcMarkIopPlaceholders(&runtime);
@@ -1480,9 +1508,9 @@ struct PS2StateAccess
             suikodenToast(ok ? "State loaded" : "State load failed: " + reason);
             resumeState().sessionStart = scheduler.m_vsyncTick;
             std::fflush(stderr);
-            if (!ok)
+            if (!ok && started)
                 std::abort(); // a half-loaded machine must not run on
-            return;
+            return; // refused before anything was restored: the game runs on, the toast says why
         }
         if (!g_saveRequested.load(std::memory_order_acquire))
             return;

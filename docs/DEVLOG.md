@@ -11609,3 +11609,23 @@ two sprites (x 0 and 250), node 2 + 2 * row the value box's three (x 0, 20, 320)
   intact), wrapping to the top (all boxes back) and R1 back to the game's Options screen (its own
   boxes and volume bars as before). The title screen's 10-row variant was not run.
 
+
+## Refused save states: no abort (2026-12-05)
+
+The five crash dumps in the crashes folder after v0.4.0 (3 and 4 December) were not crashes: each
+is a development run that loaded a save state made before a recompile (`fps60-story-2961`,
+`share-off-3110`, `iopshadow-user-battle-3204`, `iopshadow-pre-boat-3205`, `smoke-street-3219`).
+The load refused the state ("made by a build with other translated code"), and the caller then
+called `std::abort()` ("a half-loaded machine must not run on"); the abort handler wrote a dump
+without an exception record. But every refusal in `load()` (not a state file, another version,
+another structure layout, other translated code) happens before anything is restored.
+- `load()` in `runtime/suikoden5_savestate.cpp` now reports whether it started restoring
+  (`started`); the three callers abort only then.
+- `--load` / `SUIKODEN_LOAD_STATE`: a refused state stops the run (`requestStop`, "[STATE] load
+  refused: stopping"); `waitload` never ends, so no script step runs at the wrong place.
+- F9 (hotkey load, development build): the game runs on, the toast says why.
+- Quick resume (`SUIKODEN_RESUME=1`, experimental): `compatible()` already checks the file before
+  offering it, so a state from an older version was never loaded there; a refusal (a file changed
+  meanwhile) now starts the game as if the title was chosen and removes the state.
+- Checked: `refused-load-3274` (a state from before the battle-code recompile: refused, the run
+  stopped after 5 s, no dump written); `good-load-3275` (`field-savepoint` loads as before).
