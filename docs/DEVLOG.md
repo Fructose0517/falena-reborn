@@ -11724,3 +11724,51 @@ re-checked).
 Not done yet: a long play session, the battle overlay and other scenes under the cap, the Linux
 build (g++ syntax-checked only), and cheaper write-backs (only the registers written since the last
 one, or none around calls the MIPS ABI keeps).
+
+## Game thread: write-backs and direct calls (2026-12-05)
+
+Follow-up of "Game thread: register locals", the next two items of the survey.
+
+**Write-backs** (`tools/codegen_locals.py`): the first version wrote back every register a function
+writes before each guest call and reloaded every register it uses after it (the largest function:
+34 values each way at each of its 146 calls). Two analyses over the chunk graph (each chunk to the
+next, and to the labels its gotos name) now decide each site:
+- *dirty* (forward): registers written since the last write-back; a call, a checkpoint return and
+  the function's end write back only those;
+- *live* (backward): registers whose local value may still be read, by code or by a later
+  write-back, before being written; a reload (after a call, and before each goto out of it) names
+  only those, and the prologue loads only those of the entry. A write counts as a kill only when it
+  starts a statement at depth 0 before any goto or return (a movz-like `if (...) SET` is not one).
+After the first JAL of `code_00433B48` only `s0`/`s1` are reloaded (14 before). The exe: 184 MB
+(locals v1 211, classic 276); g++ objects of the largest function 240 KB (classic 261, v1 338).
+
+**Direct calls** (`suikodenCallGuest`, `runtime/suikoden5_cg.h`; after God of War's patches 28-29):
+JAL and JALR sites (49,496 in the main program, 24,810 in the overlays) call one inline helper that
+looks the target up once in the main table and runs the same steps as `dispatchGuestBranch` with our
+return check (`runtime-integration.cmake`): the dispatch checkpoint, the call, the stop / return
+checks. Not done there: the second lookup (`hasFunction`, which for overlay addresses runs the
+overlay lookup) and the dispatch history ring (only in error reports). Targets outside the main
+table (overlays, missing functions) take the full dispatch; overrides live in the table and still
+apply. `codegen_locals.py --no-direct-calls` leaves them out.
+
+**Checked:** smoke test passed on both builds (`smoke-title-3399`..`-3403` write-backs,
+`-3404`..`-3408` with direct calls); 1,248 files plus the largest of each overlay through
+`g++ -fsyntax-only`; tests for the analyses (`tests/test_codegen_locals.py`). The pass as wired into
+`fix_generated_tree` gives the measured tree byte for byte (19,126 files); fingerprint
+`240da9fac6b16612`.
+
+**Measured** (story Lordlake walk as before; A classic, B locals v1, C + write-backs, D + direct
+calls; alternated, run lock held; two batches, `cgwb-*` 3409-3424 and `cgwb2-*` 3425-3442; median
+flips/s per run, runs disturbed by something else on the PC left out: `cgwb-a-cap66-3409` 35.9,
+`cgwb-b-cap66-3410` 49.2, `cgwb2-b-cap58-3440` 34.5 with VBlanks at 58.1):
+
+| Cap | A classic | B locals v1 | C write-backs | D + direct calls |
+|---|---|---|---|---|
+| 66% | 46.6 | 53.5, 54.0, 54.9, 52.9 (mean 53.8) | 53.5, 53.0, 55.6, 53.2, 54.4 (53.9) | 55.7, 56.5, 55.6, 55.0, 55.0 (55.6) |
+| 58% | 40.2, 40.5 | 45.4, 45.3, 47.2, 46.6 (46.1) | 46.2, 47.7, 45.5, 46.0, 44.8 (46.0) | 45.3, 46.7, 47.4, 45.8, 47.0 (46.4) |
+
+The write-backs alone measure nothing on the game thread (the stores and loads they save are cheap
+L1 traffic); they make the code a seventh smaller. Direct calls: +1.7 flips/s at 66% (every D run
+at or above every C run but one), +0.4 at 58%, within the spread there. Kept: both (D), the best or
+level everywhere. The classic run of this batch at 66% (46.6) is lower than the first measurement
+(49.6): the PC's state differs between sessions, so only runs of one batch compare.

@@ -66,15 +66,15 @@ def rewrite(body: str) -> tuple[str, cg.Stats]:
 
 
 class CodegenLocalsTest(unittest.TestCase):
-    def test_prologue_loads_every_register_used(self):
+    def test_prologue_loads_only_registers_read_before_written(self):
         out, stats = rewrite(BODY)
         self.assertEqual(stats.rewritten, 1)
         self.assertIn('#include "ps2_runtime.h"\n#include "suikoden5_cg.h"\n', out)
-        for reg in (2, 4, 5, 31):
+        for reg in (2, 4, 5):
             self.assertIn(f"    uint64_t gpr{reg} = PS2_CG_LO(ctx, {reg});\n", out)
+        self.assertIn("    uint64_t gpr31 = 0;\n", out)  # written by the JAL before any read
         self.assertNotIn("gpr16 =", out)  # used only in the classic delay slot of the call
-        self.assertIn("    uint64_t gprh2 = PS2_CG_HI(ctx, 2);\n", out)  # written by a 128-bit load
-        self.assertNotIn("gprh4 =", out)
+        self.assertNotIn("gprh4", out)
         # the prologue comes before the resume switch (no goto skips the declarations)
         self.assertLess(out.index("uint64_t gpr2"), out.index("switch (ctx->pc)"))
 
@@ -86,31 +86,75 @@ class CodegenLocalsTest(unittest.TestCase):
 
     def test_checkpoint_writes_back_only_when_it_returns(self):
         out, _ = rewrite(BODY)
-        self.assertIn("if (runtime->eeCheckpointDue()) { PS2_FLUSH(); return; }", out)
-        self.assertNotIn("PS2_RELOAD(); goto label_100000", out)
+        self.assertIn("if (runtime->eeCheckpointDue()) { PS2_CG_LO(ctx, 2) = gpr2; PS2_CG_HI(ctx, 2) = gprh2; "
+                      "PS2_CG_LO(ctx, 4) = gpr4; return; }", out)
+        self.assertIn("            goto label_100000;\n", out)  # the loop itself writes nothing back
 
-    def test_calls_and_returns_stay_classic_between_flush_and_reload(self):
+    def test_call_writes_back_what_changed(self):
         out, stats = rewrite(BODY)
-        call = out.index("dispatchGuestBranch")
-        self.assertLess(out.rindex("PS2_FLUSH();", 0, call), call)
+        self.assertIn("    PS2_CG_LO(ctx, 2) = gpr2; PS2_CG_HI(ctx, 2) = gprh2; PS2_CG_LO(ctx, 4) = gpr4; "
+                      "PS2_CG_LO(ctx, 31) = gpr31;\n    // 0x100010", out)
+        self.assertNotIn("PS2_CG_LO(ctx, 5) =", out)  # only read: never written back
         self.assertIn("SET_GPR_U64(ctx, 4, (uint64_t)GPR_U64(ctx, 16)", out)  # the delay slot, classic
-        self.assertIn("{ PS2_RELOAD(); goto label_100010; }", out)  # a goto from a synced chunk reloads
         self.assertIn("const uint32_t jumpTarget = GPR_U32(ctx, 31);", out)  # the return, classic
+        # nothing after the call reads a local: no reload, the goto stays plain
+        call = out.index("suikodenCallGuest")
+        self.assertNotIn("= PS2_CG_LO(ctx", out[call:])
+        self.assertIn("if (GPR_U32(ctx, 2) == 0u) goto label_100010;", out)
         self.assertGreaterEqual(stats.chunks_synced, 2)
-        self.assertTrue(out.rstrip().endswith("#undef PS2_RELOAD"))
 
-    def test_flush_writes_only_registers_written(self):
-        out, _ = rewrite(BODY)
-        flush = next(line for line in out.splitlines() if line.startswith("#define PS2_FLUSH()"))
-        self.assertIn("PS2_CG_LO(ctx, 4) = gpr4;", flush)
-        self.assertIn("PS2_CG_HI(ctx, 2) = gprh2;", flush)
-        self.assertNotIn("PS2_CG_LO(ctx, 5)", flush)  # only read
-        self.assertNotIn("PS2_CG_LO(ctx, 16)", flush)
+    def test_reload_after_a_call_names_the_registers_read_next(self):
+        body = ("    // 0x100000: 0x0  jal\n"
+                "    SET_GPR_U32(ctx, 31, 0x100008u);\n"
+                "    if (!runtime->dispatchGuestBranch(rdram, ctx, 0x200000u, 0x100000u, 0x100008u, "
+                "PS2Runtime::GuestBranchKind::DirectCall, \"JAL\")) {\n        return;\n    }\n"
+                "    // 0x100008: 0x0  addu\n"
+                "    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 16) + GPR_U64(ctx, 17));\n"
+                "    // 0x10000c: 0x0  addu\n"
+                "    SET_GPR_U64(ctx, 5, GPR_U64(ctx, 4));\n")
+        out, _ = rewrite(body)
+        self.assertIn("    gpr16 = PS2_CG_LO(ctx, 16); gpr17 = PS2_CG_LO(ctx, 17);\n", out)
+        self.assertNotIn("gpr4 = PS2_CG_LO", out)  # written before it is read
+        self.assertTrue(out.endswith("    PS2_CG_LO(ctx, 4) = gpr4; PS2_CG_LO(ctx, 5) = gpr5;\n}\n"))
+
+    def test_goto_out_of_a_call_reloads_for_its_target(self):
+        body = ("    // 0x100000: 0x0  jal\n"
+                "    if (!runtime->dispatchGuestBranch(rdram, ctx, 0x200000u, 0x100000u, 0x100008u, "
+                "PS2Runtime::GuestBranchKind::DirectCall, \"JAL\")) {\n        return;\n    }\n"
+                "    if (ctx->pc == 0x100010u) goto label_100010;\n"
+                "    // 0x100008: 0x0  addu\n"
+                "    SET_GPR_U64(ctx, 4, GPR_U64(ctx, 5));\n"
+                "label_100010:\n"
+                "    // 0x100010: 0x0  addu\n"
+                "    SET_GPR_U64(ctx, 6, GPR_U64(ctx, 7));\n")
+        out, _ = rewrite(body)
+        # gpr4 too: the final write-back stores it (written on the other path), so it must hold ctx's
+        self.assertIn("{ gpr4 = PS2_CG_LO(ctx, 4); gpr7 = PS2_CG_LO(ctx, 7); goto label_100010; }", out)
+        self.assertIn("    gpr5 = PS2_CG_LO(ctx, 5); gpr7 = PS2_CG_LO(ctx, 7);\n", out)  # fallthrough
+
+    def test_conditional_write_is_not_a_kill(self):
+        # movz-like: the register keeps its old value when the condition fails, so it is loaded
+        body = ("    // 0x100000: 0x0  movz\n"
+                "    if (GPR_U64(ctx, 6) == 0) SET_GPR_U64(ctx, 4, GPR_U64(ctx, 5));\n"
+                "    // 0x100004: 0x0  jr\n"
+                "    {\n        ctx->pc = GPR_U32(ctx, 31);\n        return;\n    }\n")
+        out, _ = rewrite(body)
+        self.assertIn("    uint64_t gpr4 = PS2_CG_LO(ctx, 4);\n", out)
+        self.assertIn("PS2_CG_LO(ctx, 4) = gpr4;", out)
+
+    def test_guest_calls_go_direct(self):
+        out, stats = rewrite(BODY)
+        self.assertEqual(stats.direct_calls, 1)
+        self.assertIn("if (!suikodenCallGuest(rdram, ctx, runtime, 0x1B1CC0u, 0x10000Cu, 0x100014u, "
+                      "PS2Runtime::GuestBranchKind::DirectCall, \"JAL\")) {", out)
+        self.assertNotIn("dispatchGuestBranch", out)
+        out, stats = cg.rewrite_file(HEAD + OPEN + BODY + "}\n", cg.Stats(), direct_calls=False), None
+        self.assertIn("runtime->dispatchGuestBranch(rdram, ctx, 0x1B1CC0u", out)
 
     def test_register_zero(self):
         out, _ = rewrite("    // 0x100000: 0x0  daddu $zero\n    SET_GPR_U64(ctx, 0, GPR_U64(ctx, 4) + READ64(4u));\n")
         self.assertIn("PS2_DISCARD( L_GPR_U64(4) + L_READ64(4u));", out)  # the load still happens
-        self.assertNotIn("PS2_CG_LO(ctx, 4) = gpr4", out)  # nothing written
+        self.assertNotIn("PS2_CG_LO(ctx, 4) = gpr4", out)  # nothing written back
 
     def test_label_inside_a_block_keeps_the_function_classic(self):
         body = "    {\nlabel_100000:\n        SET_GPR_U32(ctx, 4, 1);\n    }\n"

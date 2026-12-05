@@ -15,6 +15,7 @@
 
 #include "ps2_runtime_macros.h"
 #include "ps2_runtime.h"
+#include "runtime/ee_scheduler.h"
 
 #include <cstdint>
 
@@ -77,5 +78,38 @@ static SUIKODEN_CG_INLINE __m128i suikodenCgRead128(uint8_t *rdram, R5900Context
 #define L_READ32(addr) suikodenCgRead32(rdram, ctx, runtime, static_cast<uint32_t>(addr))
 #define L_READ64(addr) suikodenCgRead64(rdram, ctx, runtime, static_cast<uint32_t>(addr))
 #define L_READ128(addr) suikodenCgRead128(rdram, ctx, runtime, static_cast<uint32_t>(addr))
+
+// Guest calls (JAL, JALR) without the full dispatch (DEVLOG "Game thread: write-backs and direct
+// calls"; after God of War's PS2Recomp patches 28-29): the same steps as dispatchGuestBranch with
+// tools/cmake/runtime-integration.cmake's return check, minus the second table lookup and the
+// dispatch history ring (used only in error reports). Targets outside the main table (overlays,
+// missing functions) take the full dispatch, so its reports and policies still apply. Overrides
+// (runtime.replaceFunction) live in the table and are honoured.
+inline bool suikodenCallGuest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime, uint32_t target,
+                              uint32_t source, uint32_t fallthrough, PS2Runtime::GuestBranchKind kind,
+                              const char *name)
+{
+    PS2Runtime::RecompiledFunction fn = nullptr;
+    const uint32_t offset = target - g_ps2RecompiledFunctionTableBase;
+    if ((target & 3u) == 0u && target >= g_ps2RecompiledFunctionTableBase && target < g_ps2RecompiledFunctionTableEnd &&
+        (offset >> 2) < g_ps2RecompiledFunctionTableSlotCount)
+        fn = g_ps2RecompiledFunctionTable[offset >> 2];
+    if (fn == nullptr)
+        return runtime->dispatchGuestBranch(rdram, ctx, target, source, fallthrough, kind, name);
+    ctx->pc = target;
+    // (made once with the runtime, never replaced)
+    static EeScheduler &scheduler = runtime->eeScheduler();
+    if (scheduler.checkpointDue(EeScheduler::kGuestDispatchCycles))
+        return false;
+    const uint32_t entrySp = static_cast<uint32_t>(PS2_CG_LO(ctx, 29));
+    const uint32_t entryRa = static_cast<uint32_t>(PS2_CG_LO(ctx, 31));
+    fn(rdram, ctx, runtime);
+    if (runtime->isStopRequested() || ctx->pc == 0u)
+        return false;
+    if (ctx->pc == target && static_cast<uint32_t>(PS2_CG_LO(ctx, 29)) == entrySp &&
+        static_cast<uint32_t>(PS2_CG_LO(ctx, 31)) == entryRa)
+        ctx->pc = fallthrough;
+    return ctx->pc == fallthrough;
+}
 
 #endif // SUIKODEN5_CG_H
