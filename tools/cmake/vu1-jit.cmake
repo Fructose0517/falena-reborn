@@ -9,7 +9,13 @@
 # files in the build directory, so upstream changes to those files fail the
 # configure instead of being silently overwritten (the same rule as
 # suikoden_replace_once).
-option(SUIKODEN_VU1_JIT "Use the transformers-armada-recomp VU1 fast engine and JIT" ON)
+# The JIT emits x86-64 machine code (xbyak), so it defaults to OFF on ARM (Apple silicon, aarch64).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
+    set(suikoden_vu1_jit_default OFF)
+else()
+    set(suikoden_vu1_jit_default ON)
+endif()
+option(SUIKODEN_VU1_JIT "Use the transformers-armada-recomp VU1 fast engine and JIT" ${suikoden_vu1_jit_default})
 
 function(suikoden_apply_vu1_jit runtime_root)
     set(patch "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../third_party/transformers-armada-recomp/vu1-jit.patch")
