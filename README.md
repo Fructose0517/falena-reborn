@@ -156,8 +156,8 @@ build is newer and less tested than the Windows one: please report what you find
 ### On macOS (Apple silicon, experimental)
 
 The Linux build scripts also run on an arm64 Mac. The game's x86 SSE code goes through
-[sse2neon](https://github.com/DLTcollab/sse2neon), the VU1 JIT (x86-64 only) is off so the slower
-lean VU1 engine runs, and the GPU renderer reaches the GPU through MoltenVK. Install the tools, then
+[sse2neon](https://github.com/DLTcollab/sse2neon), the VU1 x86-64 JIT is off, so the VU1 fast engine runs
+as a pre-decoded interpreter, and the GPU renderer reaches the GPU through MoltenVK. Install the tools, then
 from a clone:
 
 ```bash
