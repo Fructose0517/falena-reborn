@@ -85,6 +85,22 @@ function(suikoden_apply_vu1_jit runtime_root)
         # M1 baseline (all Apple silicon Macs) over the build's -O2.
         set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
             "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "-O3;-mcpu=apple-m1;-ffp-contract=off")
+        # Profile-guided optimisation of those files (Clang): SUIKODEN_PGO=instrument builds a game that
+        # writes LLVM_PROFILE_FILE counts on exit (play.sh with FALENA_PGO=1); merge them with
+        # `xcrun llvm-profdata merge -o build/pgo/vu1.profdata build/pgo/*.profraw`, then
+        # SUIKODEN_PGO=optimize with SUIKODEN_PGO_PGD=<that file> rebuilds the files with the profile.
+        set(SUIKODEN_PGO "off" CACHE STRING "off, instrument or optimize")
+        set(SUIKODEN_PGO_PGD "" CACHE FILEPATH "Merged LLVM profile for SUIKODEN_PGO=optimize")
+        if(SUIKODEN_PGO STREQUAL "instrument")
+            set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
+                "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES
+                COMPILE_OPTIONS "-O3;-mcpu=apple-m1;-ffp-contract=off;-fprofile-instr-generate")
+            target_link_options(ps2_runtime PUBLIC -fprofile-instr-generate)
+        elseif(SUIKODEN_PGO STREQUAL "optimize" AND SUIKODEN_PGO_PGD)
+            set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
+                "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES
+                COMPILE_OPTIONS "-O3;-mcpu=apple-m1;-ffp-contract=off;-fprofile-instr-use=${SUIKODEN_PGO_PGD};-Wno-profile-instr-unprofiled;-Wno-profile-instr-out-of-date")
+        endif()
     endif()
     if(MSVC)
         set_source_files_properties("${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "/bigobj")

@@ -38,6 +38,11 @@ if [[ $platform == macos ]]; then
     export GRANITE_VULKAN_LIBRARY="${GRANITE_VULKAN_LIBRARY:-$brew_lib/libvulkan.1.dylib}"
     export DYLD_FALLBACK_LIBRARY_PATH="$brew_lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
 fi
+if [[ "${FALENA_PGO:-}" == 1 ]]; then
+    # Profile run for SUIKODEN_PGO=instrument builds (tools/cmake/vu1-jit.cmake): counts are written on exit.
+    mkdir -p "$root/build/pgo"
+    export LLVM_PROFILE_FILE="$root/build/pgo/vu-%p.profraw"
+fi
 # The game's output goes to logs/play-<date>.out / .err; the 10 newest runs are kept.
 logs="$root/logs"
 mkdir -p "$logs"
