@@ -4,7 +4,8 @@
 // (the setup window does the same). The old folder's other contents (a developer build) stay.
 // SUIKODEN_DATA_DIR replaces the folder (RecompLauncher's {data}, set by the setup exe's --play;
 // DEVLOG "RecompLauncher"): nothing is moved then. On Linux the folder is
-// $XDG_DATA_HOME/Falena-Reborn (~/.local/share/Falena-Reborn).
+// $XDG_DATA_HOME/Falena-Reborn (~/.local/share/Falena-Reborn); on macOS ~/Library/Application
+// Support/Falena-Reborn.
 #pragma once
 #include "suikoden5_switch.h"
 
@@ -30,6 +31,12 @@ inline std::filesystem::path suikodenDataDir()
         if (!local || !local[0])
             return fs::path();
         const fs::path root = fs::path(local) / "Falena-Reborn";
+#elif defined(__APPLE__)
+        // macOS: ~/Library/Application Support/Falena-Reborn. (There is no older folder to move from.)
+        const char *home = std::getenv("HOME");
+        if (!home || !home[0])
+            return fs::path();
+        const fs::path root = fs::path(home) / "Library" / "Application Support" / "Falena-Reborn";
 #else
         // Linux: $XDG_DATA_HOME/Falena-Reborn, by default ~/.local/share/Falena-Reborn. (There is no
         // older folder to move from.)
@@ -64,7 +71,8 @@ inline std::filesystem::path suikodenDataDir()
 }
 
 // A system font for text the runtime draws itself (dialogue log, title subtitle): the first of
-// `windowsNames` in %WINDIR%\Fonts on Windows; elsewhere fontconfig's match for `pattern`
+// `windowsNames` in %WINDIR%\Fonts on Windows; on macOS Arial (Bold when `pattern` ends in ":bold");
+// elsewhere fontconfig's match for `pattern`
 // ("sans-serif", "sans-serif:bold"). Empty when none is found.
 inline std::string suikodenSystemFont(std::initializer_list<const char *> windowsNames, const char *pattern)
 {
@@ -75,6 +83,17 @@ inline std::string suikodenSystemFont(std::initializer_list<const char *> window
     for (const char *name : windowsNames)
         if (std::filesystem::exists(fonts + name))
             return fonts + name;
+    return {};
+#elif defined(__APPLE__)
+    (void)windowsNames;
+    const bool bold = std::string(pattern).find(":bold") != std::string::npos;
+    const char *const candidates[] = {bold ? "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+                                           : "/System/Library/Fonts/Supplemental/Arial.ttf",
+                                      bold ? "/Library/Fonts/Arial Bold.ttf" : "/Library/Fonts/Arial.ttf"};
+    std::error_code ec;
+    for (const char *candidate : candidates)
+        if (std::filesystem::is_regular_file(candidate, ec))
+            return candidate;
     return {};
 #else
     (void)windowsNames;

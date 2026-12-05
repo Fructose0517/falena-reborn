@@ -54,7 +54,6 @@
 #ifdef _WIN32
 #include <intrin.h>
 #endif
-#include <immintrin.h>
-#include <smmintrin.h>
+#include "../suikoden5_simd.h"
 #define private public
 #define protected public
