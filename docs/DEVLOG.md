@@ -11557,3 +11557,35 @@ field view for a second then the Konami logo: straight to the title after the co
 
 Not checked: what the field's music does during the black (it fades with the field as before);
 the dialog on a keyboard only (the same input code as the quit dialog).
+
+## Game thread: dead PC stores (2026-12-05, tried, not kept)
+
+Before v0.4.0, a fresh profile at a 74% cap (story Lordlake walk, `prof74-1-3243`, 55.6 flips/s
+median) put the game's own code at the top of the game thread (`0x26A588` 2.9%, `0x1731E0` 2.5%,
+then the IOP interpreter 2.5%, memcpy 2.2%, VU1 2.1%, `checkpointDue` 1.9%). The translator stores
+the guest PC before every instruction (`ctx->pc = X;`); "60 fps: inlining the memory helpers"
+named those stores as a next lever.
+
+**Tried:** a generated-code rewrite (`fix_dead_pc_stores`, last in `GENERATED_FIXES`) that drops a
+store when only register arithmetic (`SET_GPR_*` of `GPR_*`, shifts, adds, casts, constants),
+comments, labels and the instruction counter come before the next store: nothing can read the PC
+there. 424,590 of 1,121,471 stores went in the main program, 45,040 in `batle`; all 18 trees
+re-translated, the dev build rebuilt, the smoke test passed (`smoke-title-3248`..`smoke-memcard-3252`;
+states re-saved for the new code, `resave2-*` 3244-3247).
+
+**Measured** (story Lordlake walk, lane 2's build of the same day as A, run lock held, alternated):
+
+| Cap | A, PC stores (medians) | B, without the dead ones | Attempts |
+|---|---|---|---|
+| 74% | 55.7, 56.5, 56.4 | 57.0, 57.0, 56.9 | `pcstore74-*` 3253-3258 |
+| 66% | 49.5, 49.9 | 49.5, 49.9 | `pcstore66-*` 3259-3262 |
+
+At 66%, where the game thread limits most, no difference at all; the +0.8 at 74% is within what
+runs near the 60 limit vary. A store of a constant is nearly free on this CPU (no dependency, the
+store buffer absorbs it). **Reverted:** an unmeasurable gain is not worth re-translating every
+player's code just before a release; the trees are back on fingerprint `9f268874dca159f3` (the
+one sandbox run 23 checked) and the states on their copies in
+`private/states/before-dead-pc-stores-2026-12-05/`.
+
+After the revert: dev build rebuilt, smoke test passed (`smoke-title-3263`..`smoke-memcard-3267`),
+`suikoden_priority_test` passes.
