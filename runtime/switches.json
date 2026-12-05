@@ -32,6 +32,7 @@
     "readme": "window mode",
     "launcher": {"id": "window"}
   }},
+  {"name": "SUIKODEN_TITLE_AUTO", "tier": "debug", "about": "SUIKODEN_TITLE_AUTO=keep|title answers the Return to title dialog after 1.5 s and writes title-dialog.png into SUIKODEN_VRAM_DUMP_DIR, and the window 1 s into the black that follows as title-cover.png (probes). (runtime/suikoden5_resume.cpp)"},
   {"name": "SUIKODEN_WINDOW_SIZE", "tier": "player", "about": "Window size at start.", "setting": {
     "group": "Display",
     "label": "Window size",

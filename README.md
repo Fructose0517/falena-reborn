@@ -169,7 +169,7 @@ number of pictures reaching the screen each second, in-between pictures included
 interpolation is on. Closing the window
 (its X button, Alt+F4 or Esc) asks before quitting; on a controller, *Quit game* at the bottom of
 *PC Settings* (below) asks the same. *Return to title*, just above it, goes back to the title
-screen to load another save (it asks first: press Cross twice). Save at the game's save points as
+screen to load another save (it asks first, like *Quit game*). Save at the game's save points as
 on the PS2: progress since your last save is lost when you quit or return to the title.
 
 **Dialogue log:** press **L** (or click the right stick, R3) to read the last 1,000 lines of

@@ -182,6 +182,7 @@ inline constexpr Switch TEXT_INK{"SUIKODEN_TEXT_INK", Tier::Debug};
 inline constexpr Switch TEXT_LANGUAGE{"SUIKODEN_TEXT_LANGUAGE", Tier::Experimental};
 inline constexpr Switch TEXT_LOG{"SUIKODEN_TEXT_LOG", Tier::Debug};
 inline constexpr Switch TEXT_PATCH{"SUIKODEN_TEXT_PATCH", Tier::Experimental};
+inline constexpr Switch TITLE_AUTO{"SUIKODEN_TITLE_AUTO", Tier::Debug};
 inline constexpr Switch TITLE_FONT{"SUIKODEN_TITLE_FONT", Tier::Debug};
 inline constexpr Switch TITLE_SUBTITLE{"SUIKODEN_TITLE_SUBTITLE", Tier::Debug};
 inline constexpr Switch TOAST_SHOT{"SUIKODEN_TOAST_SHOT", Tier::Debug};

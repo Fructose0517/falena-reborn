@@ -10,6 +10,12 @@
 // playing, a second close request quits. Not a player option; SUIKODEN_QUIT_CONFIRM=0 skips it in
 // development builds only (a debug switch; tools/probe.sh sets it). SUIKODEN_QUIT_AUTO=keep|quit answers after
 // 1.5 s and writes quit-dialog.png into SUIKODEN_VRAM_DUMP_DIR (probes).
+//
+// Return to title dialog (DEVLOG "Return to title: a dialog, straight to the title screen"): the
+// PC Settings page's "Return to title" asks the same way, "Return to the title screen?", Return
+// to title / Keep playing, the game paused meanwhile; then the window shows black until the title
+// starts. SUIKODEN_TITLE_AUTO=keep|title answers after 1.5 s and writes title-dialog.png, and the
+// window 1 s into the black as title-cover.png (probes).
 #include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -41,6 +47,9 @@ void suikodenUiText(float x, float y, const std::string &latin1, Color tint);
 bool suikodenDialogueLogOpen();       // runtime/suikoden5_dialogue_log.cpp
 void suikodenDialogueLogClose();
 void suikodenDialogueLogFrame(int width, int height);
+extern std::atomic<bool> g_suikodenTitleAsk; // runtime/suikoden5_options_page.cpp: open the dialog
+void suikodenTitleAnswer(bool returnToTitle);
+bool suikodenTitleCover();
 
 namespace
 {
@@ -53,6 +62,10 @@ namespace
     int g_quitStage = 0;
     int g_quitChoice = 0; // 0 quit, 1 keep playing
     std::chrono::steady_clock::time_point g_quitOpened;
+    // Return to title dialog: 0 closed, 1 asking.
+    int g_titleStage = 0;
+    int g_titleChoice = 0; // 0 return to title, 1 keep playing
+    std::chrono::steady_clock::time_point g_titleOpened;
     // Always on for players (user decision 2026-11-28); SUIKODEN_QUIT_CONFIRM=0 is a debug switch,
     // so it counts only in development builds.
     std::atomic<bool> g_quitConfirm{!suikodenSwitchIs(suikoden_switch::QUIT_CONFIRM, "0")};
@@ -188,10 +201,85 @@ namespace
     }
 }
 
+namespace
+{
+    void drawTitleDialog(int width, int height)
+    {
+        const std::string lines[1] = {"Progress since your last save will be lost."};
+        const char *const choices[2] = {"Return to title", "Keep playing"};
+        drawPanel(width, height, "Return to the title screen?", lines, 1, choices, g_titleChoice);
+        static bool shot = false; // probe screenshot (SUIKODEN_TITLE_AUTO)
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+        if (!shot && suikodenSwitchSet(suikoden_switch::TITLE_AUTO) && dir && dir[0] &&
+            std::chrono::steady_clock::now() - g_titleOpened > std::chrono::milliseconds(1000))
+        {
+            shot = true;
+            rlDrawRenderBatchActive();
+            Image image = LoadImageFromScreen();
+            const std::string path = std::string(dir) + "/title-dialog.png";
+            ExportImage(image, path.c_str());
+            UnloadImage(image);
+        }
+    }
+
+    // The Return to title dialog's input, window thread, every frame. A close request (the
+    // window's X, Alt+F4) answers "Keep playing" and goes on to the quit dialog.
+    void titleDialogInput(bool closeEvent)
+    {
+        if (g_titleStage == 0)
+        {
+            if (!g_suikodenTitleAsk.exchange(false, std::memory_order_acq_rel))
+                return;
+            g_titleStage = 1;
+            g_titleChoice = 0;
+            g_titleOpened = std::chrono::steady_clock::now();
+            g_suikodenPauseGame.store(true, std::memory_order_release);
+            SetExitKey(KEY_NULL); // Esc answers the dialog
+            std::fprintf(stderr, "[TITLE] asking (controller: %s)\n", IsGamepadAvailable(0) ? GetGamepadName(0) : "none");
+            return;
+        }
+        bool go = false, keep = closeEvent;
+        const char *why = closeEvent ? "close request" : "";
+        if (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_RIGHT) ||
+            padPressed(GAMEPAD_BUTTON_LEFT_FACE_UP) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_DOWN) ||
+            padPressed(GAMEPAD_BUTTON_LEFT_FACE_LEFT) || padPressed(GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+            g_titleChoice ^= 1;
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_KP_ENTER) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN))
+        {
+            (g_titleChoice == 0 ? go : keep) = true;
+            why = padPressed(GAMEPAD_BUTTON_RIGHT_FACE_DOWN) ? "controller Cross" : "Enter";
+        }
+        if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_BACKSPACE) || padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT))
+        {
+            keep = true;
+            why = padPressed(GAMEPAD_BUTTON_RIGHT_FACE_RIGHT) ? "controller Circle" : IsKeyPressed(KEY_ESCAPE) ? "Esc" : "Backspace";
+        }
+        if (const char *a = suikodenSwitch(suikoden_switch::TITLE_AUTO);
+            a[0] && std::chrono::steady_clock::now() - g_titleOpened > std::chrono::milliseconds(1500))
+        {
+            (std::strcmp(a, "title") == 0 ? go : keep) = true;
+            why = "SUIKODEN_TITLE_AUTO";
+        }
+        if (!go && !keep)
+            return;
+        if (go && keep)
+            go = false;
+        g_titleStage = 0;
+        SetExitKey(KEY_ESCAPE);
+        suikodenMenuHoldInput();
+        suikodenTitleAnswer(go);
+        g_suikodenPauseGame.store(false, std::memory_order_release);
+        std::fprintf(stderr, "[TITLE] %s (%s, %.1f s after asking)\n", go ? "return to title" : "keep playing", why,
+                     std::chrono::duration<double>(std::chrono::steady_clock::now() - g_titleOpened).count());
+    }
+}
+
 // Window thread, after EndDrawing, every frame. closeEvent: raylib's close request of this frame
 // (true for one frame only). Returns true when the window loop must end.
 bool suikodenQuitFrame(bool closeEvent)
 {
+    if (g_quitStage == 0)
+        titleDialogInput(closeEvent);
     const bool scriptClose = suikodenCloseRequested(); // sticky: no dialog for scripts
     closeEvent = closeEvent || g_suikodenCloseAsk.exchange(false);
     if (g_quitStage == 0)
@@ -262,6 +350,40 @@ bool suikodenQuitFrame(bool closeEvent)
 // Window thread, every drawn frame, on top of everything else.
 void suikodenResumeFrame(int width, int height)
 {
+    if (suikodenTitleCover())
+    {
+        // Return to title: black from the confirmation until the title starts (the menus closing
+        // and the field fading out stay hidden).
+        DrawRectangle(0, 0, width, height, BLACK);
+        if (g_quitStage == 1)
+            drawQuitDialog(width, height);
+        // Probe screenshot of the window 1 s into the black (SUIKODEN_TITLE_AUTO).
+        static bool shot = false;
+        static auto since = std::chrono::steady_clock::now();
+        static bool counting = false;
+        if (!counting)
+        {
+            counting = true;
+            since = std::chrono::steady_clock::now();
+        }
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+        if (!shot && suikodenSwitchSet(suikoden_switch::TITLE_AUTO) && dir && dir[0] &&
+            std::chrono::steady_clock::now() - since > std::chrono::milliseconds(1000))
+        {
+            shot = true;
+            rlDrawRenderBatchActive();
+            Image image = LoadImageFromScreen();
+            const std::string path = std::string(dir) + "/title-cover.png";
+            ExportImage(image, path.c_str());
+            UnloadImage(image);
+        }
+        return;
+    }
+    if (g_titleStage == 1)
+    {
+        drawTitleDialog(width, height);
+        return;
+    }
     if (g_quitStage == 0)
         suikodenDialogueLogFrame(width, height);
     if (g_quitStage == 1)

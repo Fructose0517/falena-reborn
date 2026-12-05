@@ -88,8 +88,11 @@ values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`.
 setting (Graphics preset) writes other settings: its `presets` map each choice to their values, and
 its own value follows them, Custom when they match none (DEVLOG "Graphics preset"). Below the
 options the page has Back, *Return to title* (sets the game's unused reset request, gp+0x48B4; a
-pad hook, `suikodenTitleFilter`, closes the menus with Triangle until the main loop takes it;
-DEVLOG "Return to title") and *Quit game* (the quit dialog).
+pad hook, `suikodenTitleFilter`, closes the menus with Triangle until the main loop takes it; it
+asks in a window dialog like the quit dialog (`runtime/suikoden5_resume.cpp`), the window shows
+black until the title, and the main loop's top-of-loop hook (`suikodenTitleAtLoopTop`) turns the
+logos state into the title state; DEVLOG "Return to title", "Return to title: a dialog, straight to
+the title screen") and *Quit game* (the quit dialog).
 
 ## Development builds and debugging
 

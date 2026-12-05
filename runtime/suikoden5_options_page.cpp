@@ -10,7 +10,7 @@
 // the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
 // which writes settings.ini and applies live changes on the window thread. After the options:
-// "Back", "Return to title" (user request 2026-12-03, see g_titleArmed) and "Quit game"
+// "Back", "Return to title" (user request 2026-12-03, see g_titleConfirmed) and "Quit game"
 // (contributor request 2026-12-02: a way to the quit dialog from a controller), which asks like
 // the window's X button (runtime/suikoden5_resume.cpp).
 #include "suikoden5_switch.h"
@@ -40,6 +40,7 @@ bool suikodenSettingNeedsRestart(int i);
 std::string suikodenSettingValue(int i);
 void suikodenSettingChange(int i, int step);
 extern std::atomic<bool> g_suikodenCloseAsk; // runtime/suikoden5_savestate.cpp: one close request (the quit dialog)
+std::atomic<bool> g_suikodenTitleAsk{false};  // opens the "Return to title" dialog (runtime/suikoden5_resume.cpp)
 
 namespace
 {
@@ -108,10 +109,17 @@ namespace
     // state 4 (logos, then the title); the main loop (0x23D7C0) leaves its state and clears the
     // flag (0x446D20). The field thread does not check it while a menu is open, so
     // suikodenTitleFilter presses Triangle until the menus are closed and the flag is taken. Only
-    // during play (main loop state 9, or 7).
+    // during play (main loop state 9, or 7). Cross opens a dialog like the quit dialog
+    // (runtime/suikoden5_resume.cpp, user request 2026-12-05); while the field closes, the window
+    // shows black, and the logos and the opening are skipped: when the main loop comes back to
+    // state 4 it goes to 6, the title (suikodenTitleAtLoopTop; DEVLOG "Return to title: a dialog,
+    // straight to the title screen").
     constexpr uint32_t kMainState = 0x6E9218u;   // gp+0x3F28
     constexpr uint32_t kResetRequest = 0x48B4u;  // gp offset
-    bool g_titleArmed = false; // Cross once on "Return to title": the second press confirms
+    std::atomic<bool> g_titleConfirmed{false}; // the window's dialog answered "Return to title"
+    std::atomic<bool> g_titleJump{false};      // the next state 4 (logos) becomes 6 (the title)
+    std::atomic<int64_t> g_titleCoverSince{0}; // steady_clock ticks: the window shows black (0: no)
+    std::atomic<int64_t> g_titleCoverEnd{0};   // ticks the black ends at (0: not yet known)
     std::atomic<int64_t> g_titleSince{0}; // steady_clock ticks of the request (0: none)
     constexpr uint32_t kResetFlag = 0x6E52F0u + kResetRequest; // gp is 0x6E52F0 (set at 0x1001C0)
 
@@ -309,10 +317,9 @@ namespace
             const int extra = extraOf(g_page.cursor);
             help = extra == kBack ? "Return to Options." : extra == kQuit ? "Close the game (asks first)." :
                    !playing(rdram) ? "Only during play." :
-                   g_titleArmed ? "Unsaved progress is lost. Cross again." : "Back to the title screen (asks first).";
+                   "Back to the title screen (asks first).";
         }
-        if (!g_titleArmed)
-            help += "   L1/R1: back"; // the box fits ~50 characters
+        help += "   L1/R1: back"; // the box fits ~50 characters
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
@@ -551,6 +558,20 @@ namespace
 
     void pageFrame(Guest &g)
     {
+        if (g_titleConfirmed.exchange(false, std::memory_order_acq_rel))
+        {
+            // The dialog said "Return to title" (the game was paused meanwhile): leave the page,
+            // set the reset request, let suikodenTitleFilter close the menus.
+            leavePage(g);
+            write32(g.rdram, getRegU32(g.ctx, 28) + kResetRequest, 1u);
+            const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+            g_titleCoverEnd.store(0, std::memory_order_release);
+            g_titleCoverSince.store(now, std::memory_order_release);
+            g_titleJump.store(true, std::memory_order_release);
+            g_titleSince.store(now, std::memory_order_release);
+            std::fprintf(stderr, "[OPTIONS] return to title requested\n");
+            return;
+        }
         const uint16_t pressed = read16(g.rdram, kPadPressed);
         if (pressed & (kL1 | kR1 | kTriangle | kL2))
         {
@@ -559,11 +580,6 @@ namespace
         }
         const int rows = rowCount(g);
         bool redraw = false;
-        if (g_titleArmed && (pressed & (kUp | kDown | kLeft | kRight | kCircle)))
-        {
-            g_titleArmed = false; // anything but a second Cross cancels
-            redraw = true;
-        }
         if (pressed & kUp)
         {
             g_page.cursor = (g_page.cursor + entryCount() - 1) % entryCount();
@@ -611,19 +627,10 @@ namespace
             {
                 if (!playing(g.rdram))
                     return;
-                if (!g_titleArmed)
-                {
-                    g_titleArmed = true;
-                    g.call(kCursorSound, 0u);
-                    drawPage(g);
-                    return;
-                }
-                g_titleArmed = false;
+                // The dialog opens over the page and pauses the game (runtime/suikoden5_resume.cpp);
+                // "Keep playing" returns here, "Return to title" sets g_titleConfirmed.
                 g.call(kSound, 0x15u);
-                leavePage(g);
-                write32(g.rdram, getRegU32(g.ctx, 28) + kResetRequest, 1u);
-                g_titleSince.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
-                std::fprintf(stderr, "[OPTIONS] return to title requested\n");
+                g_suikodenTitleAsk.store(true, std::memory_order_release);
                 return;
             }
             // Quit game: the quit dialog opens over the page and pauses the game; "Keep playing"
@@ -791,10 +798,63 @@ uint16_t suikodenTitleFilter(uint8_t *rdram, uint16_t buttons)
     if (read32(rdram, kResetFlag) == 0u || elapsed > std::chrono::seconds(5))
     {
         g_titleSince.store(0, std::memory_order_release);
-        std::fprintf(stderr, "[OPTIONS] return to title: %s\n", read32(rdram, kResetFlag) == 0u ? "taken" : "not taken in 5 s");
+        const bool taken = read32(rdram, kResetFlag) == 0u;
+        if (!taken)
+        {
+            g_titleJump.store(false, std::memory_order_release); // the game goes on: no black, no jump
+            g_titleCoverSince.store(0, std::memory_order_release);
+        }
+        std::fprintf(stderr, "[OPTIONS] return to title: %s\n", taken ? "taken" : "not taken in 5 s");
         return 0;
     }
     constexpr uint16_t kTriangleButton = 0x1000u;
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count();
     return (ms / 100) % 2 == 1 ? kTriangleButton : 0u; // the first 100 ms up: Cross is released
+}
+
+// The window's "Return to title" dialog (runtime/suikoden5_resume.cpp), window thread: the answer.
+// The page acts on it at its next frame (the game thread, once the dialog unpauses the game).
+void suikodenTitleAnswer(bool returnToTitle)
+{
+    if (returnToTitle)
+        g_titleConfirmed.store(true, std::memory_order_release);
+}
+
+// Game thread, at the top of each main loop pass (runtime/suikoden5_overrides.cpp, before the
+// loop switches on its state). After a return to title the loop comes back in state 4 (the
+// logos, then 5, the opening, then 6, the title): it goes to 6 directly, as the boot reaches the
+// title after Start skips the logos and the opening.
+void suikodenTitleAtLoopTop(uint8_t *ram)
+{
+    if (!g_titleJump.load(std::memory_order_acquire))
+        return;
+    // States 4 and 5 come only after the reset is taken (during play the state is 7 or 9).
+    const uint32_t state = read32(ram, kMainState);
+    if (state != 4u && state != 5u)
+        return;
+    g_titleJump.store(false, std::memory_order_release);
+    const uint32_t title = 6u;
+    write32(ram, kMainState, title);
+    // The black ends shortly after the title starts (it fades in from black itself).
+    g_titleCoverEnd.store((std::chrono::steady_clock::now() + std::chrono::milliseconds(300)).time_since_epoch().count(), std::memory_order_release);
+    std::fprintf(stderr, "[OPTIONS] return to title: main loop state %u -> 6 (title)\n", state);
+}
+
+// Window thread, every drawn frame: whether the window shows black instead of the game (from the
+// confirmation until just after the title starts; at most 20 s).
+bool suikodenTitleCover()
+{
+    const int64_t since = g_titleCoverSince.load(std::memory_order_acquire);
+    if (since == 0)
+        return false;
+    const int64_t now = std::chrono::steady_clock::now().time_since_epoch().count();
+    const int64_t end = g_titleCoverEnd.load(std::memory_order_acquire);
+    const bool over = (end != 0 && now >= end) ||
+                      std::chrono::steady_clock::duration(now - since) > std::chrono::seconds(20);
+    if (over)
+    {
+        g_titleCoverSince.store(0, std::memory_order_release);
+        return false;
+    }
+    return true;
 }

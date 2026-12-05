@@ -63,7 +63,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (172): developer diagnostics and workarounds
+## Debug (173): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -210,6 +210,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_STATE_ANY_BUILD` | 1: load a save state made by a build with other translated code (DEVLOG "Save states tied to their build"; runtime/suikoden5_savestate.cpp). |
 | `SUIKODEN_TEXT_INK` | SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture (1280x896 output, widescreen box), to time new lines against the movie. (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_TEXT_LOG` | SUIKODEN_TEXT_LOG=1 prints every message table the game selects (runtime/suikoden5_text.cpp) |
+| `SUIKODEN_TITLE_AUTO` | SUIKODEN_TITLE_AUTO=keep|title answers the Return to title dialog after 1.5 s and writes title-dialog.png into SUIKODEN_VRAM_DUMP_DIR, and the window 1 s into the black that follows as title-cover.png (probes). (runtime/suikoden5_resume.cpp) |
 | `SUIKODEN_TITLE_FONT` | SUIKODEN_TITLE_FONT=PATH picks the font. (runtime/suikoden5_title_logo.cpp) |
 | `SUIKODEN_TITLE_SUBTITLE` | SUIKODEN_TITLE_SUBTITLE=TEXT replaces the default "FALENA REBORN" (runtime/suikoden5_title_logo.cpp) |
 | `SUIKODEN_TOAST_SHOT` | SUIKODEN_TOAST_SHOT=1 (probes): the window 0.4 s after each new message, toast-N.png. (runtime/suikoden5_game_ui.cpp) |

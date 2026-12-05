@@ -11517,3 +11517,43 @@ longer keeps the sandbox open (run 22 was stopped with `wsb stop`).
 Smoke test again on `e4c7456` (dev build rebuilt with the `suikoden5_turbo.cpp` change): passed,
 title 59.94, street 29.97, battle 29.95, movie 29.97, memory card 29.96 flips/s
 (`smoke-title-3229` to `smoke-memcard-3233`).
+
+## Return to title: a dialog, straight to the title screen (2026-12-05, user request)
+
+The user's check of the v0.4.0 candidate (player build, own settings, 2026-12-05): music, effects
+and voices fine after two returns (log `%TEMP%\falena-v040-check`, not kept). Two requests:
+the confirmation as a pop-up like *Quit game* instead of "Cross again" on the help line, and no
+field view for a second then the Konami logo: straight to the title after the confirmation.
+
+**Change.**
+- *Return to title* opens a window dialog (`runtime/suikoden5_resume.cpp`, the quit dialog's panel):
+  "Return to the title screen?", "Progress since your last save will be lost.", *Return to title* /
+  *Keep playing*; the game is paused meanwhile; Circle, Esc or Backspace keep playing; a window
+  close request answers "Keep playing" and goes on to the quit dialog. The page's help line reads
+  "Back to the title screen (asks first)." throughout. On *Return to title* the page does what the
+  second Cross did (leave the page, set the reset request, Triangle until the menus close).
+- From the confirmation until 300 ms after the title starts (at most 20 s), the window draws black
+  over the game: the menus closing and the field fading out are not seen.
+- After the reset the main loop (0x23D7C0) comes back in state 4 (logos), then 5 (the opening
+  movie), then 6 (the title). At the top of each pass (the "sleep N ticks" call returning to
+  0x23D808, `runtime/suikoden5_overrides.cpp`), `suikodenTitleAtLoopTop` turns a 4 (or 5) into 6
+  once per confirmed return. That hook ran in development builds only (the debug room); it now runs
+  in every build, the debug room part still development-only.
+- `SUIKODEN_TITLE_AUTO=keep|title` (debug) answers after 1.5 s and writes `title-dialog.png` and,
+  1 s into the black, `title-cover.png` (probes).
+
+**Checked** (development build, `field-savepoint`, card backed up and unchanged by every run):
+- The dialog over the PC Settings page (`title-jump-3234/title-dialog.png`); 3 s after the
+  confirmation black, at 6 s the title with NEW GAME / CONTINUE (no logos, no opening, no Start
+  needed); log `main loop state 4 -> 6 (title)` then `taken` (`title-jump-3234`).
+- The window 1 s after the confirmation: all black (`title-cover-3241/title-cover.png`).
+- Continue, the Sun Palace save, "Load successful.", the field, a dialogue with Lyon
+  (`title-jump-load-3236`); return, load, return again: both dialogs, both jumps, both taken, the
+  second title shown (`title-jump-second-3238`; `title-jump-load-3235` and `title-jump-twice-3237`
+  were script slips, the second return's presses landing in the save screen or the field).
+- NEW GAME from that title: name entry as usual (`title-jump-newgame-3239`).
+- *Keep playing*: the page stays, the menus and the game go on (`title-keep-3240`).
+- No missing code or unhandled RPC in any run.
+
+Not checked: what the field's music does during the black (it fades with the field as before);
+the dialog on a keyboard only (the same input code as the quit dialog).
