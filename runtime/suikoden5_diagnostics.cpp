@@ -1123,6 +1123,24 @@ static uint64_t hostMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+// SUIKODEN_LATENCY_LOG=1 (DEVLOG "Input delay measured"): "[LAT] KIND MS TICK" lines on the
+// steady clock, keyed by VBlank tick: v every emulated VBlank (game thread), r every pad read
+// (game thread), p a new game frame's first picture published by the GPU renderer, s the window's
+// swap that first shows it (window thread). p and s are written once per tick.
+// tools/analysis/input_latency.py reads them.
+void suikodenLatencyNote(char kind, uint64_t tick)
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::LATENCY_LOG); return v && v[0] == '1'; }();
+    if (!on)
+        return;
+    static std::atomic<uint64_t> lastP{~0ull}, lastS{~0ull};
+    if ((kind == 'p' && lastP.exchange(tick, std::memory_order_relaxed) == tick) ||
+        (kind == 's' && lastS.exchange(tick, std::memory_order_relaxed) == tick))
+        return;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[LAT] %c %.3f %llu\n", kind, ms, static_cast<unsigned long long>(tick));
+}
+
 // Called at every port-0 pad read with the current VBlank count. Recording writes
 // "v READ TICK" whenever the count differs from the previous read's, so a replay
 // can give the game exactly the same VBlanks between its reads.

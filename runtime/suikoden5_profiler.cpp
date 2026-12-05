@@ -349,8 +349,14 @@ void suikodenShowWindowNoActivate(void *hwnd)
 // high-resolution waitable timer (Windows 10 1803+; plain Sleep with 1 ms timer resolution
 // before that). vsync paces the window first; the cap only bounds CPU use if a driver ignores the
 // vsync hint. raylib's cap spun the end of every wait.
+uint64_t suikodenPgsTakenTick();                     // runtime/suikoden5_pgs.cpp
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
+
+// Called by the window loop right after EndDrawing(), i.e. after the swap.
 void suikodenWindowFrameCap()
 {
+    // SUIKODEN_LATENCY_LOG: the swap that first shows the game frame first scanned out at this tick.
+    suikodenLatencyNote('s', suikodenPgsTakenTick());
     static const bool raylibCap = [] {
         const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
         return v && std::string(v) == "raylib";

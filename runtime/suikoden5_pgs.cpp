@@ -1366,8 +1366,11 @@ namespace
     }
 }
 
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
+
 void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented)
 {
+    suikodenLatencyNote('v', tick);
     g_gsPointer = gs;
     // Copied now: the registers keep changing while the work waits in the queue. The global
     // registers (read from the CPU front end) are only needed when the VRAM is copied over:
@@ -1699,6 +1702,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 {
                     g_frameFirstFlip = ready.flip;
                     g_frameFirstTick = ready.tick;
+                    suikodenLatencyNote('p', ready.tick);
                 }
                 ++g_frameSerial;
                 g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;

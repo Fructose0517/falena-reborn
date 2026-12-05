@@ -11772,3 +11772,58 @@ L1 traffic); they make the code a seventh smaller. Direct calls: +1.7 flips/s at
 at or above every C run but one), +0.4 at 58%, within the spread there. Kept: both (D), the best or
 level everywhere. The classic run of this batch at 66% (46.6) is lower than the first measurement
 (49.6): the PC's state differs between sessions, so only runs of one batch compare.
+
+## Early FINISH: not applicable here (2026-12-05, checked)
+
+The survey's next item: God of War's patch 40 raises FINISH as soon as the frame's VIF1 packet is
+submitted, so its EE prepares the next frame while its VU1 worker draws (+20% in combat). It helps
+when the EE waits for a worker at the frame's end. Checked with the direct-call build at a 66% cap on
+the story Lordlake walk:
+- `SUIKODEN_GS_STATS=1` (`finchk-stats-cap66-3443`): the game thread's waits for the GS worker are
+  0 ms per 2 s after loading (frame backpressure, drains, full queue alike); the worker is 33-35%
+  busy, 64-67% idle. Nothing to overlap.
+- Host profile (`finchk-prof-cap66-3444`, `--profile 20,35`): our VU1 runs on the game thread itself
+  (JIT, `ps2vu1fast::run`), with VIF1 unpacks and GIF/DMA: ~8% of its samples together. IOP + SPU2
+  ~9%, scheduler / checkpoint / call helper ~6%, guest code ~37% spread flat (top function 1.3%).
+So there is no FINISH wait to remove. The only related lever is VU1 on a thread of its own, set aside
+before because the game reads GIF_STAT right after each VIF1 kick (ROADMAP "VU1+VIF1 on a worker
+thread"); at ~8% of the game thread it is worth at most that minus the synchronisation. Not pursued.
+
+## Input delay measured (2026-12-05)
+
+The last pacing item of the survey: GTA VCS measured its input delay and cut it from 44.5 to
+34 ms. Nothing had measured ours.
+
+**Instrument** (`SUIKODEN_LATENCY_LOG=1`, debug; `suikodenLatencyNote` in
+`runtime/suikoden5_diagnostics.cpp`, `tools/analysis/input_latency.py`): "[LAT]" lines on the steady
+clock keyed by VBlank tick: `v` each emulated VBlank (game thread, `suikodenPgsVblank`), `r` each pad
+read (`pad2GetSideOverride`), `p` the GPU renderer publishing a new game frame's first picture, `s`
+the window's swap that first shows it (after `EndDrawing`, Windows only). Ticks rather than flip
+numbers: the flip counter advances after that VBlank's scanout, so flip labels lag one VBlank.
+
+**Measured** (direct-call build, story Lordlake walk, full CPU, `--settings none`; the state keeps
+the game's 60 fps frame interval, so "30 fps" ran at 60 too; `lat1-*` 3445-3447):
+
+| Stage (median, p10-p90 ms) | fps30 run | 60 fps | 60 fps + interpolation |
+|---|---|---|---|
+| pad read -> VBlank of that frame | 26.2 (25.5-32.0) | 31.8 (31.5-32.1) | 25.8 (25.1-26.8) |
+| VBlank -> picture published | 33.8 (33.6-34.1) | 33.8 (33.6-34.1) | 33.8 (33.6-34.2) |
+| published -> window swap | 3.7 (2.0-5.2) | 3.6 (2.1-5.5) | 3.7 (1.8-5.6) |
+| **VBlank -> swap (the port's part)** | **37.5** | **37.5** | **37.5** |
+| pad read -> swap | 64.2 | 69.3 | 63.3 |
+
+- *Read -> VBlank* is the game computing and drawing the frame (about two VBlanks), as on a PS2.
+- *VBlank -> published* is exactly two VBlanks: the GPU renderer publishes the readback submitted
+  two VBlanks earlier (`readyIndex = ringIndex + 2`, so the GS worker never waits on a fence). The
+  GPU needs ~2.5 ms per scanout on this PC (`[PGSGPU]` in `finchk-stats-cap66-3443`), so the
+  picture is ready ~31 ms before it is shown.
+- *Published -> swap*: the window takes it at its next redraw (244 Hz) and swaps.
+- Interpolation adds nothing measurable to the real frames' delay.
+- Not included: the input's age at the read (the window polls once per redraw, ~2 ms on average at
+  244 Hz), the frames the game itself takes before a press shows, the display after the swap.
+
+**Lever:** publish the newest readback whose fence has signalled (one VBlank back, or the current
+one after a short wait on this GPU), falling back to two back on slow GPUs: 17-33 ms less. Sound was
+tuned to the two-VBlank delay ("Sound: output latency": ~60 ms target, "the picture trails the game
+by about two VBlanks"), so audio would then trail the picture by 17-33 ms more; its target would
+need a look, and interpolation's pairing reads the ring too. Not changed yet.

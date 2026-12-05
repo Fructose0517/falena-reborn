@@ -63,7 +63,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (173): developer diagnostics and workarounds
+## Debug (174): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -158,6 +158,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_IOP_WATCH` | SUIKODEN_IOP_WATCH="0x8D66C,0x..." prints IOP words at those addresses. (tools/cmake/iop-thread-sample.cmake) |
 | `SUIKODEN_IRQ_REPORT` | SUIKODEN_IRQ_REPORT=1): every two host seconds, the queued guest invocations (interrupt callbacks deferred while COP0 Status masks them) and every thread's state, COP0 Status and invocation depth. (tools/cmake/runtime-integration.cmake) |
 | `SUIKODEN_LATCH_SYNC` | SUIKODEN_LATCH_SYNC=1: the previous behaviour (wait for the queue, then copy), for A/B runs. (runtime/suikoden5_gs_async.cpp) |
+| `SUIKODEN_LATENCY_LOG` | SUIKODEN_LATENCY_LOG=1: [LAT] lines with host times for input delay: every emulated VBlank (v), every pad read (r), each new game frame published by the GPU renderer (p) and first shown by the window's swap (s), all keyed by VBlank tick; tools/analysis/input_latency.py (DEVLOG "Input delay measured") (runtime/suikoden5_diagnostics.cpp). |
 | `SUIKODEN_LOAD_STATE` | SUIKODEN_LOAD_STATE=FILE load FILE at the first clean point after boot Quick resume (DEVLOG "Quick resume"): closing the window saves the session to %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE… (runtime/suikoden5_savestate.cpp) |
 | `SUIKODEN_LUMA_EEDUMP` | SUIKODEN_LUMA_EEDUMP=1 (with SUIKODEN_LUMA_LOG=1): EE RAM snapshots along a fade-out, black, second fade-out sequence (DEVLOG "Black flashes at scene changes"), written by a background thread to <dump… (runtime/suikoden5_pgs.cpp) |
 | `SUIKODEN_LUMA_LOG` | SUIKODEN_LUMA_LOG=1 (diagnosis of black flashes, DEVLOG "Black flashes at scene changes"): the mean brightness of every scanout, from 16 rows copied to the host and read one VBlank later (no GPU wait, unlike… (runtime/suikoden5_pgs.cpp) |

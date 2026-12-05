@@ -112,6 +112,7 @@ inline constexpr Switch IOP_SAMPLE{"SUIKODEN_IOP_SAMPLE", Tier::Debug};
 inline constexpr Switch IOP_WATCH{"SUIKODEN_IOP_WATCH", Tier::Debug};
 inline constexpr Switch IRQ_REPORT{"SUIKODEN_IRQ_REPORT", Tier::Debug};
 inline constexpr Switch LATCH_SYNC{"SUIKODEN_LATCH_SYNC", Tier::Debug};
+inline constexpr Switch LATENCY_LOG{"SUIKODEN_LATENCY_LOG", Tier::Debug};
 inline constexpr Switch LOAD_STATE{"SUIKODEN_LOAD_STATE", Tier::Debug};
 inline constexpr Switch LUMA_EEDUMP{"SUIKODEN_LUMA_EEDUMP", Tier::Debug};
 inline constexpr Switch LUMA_LOG{"SUIKODEN_LUMA_LOG", Tier::Debug};
