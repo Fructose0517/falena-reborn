@@ -389,4 +389,27 @@ void suikodenWindowFrameCap()
     }
     Sleep(DWORD(hundredNs / 10000));
 }
+#else
+#include <chrono>
+#include <string>
+#include <thread>
+// The same 240 FPS cap on POSIX (macOS, Linux): sleep until 1/240 s after the previous frame's start.
+void suikodenWindowFrameCap()
+{
+    static const bool raylibCap = [] {
+        const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
+        return v && std::string(v) == "raylib";
+    }();
+    if (raylibCap)
+        return;
+    using clock = std::chrono::steady_clock;
+    static clock::time_point next{};
+    const auto period = std::chrono::nanoseconds(1000000000 / 240);
+    const auto now = clock::now();
+    if (next == clock::time_point{} || now - next > period) // first frame, or a long frame: no catching up
+        next = now;
+    next += period;
+    if (next > now)
+        std::this_thread::sleep_for(next - now);
+}
 #endif

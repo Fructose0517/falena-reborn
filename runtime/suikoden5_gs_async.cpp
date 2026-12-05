@@ -23,7 +23,7 @@ void suikodenPgsFlushBatch(); // runtime/suikoden5_pgs.cpp: queued GIF packets g
 
 #include <algorithm>
 #include <atomic>
-#include <immintrin.h>
+#include "suikoden5_simd.h"
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
