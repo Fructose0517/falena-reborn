@@ -80,6 +80,12 @@ function(suikoden_apply_vu1_jit runtime_root)
     target_include_directories(ps2_runtime PRIVATE "${suikoden_xbyak_SOURCE_DIR}" "${vu}")
     set_source_files_properties("${vu}/ps2_vu1_core.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
         "${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_DEFINITIONS "PS2X_VU1_JIT=${SUIKODEN_VU1_NATIVE_JIT}")
+    if(APPLE)
+        # The pair interpreter is the game thread's hot loop on Apple silicon (no JIT): -O3 and the
+        # M1 baseline (all Apple silicon Macs) over the build's -O2.
+        set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
+            "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "-O3;-mcpu=apple-m1")
+    endif()
     if(MSVC)
         set_source_files_properties("${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "/bigobj")
     endif()
