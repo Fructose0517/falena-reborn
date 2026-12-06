@@ -12298,3 +12298,29 @@ before. Unpaced, the scene's frame rate is the host's speed (MSVC 25.9 flips/s, 
 Full smoke test on the clang-cl build with this change (3579-3583): all five scenes pass. Not yet
 tried: setup on a clean PC (Windows Sandbox) with the Clang component, and a v0.4 install updated by
 setup.
+
+**Clean PC, v0.4 updated (Windows Sandbox run 24).** A fresh Windows 11 (16 CPUs, 32 GB, no tools)
+set up with v0.4.0 (34 min: Build Tools with MSVC only, the game built with cl, a memory card save
+and settings.ini written), then updated with this branch (44c67f2). Setup's tool check listed the
+missing part as asked ("C++ 14.51, Clang, CMake tools and Windows SDK (added to Visual Studio Build
+Tools 2026)", up to 6 GB), the Visual Studio Installer added the Clang component in 2.5 minutes, the
+build folder switched to clang-cl and the overlays recompiled; the save and settings.ini were kept.
+But the build itself crawled: after 85 minutes setup's window showed step 44 of 1399, and the runner
+closed it at 90.
+
+The cause: paraLLEl-GS and Granite add `-Wall -Wextra` for any compiler whose ID matches Clang, and
+clang-cl reads `-Wall` as MSVC's `/Wall`, which it maps to `-Weverything`. The 44 renderer files in
+the log had 27000 warnings (`-Wc++98-compat` 19000, `-Wpadded` 10600, `-Wunsafe-buffer-usage` 2100...)
+and the log reached 17 MB; setup reads the build's output line by line into its window and log, and
+fell hours behind. The development PC's builds printed the same flood into a file, fast enough not to
+notice. Fix, without touching paraLLEl-GS: `tools/cmake/parallel-gs.cmake` walks the renderer's
+targets after `add_subdirectory` and, for clang-cl only, turns their `-Wall` into `/clang:-Wall`
+(Clang's own `-Wall`). Lane 7 rebuilt (64 steps): 138 warnings in the whole log instead of 27000
+(`-Wsign-compare` 66, and 55 "unknown argument ignored: '-fno-omit-frame-pointer'", which clang-cl
+ignored in every measured build too).
+
+The runner's 90-minute timeout killed only the setup window: its build carried on and linked the
+game at 15:48, while the next phase ("setup again") had started at 15:39 and failed with "ninja:
+error: failed recompaction: Permission denied" on the same build folder. A test artefact, but
+closing setup's window during a build also leaves the build running on a player's PC; noted for
+later. The runner now kills the whole process tree on a timeout.
