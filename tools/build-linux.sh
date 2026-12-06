@@ -11,6 +11,9 @@
 #   --dev                  development build (FALENA_DEV: hotkeys and debug switches)
 #   --lto                  link-time optimisation of the runtime libraries (ps2_runtime, ps2_iop)
 #   --build-root DIR       build directory parent (default: build/)
+#   --generated-dir DIR    another translated tree instead of private/generated (its overlays are
+#                          read from the generated-ovl folder beside it), e.g. an A/B copy made by
+#                          tools/codegen_locals.py; use it with its own --build-root
 #
 # The game is written to <build-root>/linux-runtime/ps2xRuntime/FalenaReborn.
 set -euo pipefail
@@ -21,6 +24,7 @@ jobs="$(nproc 2>/dev/null || echo 2)"
 dev=OFF
 lto=OFF
 build_root="$root/build"
+generated="$root/private/generated"
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --stage) stage="$2"; shift 2 ;;
@@ -28,7 +32,8 @@ while [[ $# -gt 0 ]]; do
         --dev) dev=ON; shift ;;
         --lto) lto=ON; shift ;;
         --build-root) build_root="$2"; shift 2 ;;
-        -h|--help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --generated-dir) generated="$2"; shift 2 ;;
+        -h|--help) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -41,7 +46,7 @@ python="$root/.venv/bin/python"
 verify=(verify-upstream)
 [[ "$stage" == tools ]] && verify+=(--translator-only)
 "$python" "$root/tools/project.py" "${verify[@]}"
-if [[ "$stage" == runtime && ! -f "$root/private/generated/provenance.json" ]]; then
+if [[ "$stage" == runtime && ! -f "$generated/provenance.json" ]]; then
     echo "Run tools/project.py recompile before building the runtime." >&2
     exit 1
 fi
@@ -66,7 +71,7 @@ else
     options+=(
         -DPS2X_BUILD_RECOMP=OFF -DPS2X_BUILD_ANALYZER=OFF
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$root/tools/cmake/runtime-integration.cmake"
-        "-DSUIKODEN_GENERATED_DIR=$root/private/generated"
+        "-DSUIKODEN_GENERATED_DIR=$generated"
         "-DSUIKODEN_ELF=$root/private/game/SLUS_212.91"
         "-DSUIKODEN_REVISION=$revision"
         -DPS2X_ENABLE_AGRESSIVE_LOGS=OFF

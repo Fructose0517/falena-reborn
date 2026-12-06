@@ -418,4 +418,35 @@ void suikodenWindowFrameCap()
     }
     Sleep(DWORD(hundredNs / 10000));
 }
+#else
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <thread>
+
+uint64_t suikodenPgsTakenTick();                     // runtime/suikoden5_pgs.cpp
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
+
+// The same 240 FPS cap elsewhere (DEVLOG "Register locals on Linux": the window loop calls it on
+// every platform, and the Linux build stopped linking when it became Windows-only): sleep until
+// 1/240 s after the previous frame's start.
+void suikodenWindowFrameCap()
+{
+    suikodenLatencyNote('s', suikodenPgsTakenTick());
+    static const bool raylibCap = [] {
+        const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
+        return v && std::string(v) == "raylib";
+    }();
+    if (raylibCap)
+        return;
+    using clock = std::chrono::steady_clock;
+    constexpr auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / 240.0));
+    static clock::time_point next{};
+    const auto now = clock::now();
+    if (next == clock::time_point{} || now - next > period) // first frame, or a long frame: no catching up
+        next = now;
+    next += period;
+    if (next > now)
+        std::this_thread::sleep_until(next);
+}
 #endif

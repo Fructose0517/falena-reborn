@@ -240,9 +240,9 @@ def flush_code(mask: int) -> str:
     parts = []
     for r in range(1, 32):
         if mask >> r & 1:
-            parts.append(f"PS2_CG_LO(ctx, {r}) = gpr{r};")
+            parts.append(f"PS2_CG_SET_LO(ctx, {r}, gpr{r});")
         if mask >> (32 + r) & 1:
-            parts.append(f"PS2_CG_HI(ctx, {r}) = gprh{r};")
+            parts.append(f"PS2_CG_SET_HI(ctx, {r}, gprh{r});")
     return " ".join(parts)
 
 

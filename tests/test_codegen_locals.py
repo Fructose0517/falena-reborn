@@ -86,15 +86,15 @@ class CodegenLocalsTest(unittest.TestCase):
 
     def test_checkpoint_writes_back_only_when_it_returns(self):
         out, _ = rewrite(BODY)
-        self.assertIn("if (runtime->eeCheckpointDue()) { PS2_CG_LO(ctx, 2) = gpr2; PS2_CG_HI(ctx, 2) = gprh2; "
-                      "PS2_CG_LO(ctx, 4) = gpr4; return; }", out)
+        self.assertIn("if (runtime->eeCheckpointDue()) { PS2_CG_SET_LO(ctx, 2, gpr2); PS2_CG_SET_HI(ctx, 2, gprh2); "
+                      "PS2_CG_SET_LO(ctx, 4, gpr4); return; }", out)
         self.assertIn("            goto label_100000;\n", out)  # the loop itself writes nothing back
 
     def test_call_writes_back_what_changed(self):
         out, stats = rewrite(BODY)
-        self.assertIn("    PS2_CG_LO(ctx, 2) = gpr2; PS2_CG_HI(ctx, 2) = gprh2; PS2_CG_LO(ctx, 4) = gpr4; "
-                      "PS2_CG_LO(ctx, 31) = gpr31;\n    // 0x100010", out)
-        self.assertNotIn("PS2_CG_LO(ctx, 5) =", out)  # only read: never written back
+        self.assertIn("    PS2_CG_SET_LO(ctx, 2, gpr2); PS2_CG_SET_HI(ctx, 2, gprh2); PS2_CG_SET_LO(ctx, 4, gpr4); "
+                      "PS2_CG_SET_LO(ctx, 31, gpr31);\n    // 0x100010", out)
+        self.assertNotIn("PS2_CG_SET_LO(ctx, 5,", out)  # only read: never written back
         self.assertIn("SET_GPR_U64(ctx, 4, (uint64_t)GPR_U64(ctx, 16)", out)  # the delay slot, classic
         self.assertIn("const uint32_t jumpTarget = GPR_U32(ctx, 31);", out)  # the return, classic
         # nothing after the call reads a local: no reload, the goto stays plain
@@ -115,7 +115,7 @@ class CodegenLocalsTest(unittest.TestCase):
         out, _ = rewrite(body)
         self.assertIn("    gpr16 = PS2_CG_LO(ctx, 16); gpr17 = PS2_CG_LO(ctx, 17);\n", out)
         self.assertNotIn("gpr4 = PS2_CG_LO", out)  # written before it is read
-        self.assertTrue(out.endswith("    PS2_CG_LO(ctx, 4) = gpr4; PS2_CG_LO(ctx, 5) = gpr5;\n}\n"))
+        self.assertTrue(out.endswith("    PS2_CG_SET_LO(ctx, 4, gpr4); PS2_CG_SET_LO(ctx, 5, gpr5);\n}\n"))
 
     def test_goto_out_of_a_call_reloads_for_its_target(self):
         body = ("    // 0x100000: 0x0  jal\n"
@@ -140,7 +140,7 @@ class CodegenLocalsTest(unittest.TestCase):
                 "    {\n        ctx->pc = GPR_U32(ctx, 31);\n        return;\n    }\n")
         out, _ = rewrite(body)
         self.assertIn("    uint64_t gpr4 = PS2_CG_LO(ctx, 4);\n", out)
-        self.assertIn("PS2_CG_LO(ctx, 4) = gpr4;", out)
+        self.assertIn("PS2_CG_SET_LO(ctx, 4, gpr4);", out)
 
     def test_guest_calls_go_direct(self):
         out, stats = rewrite(BODY)
@@ -154,7 +154,7 @@ class CodegenLocalsTest(unittest.TestCase):
     def test_register_zero(self):
         out, _ = rewrite("    // 0x100000: 0x0  daddu $zero\n    SET_GPR_U64(ctx, 0, GPR_U64(ctx, 4) + READ64(4u));\n")
         self.assertIn("PS2_DISCARD( L_GPR_U64(4) + L_READ64(4u));", out)  # the load still happens
-        self.assertNotIn("PS2_CG_LO(ctx, 4) = gpr4", out)  # nothing written back
+        self.assertNotIn("PS2_CG_SET_LO(ctx, 4,", out)  # nothing written back
 
     def test_label_inside_a_block_keeps_the_function_classic(self):
         body = "    {\nlabel_100000:\n        SET_GPR_U32(ctx, 4, 1);\n    }\n"

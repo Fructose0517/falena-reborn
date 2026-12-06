@@ -1201,6 +1201,12 @@ static void suikodenCountFrames(uint64_t dispfb1)
     list(FILTER sources EXCLUDE REGEX "/src/runner/register_functions\\.cpp$")
     set_property(TARGET ps2EntryRunner PROPERTY SOURCES "${sources}")
     file(GLOB generated CONFIGURE_DEPENDS "${SUIKODEN_GENERATED_DIR}/*.cpp")
+    # GCC 13's tree-sink pass crashes (internal compiler error, segmentation fault) on some
+    # register-locals functions (code_00363100; DEVLOG "Register locals on Linux"). The pass only
+    # moves computations nearer their uses; off for the game target with GCC.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+        target_compile_options(ps2EntryRunner PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-fno-tree-sink>)
+    endif()
     target_sources(ps2EntryRunner PRIVATE ${generated}
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_overrides.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_diagnostics.cpp"

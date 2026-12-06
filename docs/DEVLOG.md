@@ -11990,3 +11990,40 @@ supersampling (before: at most x4), so x16 at High; Medium and Low as before. `S
 (debug) restores x4. README and the launcher's help no longer list the grass as a known glitch.
 Not checked by eye yet (the user's next session); weaker GPUs at High with interpolation, where the
 second x16 instance costs GPU time on every frame.
+
+## Register locals on Linux (2026-12-06)
+
+The register-locals code had only been checked with `g++ -fsyntax-only`. WSL now has GCC 13, CMake
+and Ninja; FFmpeg's development files were taken without root (`apt-get download` of the five
+`-dev` packages, unpacked into a private folder, their `.pc` files pointed at it and at the
+installed libraries). `tools/build-linux.sh` gained `--generated-dir` (as `build-windows.ps1
+-GeneratedDir`).
+
+Four findings, all fixed:
+- **GCC crashed** (internal compiler error, segmentation fault, in its `sink` pass) on
+  `code_00363100` of the locals tree; reproducible on the file alone, gone with `-fno-tree-sink`.
+  That pass only moves computations nearer their uses: off for `ps2EntryRunner` with GCC
+  (`tools/cmake/runtime-integration.cmake`).
+- **The Linux build did not link, on main too:** `suikodenWindowFrameCap` (the window's 240 Hz cap,
+  called on every platform) has been Windows-only since "Window thread: no busy wait"
+  (2026-12-03), after the Linux build was last checked. `runtime/suikoden5_profiler.cpp` now has a
+  portable version (`std::this_thread::sleep_until`).
+- **The locals build did not boot with GCC:** the game's IOP reset read an empty image name.
+  The classic tree built the same way booted (CD service loaded, 29.97 fps at the title), and the
+  locals tree did with `-fno-strict-aliasing`: the write-backs stored a `uint64_t` into the
+  `__m128i` register file through a cast (`PS2_CG_LO(ctx, n) = gpr`), undefined under C++ aliasing
+  rules, and GCC at -O2 dropped or moved such stores. MSVC did not, but nothing promised it. The
+  accessors now go through `std::memcpy` (`suikodenCgLoad` / `suikodenCgStore`,
+  `PS2_CG_SET_LO/HI` in the generated text; `runtime/suikoden5_cg.h`, `tools/codegen_locals.py`):
+  one move on every compiler. Fingerprint `240da9fac6b16612` -> `b413e1fe2dbbdf88` (regenerated tree
+  `private/cg-mc`).
+- **A clearer error:** "experimental CD service requires the supported reset image and ISO" now
+  names both (`tools/cmake/experimental-cdvd-service.cmake`): it showed the empty reset image.
+
+**Checked:** the Linux locals build boots (CPU renderer: WSL has no GPU Vulkan), loads
+`field-savepoint.state` made on Windows and runs 60 s in the field (25 flips/s on the CPU renderer,
+no errors). Windows build of the same tree: smoke test passed but the battle scene, whose victory
+camera faces another party member on some runs (PSNR 14.85 against the reference, also on the
+previous build: 1 of 3 runs, `smoke-battle-3504`; DEVLOG "Player smoke test" notes the same, 2407
+and 3350). Speed against the previous accessors, story Lordlake at 66%, alternated
+(`mcbench-*` 3507-3510): 57.2 / 57.0 against 57.6 / 56.9 flips/s, level.

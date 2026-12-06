@@ -18,6 +18,7 @@
 #include "runtime/ee_scheduler.h"
 
 #include <cstdint>
+#include <cstring>
 
 #if defined(_MSC_VER)
 #define SUIKODEN_CG_INLINE __forceinline
@@ -47,9 +48,24 @@
     } while (0)
 #define PS2_DISCARD(v) ((void)(v))
 
-// ctx->r[n] is a __m128i; its halves as two uint64_t.
-#define PS2_CG_LO(ctx_ptr, n) (reinterpret_cast<uint64_t *>(&(ctx_ptr)->r[n])[0])
-#define PS2_CG_HI(ctx_ptr, n) (reinterpret_cast<uint64_t *>(&(ctx_ptr)->r[n])[1])
+// ctx->r[n] is a __m128i; its halves as two uint64_t, through memcpy: a uint64_t store into the
+// __m128i object (the first version's reinterpret_cast) breaks C++ aliasing rules, and GCC at -O2
+// dropped such write-backs (the game did not boot on Linux; DEVLOG "Register locals on Linux").
+// memcpy of 8 bytes is one move on every compiler.
+static SUIKODEN_CG_INLINE uint64_t suikodenCgLoad(const R5900Context *ctx, int n, int half)
+{
+    uint64_t v;
+    std::memcpy(&v, reinterpret_cast<const char *>(&ctx->r[n]) + 8 * half, sizeof v);
+    return v;
+}
+static SUIKODEN_CG_INLINE void suikodenCgStore(R5900Context *ctx, int n, int half, uint64_t v)
+{
+    std::memcpy(reinterpret_cast<char *>(&ctx->r[n]) + 8 * half, &v, sizeof v);
+}
+#define PS2_CG_LO(ctx_ptr, n) suikodenCgLoad((ctx_ptr), (n), 0)
+#define PS2_CG_HI(ctx_ptr, n) suikodenCgLoad((ctx_ptr), (n), 1)
+#define PS2_CG_SET_LO(ctx_ptr, n, v) suikodenCgStore((ctx_ptr), (n), 0, (v))
+#define PS2_CG_SET_HI(ctx_ptr, n, v) suikodenCgStore((ctx_ptr), (n), 1, (v))
 
 // Loads as plain inline functions: the classic READn macros are [&] lambdas that evaluate their
 // address inside the lambda, which would capture the register locals by reference.
