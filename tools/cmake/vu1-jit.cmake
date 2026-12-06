@@ -11,15 +11,30 @@
 # suikoden_replace_once).
 option(SUIKODEN_VU1_JIT "Use the transformers-armada-recomp VU1 fast engine" ON)
 # The fast engine's native-code JIT: x86-64 (xbyak) on x86, AArch64 (xbyak_aarch64,
-# third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl) on Apple silicon and other ARM.
-# SUIKODEN_VU1_NATIVE_JIT=0 runs the engine's pre-decoded pair interpreter only (PS2X_VU1_JIT=0),
-# still much faster than the lean engine (SUIKODEN_VU1_JIT=OFF).
+# third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl) on Apple silicon (it uses MAP_JIT,
+# pthread_jit_write_protect_np and sys_icache_invalidate). Other ARM systems run the engine's
+# pre-decoded pair interpreter (PS2X_VU1_JIT=0), still much faster than the lean engine
+# (SUIKODEN_VU1_JIT=OFF). SUIKODEN_VU1_NATIVE_JIT=0 does that on x86-64 and Apple silicon too.
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
     set(suikoden_vu1_arm TRUE)
 else()
     set(suikoden_vu1_arm FALSE)
 endif()
-set(SUIKODEN_VU1_NATIVE_JIT 1 CACHE STRING "1: JIT in the VU1 fast engine, 0: pair interpreter only")
+if(suikoden_vu1_arm AND NOT APPLE)
+    set(suikoden_vu1_native_jit_default 0)
+else()
+    set(suikoden_vu1_native_jit_default 1)
+endif()
+set(SUIKODEN_VU1_NATIVE_JIT ${suikoden_vu1_native_jit_default} CACHE STRING "1: JIT in the VU1 fast engine, 0: pair interpreter only")
+if(suikoden_vu1_arm AND NOT APPLE AND SUIKODEN_VU1_NATIVE_JIT)
+    message(FATAL_ERROR "vu1-jit: the AArch64 JIT is Apple-only; use -DSUIKODEN_VU1_NATIVE_JIT=0 on this system")
+endif()
+# The AArch64 JIT: the text replacements below and the extra sources only exist when it is on.
+if(suikoden_vu1_arm AND APPLE AND SUIKODEN_VU1_NATIVE_JIT)
+    set(suikoden_vu1_a64 TRUE)
+else()
+    set(suikoden_vu1_a64 FALSE)
+endif()
 
 # Replaces `from` by `to` once in the variable named by `var`; fails the configure when `from` is gone.
 function(suikoden_vu1_a64_replace var from to)
@@ -42,7 +57,10 @@ function(suikoden_apply_vu1_jit runtime_root)
         src/lib/vu/ps2_vu1_upper.cpp)
     file(SHA256 "${patch}" patch_hash)
     set(stamp "${work}/applied.sha256")
-    set(inputs_hash "${patch_hash}:a64-4")
+    set(inputs_hash "${patch_hash}")
+    if(suikoden_vu1_a64)
+        string(APPEND inputs_hash ":a64-4")
+    endif()
     foreach(f IN LISTS files)
         file(SHA256 "${runtime_root}/${f}" h)
         string(APPEND inputs_hash ":${h}")
@@ -64,7 +82,8 @@ function(suikoden_apply_vu1_jit runtime_root)
         if(NOT rc EQUAL 0)
             message(FATAL_ERROR "vu1-jit: patch no longer applies to upstream VU1 sources:\n${err}")
         endif()
-        # AArch64 hooks in the patched fast engine (inactive unless PS2X_VU1_A64 is defined).
+        if(suikoden_vu1_a64)
+        # AArch64 hooks in the patched fast engine.
         set(fast "${work}/ps2xRuntime/src/lib/vu/ps2_vu1_fast.cpp")
         file(READ "${fast}" fast_text)
         suikoden_vu1_a64_replace(fast_text
@@ -84,13 +103,16 @@ function(suikoden_apply_vu1_jit runtime_root)
             "#include \"ps2_vu1_jit.inl\"\n"
             "#if PS2X_VU1_A64\n#include \"ps2_vu1_jit_a64.inl\"\n#else\n#include \"ps2_vu1_jit.inl\"\n#endif\n")
         file(WRITE "${fast}" "${fast_text}")
+        endif()
         file(WRITE "${stamp}" "${inputs_hash}")
     endif()
-    file(COPY_FILE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl"
-        "${work}/ps2xRuntime/src/lib/vu/ps2_vu1_jit_a64.inl" ONLY_IF_DIFFERENT)
+    if(suikoden_vu1_a64)
+        file(COPY_FILE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl"
+            "${work}/ps2xRuntime/src/lib/vu/ps2_vu1_jit_a64.inl" ONLY_IF_DIFFERENT)
+    endif()
 
     include(FetchContent)
-    if(suikoden_vu1_arm AND SUIKODEN_VU1_NATIVE_JIT)
+    if(suikoden_vu1_a64)
         # xbyak_aarch64 (AArch64 assembler, Apache-2.0), pinned.
         FetchContent_Declare(suikoden_xbyak_aarch64
             GIT_REPOSITORY https://github.com/fujitsu/xbyak_aarch64.git
@@ -115,11 +137,7 @@ function(suikoden_apply_vu1_jit runtime_root)
             FetchContent_Populate(suikoden_xbyak)
         endif()
         set(suikoden_jit_include "${suikoden_xbyak_SOURCE_DIR}")
-        if(suikoden_vu1_arm)
-            set(suikoden_jit_defs "PS2X_VU1_JIT=0")
-        else()
-            set(suikoden_jit_defs "PS2X_VU1_JIT=1")
-        endif()
+        set(suikoden_jit_defs "PS2X_VU1_JIT=${SUIKODEN_VU1_NATIVE_JIT}")
     endif()
 
     set(vu "${work}/ps2xRuntime/src/lib/vu")
