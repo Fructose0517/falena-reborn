@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Linux counterpart of tools/build-windows.ps1: builds the recompiler tools (--stage tools) or the
-# game (--stage runtime, the default) from external/PS2Recomp with GCC or Clang and Ninja.
+# Linux and macOS counterpart of tools/build-windows.ps1: builds the recompiler tools (--stage tools)
+# or the game (--stage runtime, the default) from external/PS2Recomp with GCC or Clang and Ninja.
 #
 #   tools/build-linux.sh --stage tools
 #   tools/build-linux.sh [--jobs N] [--dev] [--lto] [--build-root DIR]
@@ -15,12 +15,17 @@
 #                          read from the generated-ovl folder beside it), e.g. an A/B copy made by
 #                          tools/codegen_locals.py; use it with its own --build-root
 #
-# The game is written to <build-root>/linux-runtime/ps2xRuntime/FalenaReborn.
+# The game is written to <build-root>/<platform>-runtime/ps2xRuntime/FalenaReborn (platform: linux
+# or macos).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+case "$(uname -s)" in
+    Darwin) platform=macos; platform_name="macOS $(uname -m)" ;;
+    *) platform=linux; platform_name="Linux $(uname -m)" ;;
+esac
 stage=runtime
-jobs="$(nproc 2>/dev/null || echo 2)"
+jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
 dev=OFF
 lto=OFF
 build_root="$root/build"
@@ -54,7 +59,7 @@ for tool in cmake ninja; do
     command -v "$tool" >/dev/null || { echo "$tool was not found; install it first." >&2; exit 1; }
 done
 
-build="$build_root/linux-$stage"
+build="$build_root/$platform-$stage"
 options=(
     -S "$source" -B "$build" -G Ninja
     -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -83,11 +88,12 @@ else
         "-DPS2X_ENABLE_DEBUG_UI=$dev"
         -DFALENA_DEBUG_KEYS=OFF
         "-DSUIKODEN_RUNTIME_LTO=$lto"
-        -DSUIKODEN_PGO=off
+        "-DSUIKODEN_PGO=${SUIKODEN_PGO:-off}"
+        "-DSUIKODEN_PGO_PGD=${SUIKODEN_PGO_PGD:-}"
     )
     targets=(ps2EntryRunner)
 fi
 cmake "${options[@]}"
 cmake --build "$build" --target "${targets[@]}" --parallel "$jobs"
-echo "Built $stage for Linux x64. A successful build does not establish game compatibility."
+echo "Built $stage for $platform_name. A successful build does not establish game compatibility."
 echo "Build directory: $build"

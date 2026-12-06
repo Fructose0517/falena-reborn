@@ -18,7 +18,7 @@
 
 #include <cmath>
 #include <algorithm>
-#include <emmintrin.h>
+#include "suikoden5_simd.h"
 #include <cstdint>
 #include <cstring>
 #include <limits>

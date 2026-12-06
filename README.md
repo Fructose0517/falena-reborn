@@ -1,6 +1,6 @@
 # Falena Reborn
 
-**Suikoden V, rebuilt as a native Windows and Linux game from your own disc.**
+**Suikoden V, rebuilt as a native Windows, Linux and macOS game from your own disc.**
 
 <p align="center">
   <a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
@@ -152,6 +152,26 @@ that does nothing on Linux has no gamepad mapping: put its line from
 `gamecontrollerdb.txt`) in that folder as `gamecontrollerdb.txt`; Steam's controller settings also
 reach the game. The Linux
 build is newer and less tested than the Windows one: please report what you find.
+
+### On macOS (Apple silicon, experimental)
+
+The Linux build scripts also run on an arm64 Mac. The game's x86 SSE code goes through
+[sse2neon](https://github.com/DLTcollab/sse2neon), the VU1 fast engine compiles its microcode to AArch64
+with its own JIT (`third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl`; `PS2X_VU1_JIT=0` at run time falls back to
+the pair interpreter), and the GPU renderer reaches the GPU
+through MoltenVK. Install the tools, then
+from a clone:
+
+```bash
+brew install cmake ninja pkgconf python ffmpeg molten-vk vulkan-loader
+./setup.sh --iso "path/to/Suikoden V (USA).iso"
+./play.sh
+```
+
+Settings, HD textures and voices live in `~/Library/Application Support/Falena-Reborn`, game logs in
+`logs/`. Not available on macOS: the read-aloud preview and the GPU-memory picture sharing
+(macOS OpenGL has no external memory, so each picture goes through host memory).
+Tested on an M3 Max (macOS, MoltenVK): the game builds, boots and runs through the GPU renderer. Later chapters and performance are untested: please report what you find.
 
 ## Playing
 
