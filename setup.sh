@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Builds Suikoden V for Linux from your own US disc image (SLUS-21291): the Linux counterpart of
+# Builds Suikoden V for Linux or macOS (Apple silicon) from your own US disc image (SLUS-21291): the Linux counterpart of
 # setup.ps1. Run it again at any time: finished steps are kept, so an interrupted setup carries on.
 #
 #   ./setup.sh --iso "path/to/Suikoden V (USA).iso"
 #   ./play.sh
 #
 # 1. Checks what the build needs (Git, Python 3.11+, CMake, Ninja, a C++20 compiler, pkg-config,
-#    and the FFmpeg and X11/OpenGL development files) and prints the package names for your
-#    distribution when something is missing. It installs nothing itself.
+#    and the FFmpeg development files, plus X11/OpenGL on Linux or MoltenVK on macOS) and prints the
+#    package names for your system when something is missing. It installs nothing itself.
 # 2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and the
 #    GPU renderer, builds the recompiler, checks the disc is the US release, extracts it, recompiles
 #    the game's code from the shipped address lists (address-lists/) and builds FalenaReborn.
@@ -23,13 +23,15 @@
 #
 # Everything made from your disc stays on this PC (private/, build/; both git-ignored). Never share
 # or upload them. Your settings, HD textures and voices go to ~/.local/share/Falena-Reborn
-# ($XDG_DATA_HOME/Falena-Reborn).
+# ($XDG_DATA_HOME/Falena-Reborn) on Linux, ~/Library/Application Support/Falena-Reborn on macOS.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$root"
 iso="" card="" hd_pack="" jp_iso="" check_only=0
-jobs=$(( $(nproc 2>/dev/null || echo 4) - 2 )); (( jobs >= 1 )) || jobs=1
+ncpu="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+jobs=$(( ncpu - 2 )); (( jobs >= 1 )) || jobs=1
+case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --iso) iso="$2"; shift 2 ;;
@@ -73,13 +75,25 @@ for c in g++ clang++; do command -v "$c" >/dev/null && { compiler="$c"; break; }
 python="$(find_python || true)"
 [[ -n "$python" ]] || missing+=("Python 3.11 or newer (with venv)")
 if command -v pkg-config >/dev/null; then
-    for module in libavcodec libavformat libavutil libswresample libswscale x11 xrandr xinerama xcursor xi gl; do
+    modules="libavcodec libavformat libavutil libswresample libswscale"
+    [[ $platform == linux ]] && modules+=" x11 xrandr xinerama xcursor xi gl"
+    for module in $modules; do
         pkg-config --exists "$module" || missing+=("$module (development files)")
     done
+fi
+if [[ $platform == macos ]]; then
+    [[ "$(uname -m)" == arm64 ]] || missing+=("an Apple silicon Mac (this port builds for arm64 only)")
+    xcode-select -p >/dev/null 2>&1 || missing+=("the Xcode command line tools (xcode-select --install)")
+    brew_lib="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib"
+    [[ -e "$brew_lib/libvulkan.1.dylib" ]] || missing+=("the Vulkan loader (brew install vulkan-loader)")
+    [[ -e "$brew_lib/libMoltenVK.dylib" ]] || missing+=("MoltenVK (brew install molten-vk)")
 fi
 if ((${#missing[@]})); then
     echo "Missing:"
     printf '  - %s\n' "${missing[@]}"
+    if [[ $platform == macos ]]; then
+        echo "On macOS (Homebrew): brew install cmake ninja pkgconf python ffmpeg molten-vk vulkan-loader"
+    else
     . /etc/os-release 2>/dev/null || true
     case " ${ID:-} ${ID_LIKE:-} " in
         *" fedora "*|*" rhel "*)
@@ -96,6 +110,7 @@ if ((${#missing[@]})); then
         *)
             echo "Install them with your distribution's package manager." ;;
     esac
+    fi
     ((check_only)) && exit 2
     fail "Install them, then run ./setup.sh again."
 fi
@@ -159,7 +174,7 @@ cp -f "$lists"/overlays/*.csv private/overlays/ranges/
 step "Fetching the recompiler and the GPU renderer"
 run "Fetching the sources" "$venv_python" tools/project.py bootstrap
 
-tools="$root/build/linux-tools"
+tools="$root/build/$platform-tools"
 # Recompiled code from another PS2Recomp revision (ps2recomp-revision.txt moved; bootstrap has just
 # moved the checkout): its recompiler and code are from the old revision, and the game build refuses
 # that code. Rebuild the recompiler, then recompile below (as setup.ps1 does).
@@ -227,7 +242,11 @@ if [[ ! -f private/iop/CDVDFSV.IRX ]]; then
     run "Extracting the CD driver" "$venv_python" tools/project.py extract-iop-cdvdfsv
 fi
 # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
-data_dir="${FALENA_SETUP_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/Falena-Reborn}"
+if [[ $platform == macos ]]; then
+    data_dir="${FALENA_SETUP_DATA_DIR:-$HOME/Library/Application Support/Falena-Reborn}"
+else
+    data_dir="${FALENA_SETUP_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/Falena-Reborn}"
+fi
 if [[ -n "$hd_pack" ]]; then
     pack_dir="$data_dir/textures/SLUS-21291/replacements"
     if [[ -z "$(find "$pack_dir" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]]; then

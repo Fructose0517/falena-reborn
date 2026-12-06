@@ -394,7 +394,7 @@ bool g_suikodenVu1Translated = [] {
     if(NOT DEFINED previous_header OR NOT previous_header STREQUAL vu1_header)
         file(WRITE "${header_output}" "${vu1_header}")
     endif()
-    set(project_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/..")
+    set(project_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../..")
     set(upper_table "${project_root}/private/generated/vu1/suikoden_vu1_upper_table.cpp")
     if(EXISTS "${upper_table}")
         target_sources(ps2_runtime PRIVATE "${upper_table}")
