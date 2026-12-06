@@ -1,4 +1,4 @@
-// Game-specific runtime bindings for the verified US SLUS_212.91 ELF.
+// Game-specific runtime bindings. Addresses in comments refer to the US SLUS_212.91 ELF.
 //
 // The analyzer identifies sceSifStopModule and sceSifUnloadModule in this ELF,
 // but the pinned runtime has no handlers under those SCE names, so the guest
@@ -8,6 +8,7 @@
 // driver). Module loading is already handled by runtime bindings; these route
 // stop/unload to the same runtime module state instead of an absent RPC server.
 
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
@@ -68,8 +69,8 @@ uint32_t suikodenFadeOutStart(uint8_t *rdram)
     if (!on)
         return 0u;
     uint32_t level = 0, step = 0;
-    std::memcpy(&level, rdram + 0x799348u, 4);
-    std::memcpy(&step, rdram + 0x799358u, 4);
+    std::memcpy(&level, rdram + s5disc::A(0x799348u), 4);
+    std::memcpy(&step, rdram + s5disc::A(0x799358u), 4);
     const bool stepPositive = (step & 0x80000000u) == 0u && (step & 0x7FFFFFFFu) != 0u;
     return level == 0x437F0000u && stepPositive ? 0x437F0000u : 0u;
 }
@@ -80,8 +81,8 @@ int g_suikodenWidescreen = [] { const char *v = suikodenSwitch(suikoden_switch::
 
 namespace
 {
-    constexpr uint32_t kSceSifStopModule = 0x001F7DB0u;
-    constexpr uint32_t kSceSifUnloadModule = 0x001F7FB8u;
+    constexpr uint32_t kSceSifStopModule = s5disc::A(0x001F7DB0u);
+    constexpr uint32_t kSceSifUnloadModule = s5disc::A(0x001F7FB8u);
     constexpr int32_t kUnknownModule = -202; // KE_UNKNOWN_MODULE
 
     std::mutex g_stoppedMutex;
@@ -126,7 +127,7 @@ namespace
     // code, frees never reached the allocator, so the CRI PS2RNA buffer leaked
     // when the game stopped and reloaded CRI_ADXI.IRX, and the next
     // sceSifAllocIopHeap(0x41040) failed ("E01112903" at 0x002BCC08).
-    constexpr uint32_t kSceSifFreeIopHeap = 0x001F7608u;
+    constexpr uint32_t kSceSifFreeIopHeap = s5disc::A(0x001F7608u);
 
     void sceSifFreeIopHeapOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -138,7 +139,7 @@ namespace
     // (return mp->sys->isEnd). The runtime's MPEG HLE never sets that internal
     // flag, so the boat-scene movie loop never left MOV1_01.PSS and showed black
     // (private/attempts/mpeg-nodata-202). Route it to the HLE implementation.
-    constexpr uint32_t kSceMpegIsEnd = 0x00202968u;
+    constexpr uint32_t kSceMpegIsEnd = s5disc::A(0x00202968u);
 
     void sceMpegIsEndOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
@@ -160,10 +161,10 @@ namespace
     // +0x0C dependency number, +0x10 guest address of two 0x80-byte halves.
     // Half: +0x00 state, +0x02 data length, +0x03 profile length,
     // +0x04 valid flag, +0x1C data then profile, +0x7C sequence (newest wins).
-    constexpr uint32_t kPad2LinkDriver = 0x00207870u;
-    constexpr uint32_t kPad2GetSide = 0x002078C8u;
-    constexpr uint32_t kPad2GetSideForProfile = 0x00207930u;
-    constexpr uint32_t kPad2SocketTable = 0x006FA200u;
+    constexpr uint32_t kPad2LinkDriver = s5disc::A(0x00207870u);
+    constexpr uint32_t kPad2GetSide = s5disc::A(0x002078C8u);
+    constexpr uint32_t kPad2GetSideForProfile = s5disc::A(0x00207930u);
+    constexpr uint32_t kPad2SocketTable = s5disc::A(0x006FA200u);
     constexpr uint32_t kPad2SocketStride = 0x334u;
     constexpr int kPad2Sockets = 16;
     constexpr uint8_t kPad2StateConnected = 1u; // the game waits for GetState() == 1
@@ -280,7 +281,7 @@ namespace
     // 0x2317C0 waits until that many VBlanks have passed) and, through 0x1C3770, as
     // a byte at gp+0x3BE8 (the VBlank handler 0x1C3500 swaps buffers only after that
     // many VBlanks). The game sets 2 (30 fps). Opt-in SUIKODEN_FPS60=1 turns 2 into 1.
-    constexpr uint32_t kSetFrameInterval = 0x002318A0u;
+    constexpr uint32_t kSetFrameInterval = s5disc::A(0x002318A0u);
 
     bool fps60Enabled()
     {
@@ -294,30 +295,30 @@ namespace
         if (interval == 2u)
             interval = 1u;
         const uint32_t gp = getRegU32(ctx, 28);
-        writeGuest32(rdram, gp + 0x3EB8u, interval);
-        *guestPtr(rdram, gp + 0x3BE8u) = static_cast<uint8_t>(interval);
+        writeGuest32(rdram, gp + s5disc::G(0x3EB8u), interval);
+        *guestPtr(rdram, gp + s5disc::G(0x3BE8u)) = static_cast<uint8_t>(interval);
         ctx->pc = getRegU32(ctx, 31);
     }
 
     // 0x229CC0 returns the VBlank counter (gp+0x3E7C); the main loop calls it while
     // it waits out the interval. With SUIKODEN_FPS60=1 it also turns an interval of 2
     // that is already in memory (a save state made at 30 fps) into 1.
-    constexpr uint32_t kVBlankCount = 0x00229CC0u;
+    constexpr uint32_t kVBlankCount = s5disc::A(0x00229CC0u);
 
     void vblankCountOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
     {
         const uint32_t gp = getRegU32(ctx, 28);
-        if (readGuest32(rdram, gp + 0x3EB8u) == 2u)
+        if (readGuest32(rdram, gp + s5disc::G(0x3EB8u)) == 2u)
         {
-            writeGuest32(rdram, gp + 0x3EB8u, 1u);
-            *guestPtr(rdram, gp + 0x3BE8u) = 1u;
+            writeGuest32(rdram, gp + s5disc::G(0x3EB8u), 1u);
+            *guestPtr(rdram, gp + s5disc::G(0x3BE8u)) = 1u;
         }
         // Pad auto-repeat (DEVLOG "60 fps mode: game speed checked"): the pad routine 0x23A0D0
         // counts updates since the last repeat (pad + 0x111) against a delay table at
         // gp - 0x77F8: 15, 8, 4, 2 updates, shorter the longer the button is held. At one
         // update per VBlank those delays are half as long, so menus scrolled twice as fast;
         // doubled here (only this routine reads the table).
-        uint8_t *repeat = guestPtr(rdram, gp - 0x77F8u);
+        uint8_t *repeat = guestPtr(rdram, gp + s5disc::G(-0x77F8u));
         if (repeat[0] == 15u && repeat[1] == 8u && repeat[2] == 4u && repeat[3] == 2u)
         {
             repeat[0] = 30u;
@@ -325,7 +326,7 @@ namespace
             repeat[2] = 8u;
             repeat[3] = 4u;
         }
-        setReturnS32(ctx, static_cast<int32_t>(readGuest32(rdram, gp + 0x3E7Cu)));
+        setReturnS32(ctx, static_cast<int32_t>(readGuest32(rdram, gp + s5disc::G(0x3E7Cu))));
         ctx->pc = getRegU32(ctx, 31);
     }
 
@@ -338,8 +339,8 @@ namespace
     // 0x21F720 ends in a tail jump to 0x176128, which the translator emits as a direct C++ call
     // (not through the function table), so it gets the same treatment at its own entry (it
     // passes f12 through untouched). Seen in the opening's cutscenes, caller 0x228A70.
-    constexpr uint32_t kAnimAddTime = 0x00176128u, kAnimAddTimeEnd = 0x001764A8u;
-    constexpr uint32_t kAnimTailAddTime = 0x0021F720u;
+    constexpr uint32_t kAnimAddTime = s5disc::A(0x00176128u), kAnimAddTimeEnd = s5disc::A(0x001764A8u);
+    constexpr uint32_t kAnimTailAddTime = s5disc::A(0x0021F720u);
     PS2Runtime::RecompiledFunction g_animAddTimeOriginal = nullptr;
     PS2Runtime::RecompiledFunction g_animTailAddTimeOriginal = nullptr;
 
@@ -354,12 +355,12 @@ namespace
         const uint64_t seen = g_suikodenBattleFlip.load(std::memory_order_relaxed);
         return seen != 0u && g_suikodenFlipCount.load(std::memory_order_relaxed) < seen + 30u;
     }
-    constexpr uint32_t kFrameTimeGetter = 0x002318C0u;
+    constexpr uint32_t kFrameTimeGetter = s5disc::A(0x002318C0u);
     void frameTimeGetterOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
     {
         float dt = 1.0f / 30.0f;
-        if (rdram[0x923196u] == 0u)
-            std::memcpy(&dt, rdram + getRegU32(ctx, 28) + 0x3EC8u, sizeof(dt));
+        if (rdram[s5disc::A(0x923196u)] == 0u)
+            std::memcpy(&dt, rdram + getRegU32(ctx, 28) + s5disc::G(0x3EC8u), sizeof(dt));
         if (inBattleNow())
         {
             const int speed = suikodenBattleSpeed();
@@ -397,7 +398,7 @@ namespace
     // Diagnosis (SUIKODEN_NO_FRUSTUM_CULL=1): the per-object frustum test 0x1B8660 (bounding
     // sphere against the six camera planes at camera+0x94; 0 outside, 1 crossing, 2 inside)
     // reports every object as crossing, so nothing is culled by it and VU1 clips.
-    constexpr uint32_t kFrustumTest = 0x001B8660u;
+    constexpr uint32_t kFrustumTest = s5disc::A(0x001B8660u);
 
     void frustumTestOverride(uint8_t *, R5900Context *ctx, PS2Runtime *)
     {
@@ -411,9 +412,9 @@ namespace
     // the BGM bar at its lowest, movies and their voices were silent (as on a PS2). Movies now get
     // the default level (6: MVOL 0x2FFF) whatever the BGM bar says; every other caller of the
     // getter sees the real values. SUIKODEN_MOVIE_VOLUME_FIX=0 keeps the game's behaviour.
-    constexpr uint32_t kOptionGetter = 0x003D4080u;
-    constexpr uint32_t kOptionValues = 0x00A49170u;
-    constexpr uint32_t kMovieVolumeReturn = 0x002ED120u; // after jal 0x3D4080 with a0 = 2 in 0x2ED060
+    constexpr uint32_t kOptionGetter = s5disc::A(0x003D4080u);
+    constexpr uint32_t kOptionValues = s5disc::A(0x00A49170u);
+    constexpr uint32_t kMovieVolumeReturn = s5disc::A(0x002ED120u); // after jal 0x3D4080 with a0 = 2 in 0x2ED060
     constexpr uint32_t kDefaultBgmLevel = 6u;
 
     void optionGetterOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
@@ -431,7 +432,7 @@ namespace
     // sections. The US build hard-codes 0 (English); the executable also holds French (1),
     // Italian (2), German (3) and Spanish (4) system texts, while the event files' other
     // language sections are placeholders ("Nothing!! F"). Experimental: SUIKODEN_TEXT_LANGUAGE=N.
-    constexpr uint32_t kLanguage = 0x0036D410u;
+    constexpr uint32_t kLanguage = s5disc::A(0x0036D410u);
     int32_t g_textLanguage = 0;
 
     void languageOverride(uint8_t *, R5900Context *ctx, PS2Runtime *)
@@ -444,7 +445,7 @@ namespace
     // 0x23D808) once per pass, before the loop switches on its state. Return to title goes
     // straight to the title there (runtime/suikoden5_options_page.cpp, suikodenTitleAtLoopTop);
     // in development builds the debug room switches there too (runtime/suikoden5_turbo.cpp).
-    constexpr uint32_t kSleepTicks = 0x00229BD0u, kMainLoopTopReturn = 0x0023D808u;
+    constexpr uint32_t kSleepTicks = s5disc::A(0x00229BD0u), kMainLoopTopReturn = s5disc::A(0x0023D808u);
     PS2Runtime::RecompiledFunction g_sleepTicksOriginal = nullptr;
 
     void sleepTicksOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -512,9 +513,9 @@ namespace
         const char *sdRemote = suikodenSwitch(suikoden_switch::SPU2_SDREMOTE);
         if (!ps2x::iop::detail::suikodenSpu2Enabled() || (sdRemote && sdRemote[0] == '0'))
         {
-            runtime.replaceFunction(0x00433CA0u, &ps2_stubs::sceSdRemoteInit);
-            runtime.replaceFunction(0x00433D50u, &ps2_stubs::sceSdTransToIOP);
-            runtime.replaceFunction(0x00433DF8u, &ps2_stubs::sceSdRemote);
+            runtime.replaceFunction(s5disc::A(0x00433CA0u), &ps2_stubs::sceSdRemoteInit);
+            runtime.replaceFunction(s5disc::A(0x00433D50u), &ps2_stubs::sceSdTransToIOP);
+            runtime.replaceFunction(s5disc::A(0x00433DF8u), &ps2_stubs::sceSdRemote);
         }
     }
 }
@@ -548,4 +549,4 @@ void suikoden5OverridesLoad(ps2x::StateReader &in)
 }
 
 PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) loadfile, IOP heap and libpad2",
-                           "SLUS_212.91", 0x00100008u, 0u, &applySuikoden5Overrides)
+                           s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applySuikoden5Overrides)

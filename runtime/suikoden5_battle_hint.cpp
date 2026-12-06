@@ -8,6 +8,7 @@
 // runs a helper over the rows (window arrays, highlight arrays, count, ...). The wrapper
 // (suikodenBattleMenuWrap, returned by the overlay lookup) runs the original, then the same helper
 // over our own row (count 1). SUIKODEN_BATTLE_UI_LOG=1 also logs widget creation (diagnosis).
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
@@ -26,10 +27,10 @@ extern std::atomic<uint64_t> g_suikodenBattleFlip; // runtime/suikoden5_overlays
 
 namespace
 {
-    constexpr uint32_t kAttachText = 0x00263E00u;   // (node, text object)
-    constexpr uint32_t kAttachSprite = 0x00263D50u; // (node, sprite)
-    constexpr uint32_t kSetText = 0x00234EA0u;      // (text object, char *)
-    constexpr uint32_t kNewSprite = 0x002280C0u;    // ($f12 w, $f13 h, texture, name, 0, layer)
+    constexpr uint32_t kAttachText = s5disc::A(0x00263E00u);   // (node, text object)
+    constexpr uint32_t kAttachSprite = s5disc::A(0x00263D50u); // (node, sprite)
+    constexpr uint32_t kSetText = s5disc::A(0x00234EA0u);      // (text object, char *)
+    constexpr uint32_t kNewSprite = s5disc::A(0x002280C0u);    // ($f12 w, $f13 h, texture, name, 0, layer)
     PS2Runtime::RecompiledFunction g_attachText = nullptr, g_attachSprite = nullptr, g_setText = nullptr, g_newSprite = nullptr;
 
     uint32_t read32(uint8_t *rdram, uint32_t a)
@@ -141,22 +142,22 @@ extern std::atomic<uint64_t> g_suikodenFlipCount;
 
 namespace
 {
-    constexpr uint32_t kMenuController = 0x00AA3A10u;
+    constexpr uint32_t kMenuController = s5disc::A(0x00AA3A10u);
     // Overlay helpers (window = element list; arrays of window pointers; count).
-    constexpr uint32_t kNewWindow = 0x00A58CD0u;   // (slots) -> window
-    constexpr uint32_t kTemplate = 0x00A59730u;    // (a, b): select element templates
-    constexpr uint32_t kAddSprites = 0x00A59290u;  // (window)
-    constexpr uint32_t kSetupFirst = 0x00A598A0u;  // (window elements, a, total width, -1)
-    constexpr uint32_t kTextTemplate = 0x00A5A2A0u; // (descriptor)
-    constexpr uint32_t kAddText = 0x00A59580u;     // (window, char *, style)
-    constexpr uint32_t kRowEnabled = 0x00A5BE60u;  // (window, enabled, 0)
-    constexpr uint32_t kSlide = 0x00A59020u;       // (window, x0, y0, x1, y1)
-    constexpr uint32_t kRowTextDescriptor = 0x00AE18A0u;
-    constexpr uint32_t kDestroy = 0x00A5B100u;     // cmd 2
-    constexpr uint32_t kUpdate = 0x00A5B050u;      // cmd 3 (per frame)
-    constexpr uint32_t kSlideIn = 0x00A5B420u;     // cmd 4 (rows, hls, count, 900)
-    constexpr uint32_t kSlideOut = 0x00A5B5D0u;    // cmd 5 (rows, hls, count, 900)
-    constexpr uint32_t kClearText = 0x00235AE0u, kSetText2 = 0x00234EA0u;
+    constexpr uint32_t kNewWindow = s5disc::A(0x00A58CD0u);   // (slots) -> window
+    constexpr uint32_t kTemplate = s5disc::A(0x00A59730u);    // (a, b): select element templates
+    constexpr uint32_t kAddSprites = s5disc::A(0x00A59290u);  // (window)
+    constexpr uint32_t kSetupFirst = s5disc::A(0x00A598A0u);  // (window elements, a, total width, -1)
+    constexpr uint32_t kTextTemplate = s5disc::A(0x00A5A2A0u); // (descriptor)
+    constexpr uint32_t kAddText = s5disc::A(0x00A59580u);     // (window, char *, style)
+    constexpr uint32_t kRowEnabled = s5disc::A(0x00A5BE60u);  // (window, enabled, 0)
+    constexpr uint32_t kSlide = s5disc::A(0x00A59020u);       // (window, x0, y0, x1, y1)
+    constexpr uint32_t kRowTextDescriptor = s5disc::A(0x00AE18A0u);
+    constexpr uint32_t kDestroy = s5disc::A(0x00A5B100u);     // cmd 2
+    constexpr uint32_t kUpdate = s5disc::A(0x00A5B050u);      // cmd 3 (per frame)
+    constexpr uint32_t kSlideIn = s5disc::A(0x00A5B420u);     // cmd 4 (rows, hls, count, 900)
+    constexpr uint32_t kSlideOut = s5disc::A(0x00A5B5D0u);    // cmd 5 (rows, hls, count, 900)
+    constexpr uint32_t kClearText = s5disc::A(0x00235AE0u), kSetText2 = s5disc::A(0x00234EA0u);
 
     enum class Menu
     {
@@ -187,7 +188,7 @@ namespace
             PS2Runtime::RecompiledFunction fn = runtime->lookupFunction(address);
             if (!fn)
                 return 0;
-            constexpr uint32_t kReturn = 0x00100008u;
+            constexpr uint32_t kReturn = s5disc::A(0x00100008u);
             R5900Context c = *ctx;
             SET_GPR_U32(&c, 4, a0);
             SET_GPR_U32(&c, 5, a1);
@@ -257,9 +258,9 @@ namespace
     // left part (suikodenBattleHintIcon).
     constexpr uint32_t kHintX = 470u, kHintY = 366u; // clear of the Item screen description bar (y ~413, hint7)
     constexpr uint32_t kHintW = 210u;                     // past x 640
-    constexpr uint32_t kNameTextDescriptor = 0x00AE1300u; // the HP boxes' name text (x 10, y 6)
-    constexpr uint32_t kTemplateList = 0x00A59720u;       // (pieces, count): own element template
-    constexpr uint32_t kAddTextLeft = 0x00A59600u;        // (window, char *): style 0, as HP names
+    constexpr uint32_t kNameTextDescriptor = s5disc::A(0x00AE1300u); // the HP boxes' name text (x 10, y 6)
+    constexpr uint32_t kTemplateList = s5disc::A(0x00A59720u);       // (pieces, count): own element template
+    constexpr uint32_t kAddTextLeft = s5disc::A(0x00A59600u);        // (window, char *): style 0, as HP names
     constexpr uint32_t kWindows = 1u;                     // one row (+ its highlight)
     constexpr int16_t kIconRoom = 44;                     // text from x 54: after the widest icon (Shift)
     constexpr int16_t kTemplateCornerX = 110;             // templates 0 and 5: brackets at x 110
@@ -274,7 +275,7 @@ namespace
             return 0u;
         call(kTemplate, tmpl, tex);
         const uint32_t gp = getRegU32(call.ctx, 28);
-        const uint32_t src = read32(call.rdram, gp + 0x4C20u), count = std::min<uint32_t>(read32(call.rdram, gp + 0x4C24u), 6u);
+        const uint32_t src = read32(call.rdram, gp + s5disc::G(0x4C20u)), count = std::min<uint32_t>(read32(call.rdram, gp + s5disc::G(0x4C24u)), 6u);
         uint8_t *dst = call.rdram + (pieces & 0x01FFFFFFu);
         std::memcpy(dst, call.rdram + (src & 0x01FFFFFFu), count * 0x1Cu);
         std::vector<bool> bracket(count);
@@ -461,7 +462,7 @@ namespace
             const uint32_t ra = getRegU32(ctx, 31);
             const uint32_t a[5] = {getRegU32(ctx, 4), getRegU32(ctx, 5), getRegU32(ctx, 6), getRegU32(ctx, 7), getRegU32(ctx, 8)};
             std::fprintf(stderr, "[UITRACE] %08X(%08X, %08X, %08X, %08X, %08X) ra %08X colour %08X %08X\n", Address, a[0], a[1], a[2],
-                         a[3], a[4], ra, read32(rdram, getRegU32(ctx, 28) + 0x28B4u), read32(rdram, getRegU32(ctx, 28) + 0x28B8u));
+                         a[3], a[4], ra, read32(rdram, getRegU32(ctx, 28) + s5disc::G(0x28B4u)), read32(rdram, getRegU32(ctx, 28) + s5disc::G(0x28B8u)));
             original(rdram, ctx, runtime);
             for (int resumes = 0; ctx->pc != ra && resumes < 10000; ++resumes)
             {
@@ -470,7 +471,7 @@ namespace
                     break;
                 next(rdram, ctx, runtime);
             }
-            if (Address == 0x00A59020u && ctx->pc == ra)
+            if (Address == s5disc::A(0x00A59020u) && ctx->pc == ra)
             {
                 std::fprintf(stderr, "[UITRACE]   window %08X:", a[0]);
                 for (uint32_t k = 0; k < 0x40u; k += 4u)
@@ -482,10 +483,10 @@ namespace
                     std::fprintf(stderr, " %08X", read32(rdram, spr + k));
                 std::fprintf(stderr, "\n");
             }
-            if (Address == 0x00A59730u && ctx->pc == ra)
+            if (Address == s5disc::A(0x00A59730u) && ctx->pc == ra)
             {
                 const uint32_t gp = getRegU32(ctx, 28);
-                const uint32_t d = read32(rdram, gp + 0x4C20u), n = read32(rdram, gp + 0x4C24u);
+                const uint32_t d = read32(rdram, gp + s5disc::G(0x4C20u)), n = read32(rdram, gp + s5disc::G(0x4C24u));
                 for (uint32_t i = 0; d && i < n && i < 12u; ++i)
                 {
                     const int16_t *q = reinterpret_cast<const int16_t *>(rdram + ((d + i * 0x1Cu) & 0x01FFFFFFu));
@@ -509,13 +510,13 @@ PS2Runtime::RecompiledFunction suikodenBattleMenuWrap(uint32_t address, PS2Runti
     if (traceOn())
         switch (address)
         {
-        case 0x00A58CD0u: return traced<0x00A58CD0u>(original);
-        case 0x00A59730u: return traced<0x00A59730u>(original);
-        case 0x00A59290u: return traced<0x00A59290u>(original);
-        case 0x00A598A0u: return traced<0x00A598A0u>(original);
-        case 0x00A59020u: return traced<0x00A59020u>(original);
-        case 0x00A59580u: return traced<0x00A59580u>(original);
-        case 0x00A5A2A0u: return traced<0x00A5A2A0u>(original);
+        case s5disc::A(0x00A58CD0u): return traced<s5disc::A(0x00A58CD0u)>(original);
+        case s5disc::A(0x00A59730u): return traced<s5disc::A(0x00A59730u)>(original);
+        case s5disc::A(0x00A59290u): return traced<s5disc::A(0x00A59290u)>(original);
+        case s5disc::A(0x00A598A0u): return traced<s5disc::A(0x00A598A0u)>(original);
+        case s5disc::A(0x00A59020u): return traced<s5disc::A(0x00A59020u)>(original);
+        case s5disc::A(0x00A59580u): return traced<s5disc::A(0x00A59580u)>(original);
+        case s5disc::A(0x00A5A2A0u): return traced<s5disc::A(0x00A5A2A0u)>(original);
         default: break;
         }
     if (address != kMenuController)

@@ -73,11 +73,16 @@ if [[ "$stage" == tools ]]; then
     targets=(ps2_analyzer ps2_recomp)
 else
     revision="$(tr -d '[:space:]' < "$root/ps2recomp-revision.txt")"
+    manifest="$root/private/game/disc-manifest.json"
+    boot="$("$python" "$root/tools/discs.py" --manifest "$manifest" --field boot)"
+    serial="$("$python" "$root/tools/discs.py" --manifest "$manifest" --field serial)"
     options+=(
         -DPS2X_BUILD_RECOMP=OFF -DPS2X_BUILD_ANALYZER=OFF
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$root/tools/cmake/runtime-integration.cmake"
         "-DSUIKODEN_GENERATED_DIR=$generated"
-        "-DSUIKODEN_ELF=$root/private/game/SLUS_212.91"
+        "-DSUIKODEN_ELF=$root/private/game/$boot"
+        "-DSUIKODEN_DISC=$serial"
+        "-DSUIKODEN_PYTHON=$python"
         "-DSUIKODEN_REVISION=$revision"
         -DPS2X_ENABLE_AGRESSIVE_LOGS=OFF
         -DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8

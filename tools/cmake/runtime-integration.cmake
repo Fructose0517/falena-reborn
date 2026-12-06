@@ -26,6 +26,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-vexing-parse>)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/callback-stack.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/runtime-disc.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/iop-cd-buffer.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/ee-cd-image.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/experimental-cdvd-service.cmake")
@@ -64,16 +65,14 @@ function(suikoden_attach_generated_code)
     if(NOT expected_elf STREQUAL actual_elf OR NOT revision STREQUAL SUIKODEN_REVISION)
         message(FATAL_ERROR "Generated code does not match the current ELF/toolchain")
     endif()
-    if(NOT actual_elf STREQUAL "2fba51f3b8b2ee28edf31d3275e9ce262117147900f8a916886000444510f495")
-        message(FATAL_ERROR "Callback-stack reservation is only validated for the US SLUS_212.91 ELF")
-    endif()
+    suikoden_generate_runtime_disc_map("${CMAKE_BINARY_DIR}/suikoden5_disc_map.inc" "${actual_elf}")
     foreach(required IN ITEMS register_functions.cpp ps2_recompiled_functions.h ps2_recompiled_stubs.h)
         if(NOT EXISTS "${SUIKODEN_GENERATED_DIR}/${required}")
             message(FATAL_ERROR "Missing generated file: ${required}")
         endif()
     endforeach()
 
-    # This ELF declares its main stack at 0x01fc0000..0x02000000.
+    # Both verified ELFs pass 0x01fc0000 and 0x40000 to SetupThread at 0x001001C8.
     # Keep runtime-owned callback stacks below it and above the runtime heap limit.
     set(runtime_source "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib/ps2_runtime.cpp")
     set(stack_source "${CMAKE_BINARY_DIR}/suikoden_stack_ps2_runtime.cpp")
@@ -1140,7 +1139,9 @@ static void suikodenCountFrames(uint64_t dispfb1)
     target_include_directories(ps2_runtime PRIVATE "${CMAKE_SOURCE_DIR}/ps2xRuntime/src/lib")
     # runtime/suikoden5_switch.h (the switch reader) for the patched runtime sources; ps2_iop gets it
     # in tools/cmake/iop-cd-buffer.cmake.
-    target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
+    target_include_directories(ps2_runtime PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime"
+        "${CMAKE_BINARY_DIR}")
+    target_compile_features(ps2_runtime PRIVATE cxx_std_20)
     # The switch reader (runtime/suikoden5_switch.h, DEVLOG "Switch registry") in every C++ file of
     # ps2_runtime: the build-copy patches insert code that reads switches into many upstream files.
     get_filename_component(switch_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_switch.h" ABSOLUTE)
@@ -1225,7 +1226,9 @@ static void suikodenCountFrames(uint64_t dispfb1)
     # Headers outside runtime/ that include runtime headers by bare name (tools/cmake/disc-voices.h,
     # from runtime/suikoden5_savestate.cpp): MSVC also searches the directories of the files that
     # included them, GCC and Clang only the header's own directory and the include path.
-    target_include_directories(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime")
+    target_include_directories(ps2EntryRunner PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime"
+        "${CMAKE_BINARY_DIR}")
+    target_compile_features(ps2EntryRunner PRIVATE cxx_std_20)
     suikoden_add_parallel_gs(ps2EntryRunner)
     # Link-time optimisation of the runtime libraries only (DEVLOG "60 fps: compiler
     # optimisation"): /GL on ps2_runtime and ps2_iop, /LTCG at the game's link. The translated

@@ -58,7 +58,29 @@ public static class Paths
         ? s : Path.Combine(LocalData, "settings.ini");
     public static string HdTextures => Path.Combine(LocalData, @"textures\SLUS-21291\replacements");
 
-    public static bool GameBuilt => File.Exists(GameExe) && File.Exists(Path.Combine(Root, @"private\game\SLUS_212.91"));
+    // The prepared disc's boot ELF (tools/project.py prepare writes "boot" into the manifest; older US
+    // preparations have none).
+    public static string BootElf
+    {
+        get
+        {
+            try
+            {
+                var manifest = Path.Combine(Root, @"private\game\disc-manifest.json");
+                using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(manifest));
+                if (doc.RootElement.TryGetProperty("boot", out var boot) && boot.GetString() is { } name &&
+                    Array.Exists(IsoCheck.Discs, d => d.Boot == name))
+                    return Path.Combine(Root, @"private\game", name);
+            }
+            catch (Exception)
+            {
+                // (no manifest yet, or unreadable: the US name, as before)
+            }
+            return Path.Combine(Root, @"private\game\SLUS_212.91");
+        }
+    }
+
+    public static bool GameBuilt => File.Exists(GameExe) && File.Exists(BootElf);
 
     public static string? SavedIso()
     {

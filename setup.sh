@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds Suikoden V for Linux or macOS (Apple silicon) from your own US disc image (SLUS-21291): the Linux counterpart of
-# setup.ps1. Run it again at any time: finished steps are kept, so an interrupted setup carries on.
+# Builds Suikoden V for Linux or macOS (Apple silicon) from your own disc (US SLUS-21291 or EU
+# SLES-54087): the counterpart of setup.ps1. Run it again at any time: finished steps are kept, so an
+# interrupted setup carries on.
 #
 #   ./setup.sh --iso "path/to/Suikoden V (USA).iso"
 #   ./play.sh
@@ -9,7 +10,7 @@
 #    and the FFmpeg development files, plus X11/OpenGL on Linux or MoltenVK on macOS) and prints the
 #    package names for your system when something is missing. It installs nothing itself.
 # 2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and the
-#    GPU renderer, builds the recompiler, checks the disc is the US release, extracts it, recompiles
+#    GPU renderer, builds the recompiler, checks and extracts your disc, recompiles
 #    the game's code from the shipped address lists (address-lists/) and builds FalenaReborn.
 # 3. Remembers the disc path in .setup.json for play.sh.
 #
@@ -128,14 +129,7 @@ elif [[ -f "$state" ]]; then
     iso="$("$python" -c 'import json, sys; print(json.load(open(sys.argv[1])).get("iso", ""))' "$state")"
 fi
 [[ -n "$iso" && -f "$iso" ]] ||
-    fail "Give your Suikoden V (USA, SLUS-21291) disc image: ./setup.sh --iso \"path/to/Suikoden V.iso\""
-"$python" - "$state" "$iso" <<'EOF'
-import json, sys, pathlib
-path = pathlib.Path(sys.argv[1])
-state = json.loads(path.read_text()) if path.exists() else {}
-state["iso"] = sys.argv[2]
-path.write_text(json.dumps(state, indent=2) + "\n")
-EOF
+    fail "Give your Suikoden V disc image (US SLUS-21291 or EU SLES-54087): ./setup.sh --iso \"path/to/Suikoden V.iso\""
 
 # Disk space: the extracted disc (4.2 GB), generated code and the build (about 10 GB).
 free_kb=$(df -Pk "$root" | awk 'NR == 2 {print $4}')
@@ -155,6 +149,19 @@ fi
 # logs/pip-py7zr.log rather than on screen.
 run "Installing the Python packages" "$venv_python" -m pip install --quiet --disable-pip-version-check \
     $(grep -v '^py7zr' requirements.txt)
+manifest="$root/private/game/disc-manifest.json"
+disc_info() { "$venv_python" tools/discs.py --image "$iso" --prepared "$manifest" --field "$1"; }
+serial="$(disc_info serial)" || fail "Could not use this disc image."
+echo "Disc: $serial"
+[[ "$serial" != SLES-54087 ]] || echo "For the EU release, choose 60 Hz at the game's startup prompt."
+if [[ "$serial" != SLUS-21291 && -n "$hd_pack" ]]; then
+    echo "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
+    hd_pack=""
+fi
+if [[ "$serial" != SLUS-21291 && -n "$jp_iso" ]]; then
+    echo "Japanese voices are only supported for SLUS-21291. Skipping them."
+    jp_iso=""
+fi
 if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null &&
         ! command -v 7z >/dev/null && ! command -v 7zz >/dev/null && ! command -v 7za >/dev/null; then
     mkdir -p logs
@@ -165,8 +172,15 @@ if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null &&
     fi
 fi
 
-lists="$root/address-lists"
-[[ -f "$lists/instruction-ranges.csv" ]] || fail "address-lists/instruction-ranges.csv is missing from this copy of the project."
+lists="$(disc_info address_lists)" || fail "Could not find the address lists for $serial."
+[[ -f "$lists/instruction-ranges.csv" ]] || fail "$lists/instruction-ranges.csv is missing from this copy of the project."
+"$python" - "$state" "$iso" <<'EOF'
+import json, sys, pathlib
+path = pathlib.Path(sys.argv[1])
+state = json.loads(path.read_text()) if path.exists() else {}
+state["iso"] = sys.argv[2]
+path.write_text(json.dumps(state, indent=2) + "\n")
+EOF
 mkdir -p private/config private/overlays/ranges
 cp -f "$lists/instruction-ranges.csv" private/config/
 cp -f "$lists"/overlays/*.csv private/overlays/ranges/
@@ -192,7 +206,7 @@ fi
 if ((old_code)); then
     rm -rf private/generated private/generated-ovl
 fi
-if [[ ! -f private/game/disc-manifest.json ]]; then
+if [[ ! -f "$manifest" ]]; then
     step "Checking and extracting your disc"
     prepare_disc() { "$venv_python" tools/project.py prepare "$iso" | { grep -v '^Extracting' || true; }; }
     run "Reading the disc" prepare_disc
@@ -213,12 +227,13 @@ code_fixes() { # the fingerprint recorded in a provenance.json, or nothing
 # Overlays are unpacked again with the code they feed (tools/overlays.py marks which data is code).
 stale_overlays=0
 for csv in private/overlays/ranges/*.csv; do
+    grep -q '^code_' "$csv" || continue
     stem="$(basename "$csv" .csv)"
     [[ "$(code_fixes "private/generated-ovl/$stem/provenance.json")" == "$fixes" ]] || stale_overlays=1
 done
 if [[ ! -f private/overlays/batle.elf || $stale_overlays == 1 ]]; then
     step "Unpacking the game's code overlays"
-    run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays
+    run "Unpacking the overlays" "$venv_python" tools/overlays.py private/game/OVL private/overlays --manifest "$manifest"
 fi
 if [[ ! -f private/generated/provenance.json ]]; then
     rm -rf private/generated # (an interrupted run)
@@ -231,6 +246,7 @@ elif [[ "$(code_fixes private/generated/provenance.json)" != "$fixes" ]]; then
         --ghidra-csv private/config/instruction-ranges.csv
 fi
 for csv in private/overlays/ranges/*.csv; do
+    grep -q '^code_' "$csv" || continue
     stem="$(basename "$csv" .csv)"
     if [[ ! -d "private/generated-ovl/$stem" || "$(code_fixes "private/generated-ovl/$stem/provenance.json")" != "$fixes" ]]; then
         step "Recompiling overlay $stem"

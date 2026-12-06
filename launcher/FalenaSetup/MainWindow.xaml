@@ -27,7 +27,7 @@
       <StackPanel>
         <TextBlock Style="{StaticResource Title}" Text="Your disc"/>
         <TextBlock Style="{StaticResource Lead}" MaxWidth="580" HorizontalAlignment="Left"
-                   Text="Falena Reborn rebuilds the game from your own copy. Choose the disc image of Suikoden V for PlayStation 2, North American release (SLUS-21291)."/>
+                   Text="Falena Reborn rebuilds the game from your own copy. Choose the disc image of Suikoden V for PlayStation 2, North American (SLUS-21291) or European (SLES-54087) release."/>
       </StackPanel>
       <StackPanel Grid.Row="1" Margin="0,22,0,0">
         <TextBlock Text="Disc image (.iso)" FontSize="13" FontWeight="SemiBold" Foreground="#DCD6C8" Margin="0,0,0,8"/>

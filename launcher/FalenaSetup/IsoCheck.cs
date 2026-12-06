@@ -7,15 +7,22 @@ namespace FalenaSetup;
 
 /// <summary>
 /// Checks a disc image before anything is installed (Python may not be there yet): an ISO 9660
-/// image whose SYSTEM.CNF boots SLUS_212.91, and whose boot ELF has the US release's SHA-256
-/// (tools/project.py KNOWN_ELF_SHA256: the recompiler's address lists fit only that ELF).
+/// image whose SYSTEM.CNF boots one of the supported releases, and whose boot ELF has that release's
+/// SHA-256 (tools/discs.py: the address lists fit only those ELFs).
 /// </summary>
 public static class IsoCheck
 {
-    public const string KnownElfSha256 = "2fba51f3b8b2ee28edf31d3275e9ce262117147900f8a916886000444510f495";
+    public sealed record Disc(string Boot, string Serial, string Region, string ElfSha256);
+
+    // Same table as tools/discs.py.
+    public static readonly Disc[] Discs =
+    {
+        new("SLUS_212.91", "SLUS-21291", "USA", "2fba51f3b8b2ee28edf31d3275e9ce262117147900f8a916886000444510f495"),
+        new("SLES_540.87", "SLES-54087", "Europe", "622504e6f817f187d1a5856fedc577c485c8a1a5b23445150780385939afc766"),
+    };
     const int Sector = 2048;
 
-    public sealed record Result(bool Ok, string Headline, string Detail, long Size);
+    public sealed record Result(bool Ok, string Headline, string Detail, long Size, Disc? Disc = null);
 
     public static Result Check(string path)
     {
@@ -36,18 +43,19 @@ public static class IsoCheck
             var boot = Regex.Match(text, @"BOOT2\s*=\s*cdrom0:[\\/]+([^;\r\n]+)", RegexOptions.IgnoreCase);
             if (!boot.Success)
                 return new(false, "Not a PlayStation 2 game disc", "SYSTEM.CNF has no BOOT2 entry.", size);
-            var serial = boot.Groups[1].Value.Trim();
-            if (!serial.Equals("SLUS_212.91", StringComparison.OrdinalIgnoreCase))
-                return new(false, $"Another game or region ({serial})",
-                    "Falena Reborn needs Suikoden V, North American release (SLUS-21291).", size);
-            var elf = Find(stream, root, "SLUS_212.91");
+            var bootName = boot.Groups[1].Value.Trim();
+            var disc = Array.Find(Discs, d => d.Boot.Equals(bootName, StringComparison.OrdinalIgnoreCase));
+            if (disc is null)
+                return new(false, $"Another game or region ({bootName})",
+                    "Falena Reborn needs Suikoden V, North American (SLUS-21291) or European (SLES-54087) release.", size);
+            var elf = Find(stream, root, disc.Boot);
             if (elf is null)
-                return new(false, "The game program is missing", "SLUS_212.91 was not found on this disc image.", size);
+                return new(false, "The game program is missing", $"{disc.Boot} was not found on this disc image.", size);
             var hash = Convert.ToHexString(SHA256.HashData(Read(stream, elf.Value.Lba, elf.Value.Size))).ToLowerInvariant();
-            if (hash != KnownElfSha256)
+            if (hash != disc.ElfSha256)
                 return new(false, "Unknown version of the game program",
-                    "The disc is SLUS-21291, but its game program differs from the known release (another revision, or a damaged dump). The recompiler's address lists only fit the known release.", size);
-            return new(true, "Suikoden V — USA (SLUS-21291), known release", "Game program checksum matches.", size);
+                    $"The disc is {disc.Serial}, but its game program differs from the known release (another revision, or a damaged dump). The recompiler's address lists only fit the known release.", size);
+            return new(true, $"Suikoden V — {disc.Region} ({disc.Serial}), known release", "Game program checksum matches.", size, disc);
         }
         catch (Exception e)
         {
