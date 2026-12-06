@@ -84,8 +84,9 @@ fi
 if [[ $platform == macos ]]; then
     [[ "$(uname -m)" == arm64 ]] || missing+=("an Apple silicon Mac (this port builds for arm64 only)")
     xcode-select -p >/dev/null 2>&1 || missing+=("the Xcode command line tools (xcode-select --install)")
-    [[ -e /opt/homebrew/lib/libvulkan.dylib ]] || missing+=("the Vulkan loader (brew install vulkan-loader)")
-    [[ -e /opt/homebrew/lib/libMoltenVK.dylib ]] || missing+=("MoltenVK (brew install molten-vk)")
+    brew_lib="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib"
+    [[ -e "$brew_lib/libvulkan.1.dylib" ]] || missing+=("the Vulkan loader (brew install vulkan-loader)")
+    [[ -e "$brew_lib/libMoltenVK.dylib" ]] || missing+=("MoltenVK (brew install molten-vk)")
 fi
 if ((${#missing[@]})); then
     echo "Missing:"
