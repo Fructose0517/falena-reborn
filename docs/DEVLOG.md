@@ -11963,3 +11963,30 @@ first swap in `vrr-on-3478`, 75-1215 ms, a bookkeeping artifact of the log: the 
 every ~16.7 ms throughout, no gap over 40 ms.) Flips/s 59.9 in all. Smoke test passed with it on
 (`smoke-title-3481`..`smoke-memcard-3485`). Not checked: on a G-SYNC / FreeSync screen by eye (the
 user's), full screen, 30 fps scenes, the window's own dialogs.
+
+## Interpolation: in-between pictures as sharp as the frames (2026-12-06, user report)
+
+The user played the branch build with frame interpolation (244 Hz screen): it "seemed better, but
+there still were flickering herbs in the Withered Forest", the issue of "Frame interpolation:
+blinking grass": real frames at the Picture quality's x16, in-between pictures at x4, so thin blades
+alternate between sharp and soft several times per game frame. x16 in-between pictures fixed the
+detail then (tuft 2.80 against 2.77) but held the window at 87-111 fps, and stayed a debug switch.
+
+**Re-measured** with the current build (the window no longer copies pictures; in-between pictures
+are shrunk on the GPU). Lordlake walk, second screen (one in-between picture wanted), `sscost-*`
+3489-3491: x4 / x16 in-between pictures 5.8 / 7.6 ms each, interpolation thread 52 / 65% busy, game
+59.9 and window 240 fps in both (all at x4, `SUIKODEN_PGS_SS=4`: window 154 fps, not pursued: it
+also costs the real frames their detail). Withered Forest (`--warp 33:0`), main screen (244 Hz:
+three wanted), alternated, `fcost-*` 3492-3495:
+- light scenes: x4 ~2.5 ms each, three per frame (~230 pictures/s); x16 ~4.0-4.6 ms each, one per
+  frame (~120 pictures/s): three no longer fit in the budget (85% of a frame), and two do not divide
+  a 240 Hz frame evenly;
+- the heavy forest scenes (~2,500 packets per frame): ~0.5-1 per frame in both;
+- static screens: the thread 75-80% busy with x16 against ~45% (the second instance draws every
+  frame at x16), game and window speed unaffected; late in-between pictures 0-2 per 2 s.
+
+**Change** (`runtime/suikoden5_pgs.cpp`): the in-between pictures take the real frames'
+supersampling (before: at most x4), so x16 at High; Medium and Low as before. `SUIKODEN_INTERP_SS=4`
+(debug) restores x4. README and the launcher's help no longer list the grass as a known glitch.
+Not checked by eye yet (the user's next session); weaker GPUs at High with interpolation, where the
+second x16 instance costs GPU time on every frame.

@@ -196,9 +196,10 @@ brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **Frame interpolation (experimental):** on screens faster than 60 Hz it draws extra pictures
 between the game's frames, made from the game's own drawing. It is off by default. It can show
-glitches the PS2 never had: grass blinking in the Withered Forest, faint lines on some scenery
-(the bridge water at the screen edge). Turn it off in *PC Settings* if something looks wrong,
-and tell us where.
+glitches the PS2 never had, such as faint lines on some scenery (the bridge water at the screen
+edge). Its extra pictures are drawn at the same picture quality as the game's frames, so thin grass
+no longer blinks at High; on a 240 Hz screen that costs some extra pictures in light scenes. Turn
+it off in *PC Settings* if something looks wrong, and tell us where.
 
 **Variable refresh (G-SYNC / FreeSync):** with a screen that supports it, turn on *Variable
 refresh* in *PC Settings* (Display) and restart the game: the window then shows each game picture
