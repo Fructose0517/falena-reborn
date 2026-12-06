@@ -5,7 +5,7 @@
 #
 #   title    boot, skip the intro, reach the title screen
 #   street   a field at a save point from a state: walk, sound
-#   battle   a battle from its command menu: auto battle, sound
+#   battle   a battle from its command menu: auto battle, sound; replayed exactly (below)
 #   movie    a short movie through the game's movie code to its end (MOV1_05E in place of the boat movie)
 #   memcard  save at that save point (the card is backed up first and restored after)
 #
@@ -46,7 +46,7 @@ export SUIKODEN_FPS=1 SUIKODEN_SPU2_STATS=1 SUIKODEN_AV_LOG=1
 # Script time from the game's own frames (DEVLOG "Deterministic routes: the flip clock"): presses and
 # captures land on the same game frame every run, so captures can be compared with references.
 export SUIKODEN_SCRIPT_CLOCK=flips SUIKODEN_SCRIPT_READS_PER_SEC=30
-export WSLENV="SUIKODEN_FPS:SUIKODEN_SPU2_STATS:SUIKODEN_AV_LOG:SUIKODEN_SCRIPT_CLOCK:SUIKODEN_SCRIPT_READS_PER_SEC:${WSLENV:-}"
+export WSLENV="SUIKODEN_FPS:SUIKODEN_SPU2_STATS:SUIKODEN_AV_LOG:SUIKODEN_SCRIPT_CLOCK:SUIKODEN_SCRIPT_READS_PER_SEC:SUIKODEN_HOST_PACE:${WSLENV:-}"
 failures=0
 report=()
 
@@ -104,8 +104,21 @@ for scene in "${scenes[@]}"; do
             run_scene street --game 120 --load "$field" -s "waitload,wait:2,key:DOWN:#60,wait:3,cap:street,wait:2,quit"
             check street 25 1 street ;;
         battle)
-            run_scene battle --game 120 --load "$states/user-battle.state" -s "waitload,wait:1,key:UP:#8,wait:0.5,key:X:#8,wait:10,cap:battle,wait:2,quit"
-            check battle 25 1 battle ;;
+            # The battle's victory camera depends on how fast the host runs it, even with the flip
+            # clock: pacing to real time and the script thread's 1 ms polls let presses land a frame
+            # early or late, and a faster or slower build (clang-cl, another PC, a CPU cap) saw
+            # another camera (DEVLOG "60 fps: clang-cl instead of MSVC"). So this scene replays a
+            # recorded pad file on the game thread (--play) with host pacing off: the same frames
+            # in every build (byte-identical captures with MSVC and clang-cl). The pad file is
+            # private/reference/smoke/battle-pad.txt (smoke-battle-3346: Up, Cross for auto battle).
+            pad="$refdir/battle-pad.txt"
+            [[ -f "$pad" ]] || pad="$root/private/reference/smoke/battle-pad.txt"
+            SUIKODEN_HOST_PACE=0 run_scene battle --game 120 --load "$states/user-battle.state" --play "$pad" \
+                -s "waitload,capf:3821:battle,wait:2,quit"
+            # (unpaced, its frame rate is the host's speed, not the game's: 25.9 flips/s with MSVC,
+            # 29.8-30 with clang-cl on the development PC, 14-20 at a 60% CPU cap with the same
+            # capture; the paced scenes check the frame rate, this one only that it runs)
+            check battle 10 1 battle ;;
         movie)
             export SUIKODEN_MOVIE_SWAP=MOV1_05E; export WSLENV="SUIKODEN_MOVIE_SWAP:$WSLENV"
             run_scene movie --game 180 --load "$states/pre-boat.state" -s "waitload,wait:1,key:X:200,wait:30,cap:movie,wait:2,quit"

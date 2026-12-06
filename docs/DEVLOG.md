@@ -12227,3 +12227,74 @@ the runtime that clang-cl compiles differently.
 - So the translated game runs the same under both compilers. The smoke battle's capture depends
   on host speed, and any build that is faster or slower than the one that made the reference
   can fail it. clang-cl fails it more often because it is faster.
+
+## 60 fps: clang-cl for every build (2026-12-06)
+
+Follows "60 fps: clang-cl instead of MSVC", which measured clang-cl on the code before the
+register locals (DEVLOG "Game thread: register locals", merged since). Question: does clang-cl
+still help on that code, and is it worth Visual Studio's Clang component for every player?
+
+**Speed.** Main at `315fe67` (register locals, `fixes` 0e037d3131a23e37), one translated tree, two
+builds: m = the MSVC dev build, k = clang-cl (`build-windows.ps1 -Compiler clang-cl`, its own folder),
+alternated, three runs each, CPU capped by the power plan, `--settings none --fps60`, flips/s from
+the fourth sample on (a script alternating the two exes through `SUIKODEN_PROBE_EXE`, attempts `cclake-*` 3538-3549, `ccpalace-*`
+3550-3561):
+
+| Scene | CPU | MSVC median per run | clang-cl median per run |
+|---|---|---|---|
+| Lordlake (`lordlake-story`) | 66% | 55.4 / 56.9 / 56.0 | 59.9 / 59.9 / 59.9 (held 60, min 59.1) |
+| Lordlake | 100% | 59.9 x3 (one min 58.5) | 59.9 x3 |
+| Palace square (`palace-front`) | 66% | 33.0 / 32.8 / 32.8 (mean 34.4) | 37.3 / 36.3 / 36.9 (mean 38.4) |
+| Palace square | 100% | 57.9 / 58.4 / 56.5 | 59.9 x3 (min 59.4) |
+
+clang-cl is +12% where neither build is at the 60 limit (the palace square at 66%, where the game
+itself falls a little behind: 58.5-59.3 VBlanks/s). Smaller than the earlier +22%: part of what
+clang-cl saved, the register traffic, the register locals already removed. The clang-cl build
+takes 9 minutes at 16 jobs (MSVC 16-20), and its exe is 164 MB (MSVC 187 MB).
+
+**Change.**
+- `tools/build-windows.ps1 -Compiler`: default clang-cl for the game (`-Stage Runtime`), cl for
+  the recompiler tools. `-Compiler msvc` stays for comparisons and for `-Lto`/`-Pgo` (MSVC-only
+  options; with clang-cl they now refuse to run). The compiler is always passed by full path.
+- `tools/toolchain.ps1`: `ClangComponent` (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`) is
+  one of the components setup installs or adds; `Find-FalenaVisualStudio` wants an instance with
+  `VC\Tools\Llvm\x64\bin\clang-cl.exe`. A v0.4 install therefore gets "Visual Studio: C++ 14.51,
+  Clang, CMake tools and Windows SDK (added to ...)" in setup's list, through the same Visual
+  Studio Installer `modify` as a missing Windows SDK. Sizes shown: about 9 GB for a new Build
+  Tools install (was 7), up to 6 GB added to an existing one (was 4). The component is a 1.8 GB
+  download (`Microsoft.VisualStudio.VC.Llvm.Clang` package) and ~5 GB installed (x64 and ARM64
+  compilers, 2.7 + 2.4 GB). It has no side-by-side versions: its clang follows the Visual Studio
+  release (clang 20 in 18.x), unlike the pinned MSVC toolset. Issue #19 tracks a portable
+  llvm-mingw instead (God of War's and GTA VCS's way), with no Visual Studio at all.
+
+**A build folder that changes compiler.** First test (a lane folder built with MSVC, then the new
+default): CMake saw the new compiler, printed "You have changed variables that require your cache
+to be deleted", and its re-run dropped the other `-D` options of the same command. It built the
+bare `ps2EntryRunner.exe` (119 steps, none of the game), reported success, and left the old MSVC
+`FalenaReborn.exe` in place: a player's update would have kept the old game without saying so.
+Fix: `build-windows.ps1` compares the cached `CMAKE_CXX_COMPILER` with the one it passes and, when
+they differ, deletes `CMakeCache.txt` and `CMakeFiles\` itself before configuring ("Compiler changed
+(...) -> (...): configuring ... again"). Object files stay; Ninja recompiles them. Checked in one
+folder, in order:
+
+| Run | Time | Cached compiler | Compiles | FalenaReborn.exe |
+|---|---|---|---|---|
+| `-Compiler msvc` (folder half built with clang-cl) | 938 s | cl.exe | 1333 | rebuilt, 187 MB |
+| default (the v0.4 update case) | 510 s | clang-cl.exe | 1366 | rebuilt, 164 MB |
+| default again, nothing changed | 101 s | clang-cl.exe | 1 (`suikoden_ps2_runtime.cpp`, regenerated at every configure as before) | relinked |
+
+**Smoke battle, independent of host speed.** The earlier entry traced the battle capture's
+failures (PSNR 14.85, another victory camera) to host speed: paced to real time, presses from the
+script thread land a frame early or late. `tools/smoke.sh` now runs that scene as the decisive
+check there did: the recorded pad file of a passing run (`smoke-battle-3346`, kept as
+`private/reference/smoke/battle-pad.txt`) replayed on the game thread (`--play`) with
+`SUIKODEN_HOST_PACE=0`, and `capf:3821` (the frame the paced runs captured). New reference from
+the clang-cl build (`smoke-battle-3572`, the results screen, "Acquired 200 Potch and 3 Party SP";
+the old one kept as `battle-paced-2026-12-06.png`). Its capture is byte-identical in every run since
+(3573-3578): clang-cl twice, MSVC twice, and both with the CPU capped at 60%, the case that failed
+before. Unpaced, the scene's frame rate is the host's speed (MSVC 25.9 flips/s, clang-cl 29.8-30,
+14-20 at the 60% cap), so its minimum is now 10; the paced scenes keep checking the frame rate.
+
+Full smoke test on the clang-cl build with this change (3579-3583): all five scenes pass. Not yet
+tried: setup on a clean PC (Windows Sandbox) with the Clang component, and a v0.4 install updated by
+setup.
