@@ -362,6 +362,14 @@
   {"name": "SUIKODEN_VOICES_FILE", "tier": "debug", "about": "Japanese voice archive to use instead of <data>/voices/ja/GEN5_ADX.AFS (tools/cmake/disc-voices.h)."},
   {"name": "SUIKODEN_VRAM_DUMP_AT", "tier": "debug", "about": "SUIKODEN_VRAM_DUMP_AT=\"80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp)"},
   {"name": "SUIKODEN_VRAM_DUMP_DIR", "tier": "debug", "about": "SUIKODEN_VRAM_DUMP_DIR=<dir> SUIKODEN_VRAM_DUMP_AT=\"80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp)"},
+  {"name": "SUIKODEN_VRR", "tier": "player", "about": "Variable refresh for G-SYNC / FreeSync screens: the window swaps without vsync, once per game picture, so the screen refreshes with the game (DEVLOG \"Variable refresh\"); frame interpolation is off with it. Windows (runtime/suikoden5_profiler.cpp).", "setting": {
+    "group": "Display",
+    "label": "Variable refresh",
+    "choices": [["Off", ""], ["On", "1"]],
+    "live": "Restart",
+    "readme": "variable refresh",
+    "launcher": {"id": "vrr", "advanced": true, "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it."}
+  }},
   {"name": "SUIKODEN_VU1_BLOCKS", "tier": "debug", "about": "SUIKODEN_VU1_BLOCKS=0 runs pair by pair. (tools/cmake/vu1-lean.cmake)"},
   {"name": "SUIKODEN_VU1_CORPUS_AT", "tier": "debug", "about": "SUIKODEN_VU1_CORPUS_AT=\"SECONDS,COUNT\", emulated seconds (tools/cmake/runtime-integration.cmake)"},
   {"name": "SUIKODEN_VU1_ENGINE", "tier": "debug", "about": "SUIKODEN_VU1_ENGINE=lean-generic keeps execUpper. (tools/cmake/vu1-lean.cmake)"},

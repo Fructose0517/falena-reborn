@@ -123,7 +123,7 @@ function(suikoden_attach_generated_code)
     # (a cap equal to the refresh rate can push a swap past a vblank).
     suikoden_replace_once(runtime
         "        SetConfigFlags(FLAG_WINDOW_RESIZABLE);\n"
-        "        SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);\n")
+        "        {\n            bool suikodenVrrOn(); // runtime/suikoden5_profiler.cpp: variable refresh swaps without vsync\n            SetConfigFlags(FLAG_WINDOW_RESIZABLE | (suikodenVrrOn() ? 0u : static_cast<unsigned int>(FLAG_VSYNC_HINT)));\n        }\n")
     # The 240 FPS cap is ours (suikodenWindowFrameCap, runtime/suikoden5_profiler.cpp): raylib's
     # cap slept part of each frame and spun the rest (SUPPORT_PARTIALBUSY_WAIT_LOOP), ~25% of a core
     # on a 240 Hz monitor (DEVLOG "Window thread: no busy wait"). SUIKODEN_WINDOW_WAIT=raylib keeps

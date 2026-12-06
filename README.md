@@ -185,7 +185,7 @@ starting, stops the one being read. Windows in another language may need an Engl
 added: Settings > Time & language > Speech > Add voices, English.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter, a graphics preset
+button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter, variable refresh, a graphics preset
 (Original, Enhanced or Smooth, the setup window's presets: it sets aspect ratio, rendering resolution,
 HD textures and frame rate together, and shows Custom when you change one of them yourself),
 rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
@@ -199,6 +199,14 @@ between the game's frames, made from the game's own drawing. It is off by defaul
 glitches the PS2 never had: grass blinking in the Withered Forest, faint lines on some scenery
 (the bridge water at the screen edge). Turn it off in *PC Settings* if something looks wrong,
 and tell us where.
+
+**Variable refresh (G-SYNC / FreeSync):** with a screen that supports it, turn on *Variable
+refresh* in *PC Settings* (Display) and restart the game: the window then shows each game picture
+as soon as it is ready, without waiting for the screen's next fixed refresh, and the screen
+refreshes with the game (59.94 times a second), so motion is even on 144 or 244 Hz screens too and
+a little delay is gone. G-SYNC in a window may need "G-SYNC for windowed and full screen mode" in the
+NVIDIA Control Panel. On a screen without variable refresh the picture tears: leave it off. Frame
+interpolation is not used while it is on. Windows only for now.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have

@@ -37,6 +37,7 @@ bool suikodenUpscaleDraw(Texture2D src, Rectangle srcRect, Rectangle dstRect); /
 void suikodenColourDraw(Texture2D tex, Rectangle src, Rectangle dst);           // runtime/suikoden5_colour.cpp
 bool suikodenPgsTakeMid(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, int index, int &count); // runtime/suikoden5_pgs.cpp
 void suikodenPgsSetInterpolation(bool on);
+bool suikodenVrrOn(); // runtime/suikoden5_profiler.cpp
 void suikodenPgsSetInterpolationCount(int count);
 bool suikodenPgsMidReady(int index);
 void suikodenPgsMidStaticCells(uint64_t *out); // runtime/suikoden5_pgs.cpp
@@ -304,6 +305,10 @@ void main() { vec2 p = P(); finalColor = vec4(mix(texture(picA, p).rgb, texture(
         const char *v = suikodenSwitch(suikoden_switch::FRAMEGEN);
         g_fg.geometry = v && (std::strcmp(v, "geometry") == 0 || std::strcmp(v, "2") == 0);
         g_fg.enabled = v && (v[0] == '1' || g_fg.geometry);
+        // Variable refresh shows each game picture as it comes; in-between pictures need a fixed
+        // refresh (DEVLOG "Variable refresh").
+        if (suikodenVrrOn())
+            g_fg.enabled = false;
         g_fg.copy = load(kCopy);
         g_fg.down = load(kDown);
         g_fg.match = load(kMatch);
@@ -926,7 +931,7 @@ bool suikodenFramegenDraw(Texture2D cur, Rectangle srcRect, Rectangle dstRect)
         init();
     g_dumpCur = cur;
 #ifdef FALENA_DEV // development builds only; players use PC Settings > Frame interpolation
-    if (IsKeyPressed(KEY_F7) && g_fg.ok)
+    if (IsKeyPressed(KEY_F7) && g_fg.ok && !suikodenVrrOn())
     {
         g_fg.enabled = !g_fg.enabled;
         suikodenPgsSetInterpolation(g_fg.enabled && g_fg.geometry);
@@ -1191,7 +1196,7 @@ bool suikodenFramegenEnabled()
 }
 void suikodenFramegenSetEnabled(bool on)
 {
-    if (!g_fg.tried || !g_fg.ok || g_fg.enabled == on)
+    if (!g_fg.tried || !g_fg.ok || g_fg.enabled == on || (on && suikodenVrrOn()))
         return;
     g_fg.enabled = on;
     suikodenPgsSetInterpolation(g_fg.enabled && g_fg.geometry);

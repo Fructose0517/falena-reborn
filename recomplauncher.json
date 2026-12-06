@@ -347,6 +347,15 @@
         {"label": "Every unvoiced line", "set": {"SUIKODEN_SPEECH": "all"}}
       ],
       "defaults": {"SUIKODEN_SPEECH": ""}
+    },
+    {
+      "id": "vrr",
+      "label": "Variable refresh",
+      "group": "Display",
+      "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it.",
+      "advanced": true,
+      "choices": [{"label": "Off", "set": {"SUIKODEN_VRR": ""}}, {"label": "On", "set": {"SUIKODEN_VRR": "1"}}],
+      "defaults": {"SUIKODEN_VRR": ""}
     }
   ]
 }

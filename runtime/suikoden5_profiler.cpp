@@ -343,6 +343,18 @@ void suikodenShowWindowNoActivate(void *hwnd)
 }
 #endif
 
+// Variable refresh (SUIKODEN_VRR=1, PC Settings > Display, read once: it applies at the next start).
+// Windows only so far: the Linux window loop keeps vsync.
+bool suikodenVrrOn()
+{
+#ifdef _WIN32
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::VRR); return v && v[0] == '1'; }();
+    return on;
+#else
+    return false;
+#endif
+}
+
 #ifdef _WIN32
 // The window's 240 FPS cap (tools/cmake/runtime-integration.cmake; DEVLOG "Window thread: no busy
 // wait"): after each redraw, sleep until 1/240 s after the previous frame's start on a
@@ -350,6 +362,8 @@ void suikodenShowWindowNoActivate(void *hwnd)
 // before that). vsync paces the window first; the cap only bounds CPU use if a driver ignores the
 // vsync hint. raylib's cap spun the end of every wait.
 uint64_t suikodenPgsTakenTick();                     // runtime/suikoden5_pgs.cpp
+bool suikodenPgsPresenting();                        // (the same)
+void suikodenPgsWaitPublished(int timeoutMs);        // (the same)
 void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
 
 // Called by the window loop right after EndDrawing(), i.e. after the swap.
@@ -363,6 +377,15 @@ void suikodenWindowFrameCap()
     }();
     if (raylibCap)
         return;
+    // Variable refresh (SUIKODEN_VRR=1, DEVLOG "Variable refresh"): the window swaps without vsync
+    // (tools/cmake/runtime-integration.cmake) and redraws when the GPU renderer publishes the next
+    // picture, once per emulated VBlank, so a G-SYNC / FreeSync screen refreshes with the game.
+    // (50 ms at most: the window's own dialogs keep moving while the game is stopped.)
+    if (suikodenVrrOn() && suikodenPgsPresenting())
+    {
+        suikodenPgsWaitPublished(50);
+        return;
+    }
     static LARGE_INTEGER frequency{};
     static LONGLONG next = 0;
     static HANDLE timer = [] {

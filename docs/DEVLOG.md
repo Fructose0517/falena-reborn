@@ -11929,3 +11929,37 @@ A/B on the walk, alternated (`iab-*` 3471-3476):
 The window ran at 240 fps with one in-between picture per frame (the interpolation's budget chose
 one). Not measured: three per frame (the later ones are drawn ~2-3 ms after the first), heavy scenes
 with many packets.
+
+## Variable refresh (2026-12-06, user request)
+
+From the survey (`docs/research/ps2-ports-60fps-survey.md`): GTA VCS has a tearing mode for
+G-SYNC / FreeSync screens, and the GT4 study rates "repeat frames with VRR" as the cheapest smooth
+option. With a fixed refresh, 60 fps pictures cannot be held evenly unless the rate divides it: at
+244 Hz (the user's screen) a frame is held 4 refreshes (16.4 ms) and about every 15th one 5
+(20.5 ms).
+
+**Setting** *Variable refresh* (`SUIKODEN_VRR=1`, player, Display; PC Settings, the F1 menu and the
+launcher (advanced) through the registry; applies at the next start; Windows only):
+- the window is made without `FLAG_VSYNC_HINT` (raylib's swap interval 0;
+  `tools/cmake/runtime-integration.cmake`);
+- after each swap, `suikodenWindowFrameCap` (`runtime/suikoden5_profiler.cpp`) waits for the GPU
+  renderer's next published picture (`suikodenPgsWaitPublished`, a condition variable signalled at
+  each publish, once per emulated VBlank; 50 ms at most so the window's own dialogs keep moving)
+  instead of the 240 Hz timer; with the CPU renderer it keeps the timer;
+- frame interpolation stays off (startup, F7, PC Settings): in-between pictures need a fixed refresh.
+A screen without variable refresh tears with it: off by default; README says so, and that G-SYNC in
+a window may need "G-SYNC for windowed and full screen mode".
+
+**Measured** (60 fps, story Lordlake walk, `SUIKODEN_LATENCY_LOG=1`, alternated; the probe's window
+is on the second screen, whose variable refresh support is unknown; `vrr-*` 3477-3480):
+
+| | new-frame swap interval (median, stdev) | off by more than 2 ms | publish -> swap (median, p90) |
+|---|---|---|---|
+| off | 16.64 / 16.67 ms, 1.03 / 0.92 | 6.6%, 4.8% | 3.3 / 3.7, 4.6 / 5.6 ms |
+| on | 16.68 / 16.69 ms, 1.84* / 0.72 | 0.6%, 0.3% | 2.2 / 2.2, 2.7 / 2.7 ms |
+
+Swaps follow the emulated VBlanks; ~1.2 ms less delay. (*: three late pairings of a picture with its
+first swap in `vrr-on-3478`, 75-1215 ms, a bookkeeping artifact of the log: the window swapped
+every ~16.7 ms throughout, no gap over 40 ms.) Flips/s 59.9 in all. Smoke test passed with it on
+(`smoke-title-3481`..`smoke-memcard-3485`). Not checked: on a G-SYNC / FreeSync screen by eye (the
+user's), full screen, 30 fps scenes, the window's own dialogs.

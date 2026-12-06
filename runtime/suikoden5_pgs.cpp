@@ -142,6 +142,7 @@ namespace
     bool g_takenShared = false;
     uint64_t g_takenPtrFlip = ~0ull;
     std::condition_variable g_frameReleased;
+    std::condition_variable g_framePublished; // a new picture for the window (variable refresh waits on it)
     // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
     // Frame interpolation: the interpolation frame count of the latest published picture and of
     // the one the window took (the in-between picture after it is looked up by that count).
@@ -1733,6 +1734,7 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                     suikodenLatencyNote2('P', ready.tick, ready.frame);
                 }
                 ++g_frameSerial;
+                g_framePublished.notify_all();
                 g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
@@ -1795,6 +1797,15 @@ void suikodenPgsCopyVram(uint8_t *dst, size_t size)
 bool suikodenPgsPresenting()
 {
     return g_presenting;
+}
+
+// Variable refresh (DEVLOG "Variable refresh"): the window waits here after its swap until the
+// renderer publishes a picture it has not taken (one per emulated VBlank), at most timeoutMs.
+void suikodenPgsWaitPublished(int timeoutMs)
+{
+    std::unique_lock<std::mutex> frameLock(g_frameMutex);
+    g_framePublished.wait_for(frameLock, std::chrono::milliseconds(timeoutMs),
+                              [] { return g_frameSerial != g_takenSerial; });
 }
 
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial)
