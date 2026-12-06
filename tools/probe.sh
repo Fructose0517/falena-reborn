@@ -186,6 +186,10 @@ fi
 # --free runs played by hand, as for players. SUIKODEN_QUIT_CONFIRM overrides both.
 if ((free)); then quit_default=1; else quit_default=0; fi
 export SUIKODEN_QUIT_CONFIRM="${SUIKODEN_QUIT_CONFIRM:-$quit_default}"; export WSLENV="SUIKODEN_QUIT_CONFIRM:${WSLENV:-}"
+# Pause in background (DEVLOG "Pause in background") would stop a scripted run whose window was
+# clicked and then left; on only in --free runs. SUIKODEN_PAUSE_IN_BACKGROUND overrides.
+if ((free)); then pause_default=; else pause_default=0; fi
+export SUIKODEN_PAUSE_IN_BACKGROUND="${SUIKODEN_PAUSE_IN_BACKGROUND-$pause_default}"; export WSLENV="SUIKODEN_PAUSE_IN_BACKGROUND:${WSLENV:-}"
 # --present-dump reads the CPU rasteriser's frames: run both renderers unless one was chosen.
 if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
     export SUIKODEN_PGS=shadow

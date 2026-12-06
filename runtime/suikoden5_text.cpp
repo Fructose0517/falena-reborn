@@ -20,10 +20,21 @@
 // still busy (the caller retries every frame). The caller tells what the string is: the show-
 // message command (return 0x24DBE4) sets the text, 0x258294 / 0x2522CC the speaker's name box.
 // Successful calls are passed to runtime/suikoden5_dialogue_log.cpp with the last name set.
+//
+// Auto-advance text (DEVLOG "Auto-advance text"; PC Settings > Gameplay, SUIKODEN_AUTO_ADVANCE):
+// after a box is typed out, the script waits for the player in the extended commands FF 3F (next
+// box, handler 0x2523D0) and FF 40 (close the box, 0x252920). Both poll 0x269DB0, which pops the
+// game's 16-entry input event queue (1 = advance), once a frame, and both clear box+0x30 when the
+// box's voice clip has ended (box = the command's first argument word). The wrapper answers 1 for
+// those two call sites only (return addresses 0x2524D4 / 0x2529C8; the third caller, FF 41, is not
+// a message wait) once the voice is over and a delay has passed: a short one after a voice clip,
+// otherwise one that grows with the box's text. Host time between polls longer than 0.25 s (a
+// pause) does not count.
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cctype>
 #include <cstdint>
@@ -278,11 +289,14 @@ namespace
 }
 
 void suikodenDialogueLogAdd(const std::string &speaker, const std::string &text); // runtime/suikoden5_dialogue_log.cpp
+bool suikodenMenuBlocking();                                                       // runtime/suikoden5_menu.cpp
 void suikoden5TextApplyReplacements(PS2Runtime &runtime);
 
 namespace
 {
     constexpr uint32_t kTextSet = 0x00234EA0u;
+    size_t g_lastLineChars = 0;          // the last dialogue line's length (auto-advance)
+    std::atomic<uint32_t> g_lineSerial{0}; // bumped by every captured dialogue line
     PS2Runtime::RecompiledFunction g_textSetOriginal = nullptr;
     std::string g_speaker, g_speakerEvent;
 
@@ -362,7 +376,11 @@ namespace
         if (speaker)
             g_speaker = s;
         else
+        {
+            g_lastLineChars = s.size();
+            g_lineSerial.fetch_add(1, std::memory_order_relaxed);
             suikodenDialogueLogAdd(g_speaker, s);
+        }
     }
 }
 
@@ -390,6 +408,157 @@ namespace
     }
 }
 
+namespace
+{
+    std::atomic<int> g_autoAdvance{-1}; // 0 off, 1 normal, 2 fast; -1 = read the switch
+    uint32_t g_waitBox = 0;              // box of the FF 3F / FF 40 command now waiting
+    bool g_waitVoiced = false;
+    double g_waitCounted = 0;            // game-running seconds since the box could advance
+    std::chrono::steady_clock::time_point g_lastPoll;
+
+    int autoAdvanceMode()
+    {
+        int m = g_autoAdvance.load(std::memory_order_relaxed);
+        if (m < 0)
+        {
+            const char *v = suikodenSwitch(suikoden_switch::AUTO_ADVANCE);
+            m = std::strcmp(v, "fast") == 0 ? 2 : (v[0] && v[0] != '0') ? 1 : 0;
+            g_autoAdvance.store(m, std::memory_order_relaxed);
+        }
+        return m;
+    }
+
+    PS2Runtime::RecompiledFunction g_nextBoxOriginal = nullptr, g_closeBoxOriginal = nullptr, g_advanceOriginal = nullptr;
+
+    void beginWait(uint8_t *rdram, R5900Context *ctx)
+    {
+        const uint32_t args = read32(rdram, getRegU32(ctx, 4) + 8u);
+        uint32_t box = 0;
+        if (args >= 0x100000u && args < 0x2000000u)
+            for (int i = 3; i >= 0; --i)
+                box = (box << 8) | rdram[(args + uint32_t(i)) & 0x01FFFFFFu]; // unaligned word
+        g_waitBox = box >= 0x100000u && box < 0x2000000u ? box : 0;
+        g_waitVoiced = false;
+        g_waitCounted = 0;
+        g_lastPoll = std::chrono::steady_clock::now();
+    }
+    void nextBoxWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        beginWait(rdram, ctx);
+        g_nextBoxOriginal(rdram, ctx, runtime);
+    }
+    void closeBoxWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        beginWait(rdram, ctx);
+        g_closeBoxOriginal(rdram, ctx, runtime);
+    }
+
+    void advanceWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        const uint32_t ra = getRegU32(ctx, 31);
+        g_advanceOriginal(rdram, ctx, runtime);
+        if ((ra != 0x002524D4u && ra != 0x002529C8u) || !g_waitBox || ctx->pc != ra)
+            return;
+        const auto now = std::chrono::steady_clock::now();
+        const double gap = std::chrono::duration<double>(now - g_lastPoll).count();
+        g_lastPoll = now;
+        if ((getRegU32(ctx, 2) & 0xFFu) != 0u) // the player's own press (or another event)
+            return;
+        const int mode = autoAdvanceMode();
+        if (mode == 0)
+            return;
+        if (read32(rdram, g_waitBox + 0x30u) != 0u) // its voice clip still belongs to the box
+        {
+            g_waitVoiced = true;
+            g_waitCounted = 0;
+            return;
+        }
+        if (gap < 0.25)
+            g_waitCounted += gap;
+        const double chars = double(g_lastLineChars);
+        const double delay = g_waitVoiced ? (mode == 2 ? 0.4 : 1.0)
+                                          : (mode == 2 ? 0.6 + 0.025 * chars : 1.2 + 0.045 * chars);
+        if (g_waitCounted < delay)
+            return;
+        setReturnU32(ctx, 1u);
+        std::fprintf(stderr, "[AUTOADV] %s after %.1f s (%s, %zu characters)\n", ra == 0x002524D4u ? "next box" : "box closed",
+                     g_waitCounted, g_waitVoiced ? "voiced" : "unvoiced", g_lastLineChars);
+        g_waitBox = 0;
+    }
+}
+
+// Field conversations and many scenes wait in another way: commands FF 26 / op 9E and FF 27 /
+// op 9F (handlers 0x2501D0, 0x250200) call 0x24FD20, which, once the box is shown, loops until the
+// pad's newly-pressed buttons (0x89A48A & 0x5500) are set, then until they are released. There is
+// no function to answer, so this pad filter (each game pad read, runtime/suikoden5_overrides.cpp)
+// presses Cross for six reads (~100 ms) while the event interpreter (context 0x89AA80; the command
+// is at its script pointer +4 less the advance at +1) sits in one of those commands, after a delay
+// like the one above. At most one press per captured line: once a conversation ends the script
+// pointer can stay on the command, and a press in the field would talk again.
+uint16_t suikodenAutoAdvanceFilter(uint8_t *rdram, uint16_t buttons)
+{
+    static uint32_t pressedFor = ~0u, waitingFor = ~0u, waitArg = 0;
+    static int holding = 0;
+    static double counted = 0;
+    static std::chrono::steady_clock::time_point last;
+    if (holding > 0)
+    {
+        --holding;
+        return static_cast<uint16_t>(buttons | 0x4000u); // Cross
+    }
+    if (!rdram || autoAdvanceMode() == 0 || buttons != 0u || suikodenMenuBlocking())
+    {
+        waitingFor = ~0u; // the player's own input restarts the count
+        return buttons;
+    }
+    constexpr uint32_t kVm = 0x0089AA80u;
+    // The command being run: the script pointer (+4) was advanced past it by the byte count at +1
+    // (in the interpreter's call mode the arguments sit on its stack, so +8 does not lead to it).
+    const uint32_t script = read32(rdram, kVm + 4u);
+    const uint32_t cmd = script - rdram[(kVm + 1u) & 0x01FFFFFFu];
+    if (cmd < 0x100000u || cmd >= 0x2000000u)
+        return buttons;
+    const uint8_t op = rdram[cmd & 0x01FFFFFFu], ext = rdram[(cmd + 1u) & 0x01FFFFFFu];
+    const bool boxWait = (op == 0xFFu && (ext == 0x26u || ext == 0x27u)) || op == 0x9Eu || op == 0x9Fu;
+    const uint32_t arg = cmd;
+    const uint32_t serial = g_lineSerial.load(std::memory_order_relaxed);
+    if (!boxWait || serial == pressedFor)
+    {
+        waitingFor = ~0u;
+        return buttons;
+    }
+    const auto now = std::chrono::steady_clock::now();
+    if (waitingFor != serial || waitArg != arg)
+    {
+        waitingFor = serial;
+        waitArg = arg;
+        counted = 0;
+        last = now;
+        return buttons;
+    }
+    const double gap = std::chrono::duration<double>(now - last).count();
+    last = now;
+    if (gap < 0.25)
+        counted += gap;
+    const int mode = autoAdvanceMode();
+    const double chars = double(g_lastLineChars);
+    // The count starts when the box command starts, before the text is typed out: a little more
+    // than in the FF 3F / FF 40 path.
+    const double delay = mode == 2 ? 1.0 + 0.025 * chars : 1.8 + 0.045 * chars;
+    if (counted < delay)
+        return buttons;
+    pressedFor = serial;
+    holding = 5; // six reads, ~100 ms: two were too short for the game to see (autoadv1-talk-3319)
+    std::fprintf(stderr, "[AUTOADV] box wait %s %02X after %.1f s (%zu characters)\n", op == 0xFFu ? "FF" : "op",
+                 op == 0xFFu ? ext : op, counted, g_lastLineChars);
+    return static_cast<uint16_t>(buttons | 0x4000u);
+}
+
+void suikodenAutoAdvanceSet(int mode) // PC Settings (runtime/suikoden5_menu.cpp)
+{
+    g_autoAdvance.store(mode, std::memory_order_relaxed);
+}
+
 void suikoden5TextApply(PS2Runtime &runtime)
 {
     if (suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "2"))
@@ -414,6 +583,16 @@ void suikoden5TextApply(PS2Runtime &runtime)
         runtime.replaceFunction(kTextSet, &textSetWrapper);
     else
         std::fprintf(stderr, "[DLOG] no function at %08X: dialogue log off\n", kTextSet);
+    // Auto-advance (installed always: the setting can be turned on in game).
+    g_nextBoxOriginal = runtime.lookupFunction(0x002523D0u);
+    g_closeBoxOriginal = runtime.lookupFunction(0x00252920u);
+    g_advanceOriginal = runtime.lookupFunction(0x00269DB0u);
+    if (g_nextBoxOriginal && g_closeBoxOriginal && g_advanceOriginal)
+    {
+        runtime.replaceFunction(0x002523D0u, &nextBoxWrapper);
+        runtime.replaceFunction(0x00252920u, &closeBoxWrapper);
+        runtime.replaceFunction(0x00269DB0u, &advanceWrapper);
+    }
 }
 
 void suikoden5TextApplyReplacements(PS2Runtime &runtime)

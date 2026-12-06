@@ -12027,3 +12027,91 @@ camera faces another party member on some runs (PSNR 14.85 against the reference
 previous build: 1 of 3 runs, `smoke-battle-3504`; DEVLOG "Player smoke test" notes the same, 2407
 and 3350). Speed against the previous accessors, story Lordlake at 66%, alternated
 (`mcbench-*` 3507-3510): 57.2 / 57.0 against 57.6 / 56.9 flips/s, level.
+
+## Pause in background (2026-12-05, ROADMAP QoL 4)
+
+PC Settings > Gameplay > **Pause in background** (`SUIKODEN_PAUSE_IN_BACKGROUND`, player tier, on
+by default, live; launcher `pause_background`): once the window has had the focus, losing it
+(another window active, or minimised: `IsWindowFocused() && !IsWindowMinimized()` each window
+frame) holds the game until it is active again. The picture dims under a *Paused* panel in the
+game's window art ("The game goes on when its window is active again.", a plain panel without the
+art); the click or key that brings the window back does not reach the game
+(`suikodenMenuHoldInput`).
+
+How: its own flag, `g_suikodenPauseBackground` (`runtime/suikoden5_savestate.cpp`), beside the
+dialogs' `g_suikodenPauseGame`, so a dialog closing never releases it; the save-state hook waits
+while either is set and moves the VBlank deadlines by the pause, as for the quit dialog. Not during
+the quit flow's save and close (stage 2), which needs the game thread. A window that never had the
+focus is not paused: probes open on the second screen without it. `tools/probe.sh` also sets
+`SUIKODEN_PAUSE_IN_BACKGROUND=0` except in `--free` runs (a scripted run whose window was clicked and
+then left would stop).
+
+Tests. The PC was locked during the work, so Windows refused both `SetForegroundWindow` and
+injected clicks (`bgpause-3296`, `-3297`: no focus change, no pause, as designed for a window that
+never had the focus). A debug switch fakes the focus loss: `SUIKODEN_PAUSE_TEST=START,SECONDS` (the
+window counts as focused from the start, in the background from START s for SECONDS s; `pause.png`
+1 s in).
+- `bgpause-test-3298`, `-3299` (`field-savepoint`, 10 s from 20 s): `[PAUSE]` paused / resumed
+  after 10.0 s; the one-second counter spanning the pause reads 8.4 VBlanks/s, then 59.9-60.0 at
+  once (no catch-up burst); sound (`SUIKODEN_AUDIO_STATS=1`): one fade-out, silence (988
+  underruns in that second), one fade-in, then the queue as before. `pause.png`: the panel.
+- `bgpause-movie-3300` (`pre-boat`, boat movie, 8 s from 25 s): the pause shot is the movie; the
+  movie runs on to the boat dialogue (`late`); the movie's small periodic underruns are the same
+  before and after the pause.
+- `optpage-pause-3301`: the entry on the PC Settings page (Off there: probes set 0), the page's end
+  (Back, Return to title, Quit game) still without empty value boxes.
+Not tried: a real focus change and minimise (needs the PC unlocked), Linux.
+
+**Pause key** (same day): the Pause/Break key, while the window has the focus and no quit flow is
+running, toggles a pause through the same flag and panel; the panel's line then reads "Press Pause
+to go on." (`[PAUSE] Pause key: paused / resumed`). Not yet pressed in a run: script steps press
+pad buttons only and the PC was locked. The faked focus loss still pauses and resumes on that build
+(`bgpause-final-3322`: 6.0 s, then 60.0 VBlanks/s at once).
+
+## Auto-advance text (2026-12-05, ROADMAP QoL 9)
+
+PC Settings > Gameplay > **Auto-advance text** (`SUIKODEN_AUTO_ADVANCE`: Off, Normal `1`, Fast
+`fast`; player tier, live; launcher `auto_advance`): dialogue boxes go on without Cross. Code:
+`runtime/suikoden5_text.cpp`, beside the dialogue capture; the pad filter is chained last in the
+pad hook (`runtime/suikoden5_overrides.cpp`).
+
+**How the game waits after a box** (event script trace `SUIKODEN_SPEECH_LOG=2`; Ghidra
+decompilations of the handlers). The show-message command 0x71 (0x24DBA0) returns once the text is
+typed; the script then waits in one of two families of commands (extended tables: `0x492EE0[0xFF -
+prefix]`, handler = table + second byte * 4 - 4):
+- **FF 3F** (0x2523D0, next box) and **FF 40** (0x252920, close the box), used by the scene
+  scripts (palace audience). Each frame they call `0x269DB0`, which pops the game's 16-entry input
+  event queue (0x921B70, read/write indexes gp+0x401C / gp+0x4018; 1 = advance), and they clear
+  box+0x30 when the box's voice clip has ended (box+0x38 counts the clip's start; box+0x40 is the
+  game's own timed close). `0x269DB0` has three callers in the main program: these two (return
+  addresses 0x2524D4, 0x2529C8) and FF 41 (0x252BA0, a counter wait, left alone). The wrapper
+  answers 1 at those two call sites once box+0x30 is 0 and a delay has passed: 1.0 s after a clip
+  (Fast 0.4), otherwise 1.2 s + 0.045 s per character (Fast 0.6 + 0.025). The box is the command's
+  first argument word, read when the handler starts (wrappers on 0x2523D0 / 0x252920).
+- **FF 26 / op 9E** (0x2501D0) and **FF 27 / op 9F** (0x250200), used by field conversations:
+  both call 0x24FD20, which loops until the pad's newly pressed buttons (0x89A48A & 0x5500) are
+  set, then until they are released. No function to answer, so a pad filter presses Cross for six
+  pad reads (two were too short: `autoadv1-talk-3319`) while the interpreter (context 0x89AA80)
+  is in one of those commands, after 1.8 s + 0.045 s per character (Fast 1.0 + 0.025; counted from
+  the start of the command, before the text is typed). The command is found from the script
+  pointer (+4) less the advance (+1): in the interpreter's call mode the arguments are copied to
+  its stack and +8 points there (`autoadv1-talk-3318`). At most one press per captured line, so a
+  conversation that has ended (the script pointer can stay on the command) never makes the Prince
+  talk again; any button the player holds restarts the count.
+Both count only game-running time (gaps over 0.25 s between polls, a pause, are left out).
+Choices are other commands and are not touched.
+
+Checked:
+- Palace audience (debug room 5:0, Cross once for the Prince's choice, then nothing for 90 s):
+  without the setting (`autoadv0-aud-3308`) the voiced scene goes on by itself up to "Now, then.
+  Please report on your visit to Lordlake." (presses queued earlier answer some waits); with it
+  (`autoadv1-aud-3309`) the same lines, four `[AUTOADV]` 1.0 s after a clip, and the Prince's
+  choice still waits (`autoadv1-aud-3306`).
+- The boat scene advances on its own timer either way (`autoadv0-boat-3303`, `autoadv1-boat-3304`:
+  the same 24 lines).
+- Talgeyl in Lordlake (`lordlake-story`, one Cross to start talking): without the setting the
+  first box waits for 40 s (`autoadv0-talk-3314`); Normal: next box after 6.3 s (100 characters),
+  closed after 4.1 s (50), the field afterwards untouched (`autoadv1-talk-3320`); Fast: 3.5 s and
+  2.3 s (`autoadvfast-talk-3321`).
+Not checked: a whole chapter, field box waits that carry a voice clip (the pad path does not wait
+for one), battle texts.

@@ -181,6 +181,9 @@ namespace
 
 // Set by the quit dialog (runtime/suikoden5_resume.cpp): the save-state hook holds the EE thread.
 std::atomic<bool> g_suikodenPauseGame{false};
+// Set while the window is in the background (Pause in background, runtime/suikoden5_resume.cpp);
+// its own flag, so the dialogs that set and clear the one above never release it.
+std::atomic<bool> g_suikodenPauseBackground{false};
 
 // Quick resume and auto-save are experimental (hidden for v0.1.0): only SUIKODEN_RESUME=1 turns them on.
 bool suikodenResumeExperimental()
@@ -1405,14 +1408,16 @@ struct PS2StateAccess
         PS2Runtime &runtime = scheduler.m_runtime;
         startLegacyCodeFingerprint(runtime); // (once; a background thread, for states saved before 2026-11-30)
         static const std::string loadPath = [] { const char *v = suikodenSwitch(suikoden_switch::LOAD_STATE); return std::string(v ? v : ""); }();
-        // The quit dialog pauses the game (EE and, through EE cycles, the IOP) while it is open.
+        // The quit dialog and the background pause hold the game (EE and, through EE cycles, the IOP) while they last.
         // The VBlank deadlines are chained in host time: they move by the pause, or the scheduler
         // would run the missed VBlanks back to back afterwards (qol-quit-keep-1999: 104 VBlanks/s
         // for a second).
-        if (g_suikodenPauseGame.load(std::memory_order_acquire))
+        const auto pausing = [] { return g_suikodenPauseGame.load(std::memory_order_acquire) ||
+                                         g_suikodenPauseBackground.load(std::memory_order_acquire); };
+        if (pausing())
         {
             const auto pausedAt = std::chrono::steady_clock::now();
-            while (g_suikodenPauseGame.load(std::memory_order_acquire) && !runtime.isStopRequested())
+            while (pausing() && !runtime.isStopRequested())
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             const auto paused = std::chrono::steady_clock::now() - pausedAt;
             std::unique_lock lock(scheduler.m_eventMutex);

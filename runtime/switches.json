@@ -24,6 +24,22 @@
     "readme": "button prompts",
     "launcher": {"id": "prompts"}
   }},
+  {"name": "SUIKODEN_AUTO_ADVANCE", "tier": "player", "about": "Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG \"Auto-advance text\").", "setting": {
+    "group": "Gameplay",
+    "label": "Auto-advance text",
+    "choices": [["Off", ""], ["Normal", "1"], ["Fast", "fast"]],
+    "live": "AutoAdvance",
+    "readme": "auto-advance text",
+    "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
+  }},
+  {"name": "SUIKODEN_PAUSE_IN_BACKGROUND", "tier": "player", "about": "The game (sound included) pauses while its window is in the background, once it has had the focus; tools/probe.sh sets 0 (DEVLOG \"Pause in background\").", "setting": {
+    "group": "Gameplay",
+    "label": "Pause in background",
+    "choices": [["On", ""], ["Off", "0"]],
+    "live": "PauseBackground",
+    "readme": "pause in background",
+    "launcher": {"id": "pause_background", "help": "Pauses the game while another window is active."}
+  }},
   {"name": "SUIKODEN_FULLSCREEN", "tier": "player", "about": "Borderless full screen.", "setting": {
     "group": "Display",
     "label": "Window mode",
@@ -383,6 +399,7 @@
   {"name": "SUIKODEN_WIDESCREEN_LINEAR", "tier": "debug", "about": "SUIKODEN_WIDESCREEN_LINEAR=0 turns it off. (runtime/suikoden5_widescreen_hud.cpp)"},
   {"name": "SUIKODEN_WIDESCREEN_OFFSCREEN", "tier": "debug", "about": "SUIKODEN_WIDESCREEN_OFFSCREEN=1 narrows them too (the old behaviour). (runtime/suikoden5_widescreen_hud.cpp)"},
   {"name": "SUIKODEN_WIDESCREEN_SNAP", "tier": "debug", "about": "0: narrowed widescreen 2D is not snapped to whole pixels (runtime/suikoden5_widescreen_hud.cpp)."},
+  {"name": "SUIKODEN_PAUSE_TEST", "tier": "debug", "about": "SUIKODEN_PAUSE_TEST=START,SECONDS: the window counts as in the background from START s after its first frame for SECONDS s (Pause in background without moving the focus); pause.png into SUIKODEN_VRAM_DUMP_DIR 1 s in (runtime/suikoden5_resume.cpp)."},
   {"name": "SUIKODEN_WINDOW_SHOT", "tier": "debug", "about": "SUIKODEN_WINDOW_SHOT=FLIP[:FLIP...]: PNG of the whole window (game picture and window overlays) at those game frames, into SUIKODEN_VRAM_DUMP_DIR (probe captures only hold the game's picture (runtime/suikoden5_turbo.cpp)"},
   {"name": "SUIKODEN_STATE_ANY_BUILD", "tier": "debug", "about": "1: load a save state made by a build with other translated code (DEVLOG \"Save states tied to their build\"; runtime/suikoden5_savestate.cpp)."},
   {"name": "SUIKODEN_CRASH_TEST", "tier": "debug", "about": "1: crash on purpose 5 s after start, to check the minidump and \"Report a problem\" (DEVLOG \"Crash dumps\"; runtime/suikoden5_profiler.cpp)."},

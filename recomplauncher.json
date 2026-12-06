@@ -101,6 +101,29 @@
       "defaults": {"SUIKODEN_BUTTON_PROMPTS": ""}
     },
     {
+      "id": "auto_advance",
+      "label": "Auto-advance text",
+      "group": "Gameplay",
+      "help": "Dialogue goes on by itself after the voice, or after time to read the text.",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_AUTO_ADVANCE": ""}},
+        {"label": "Normal", "set": {"SUIKODEN_AUTO_ADVANCE": "1"}},
+        {"label": "Fast", "set": {"SUIKODEN_AUTO_ADVANCE": "fast"}}
+      ],
+      "defaults": {"SUIKODEN_AUTO_ADVANCE": ""}
+    },
+    {
+      "id": "pause_background",
+      "label": "Pause in background",
+      "group": "Gameplay",
+      "help": "Pauses the game while another window is active.",
+      "choices": [
+        {"label": "On", "set": {"SUIKODEN_PAUSE_IN_BACKGROUND": ""}},
+        {"label": "Off", "set": {"SUIKODEN_PAUSE_IN_BACKGROUND": "0"}}
+      ],
+      "defaults": {"SUIKODEN_PAUSE_IN_BACKGROUND": ""}
+    },
+    {
       "id": "window",
       "label": "Window mode",
       "group": "Display",

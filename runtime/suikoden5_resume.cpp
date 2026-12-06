@@ -16,6 +16,12 @@
 // to title / Keep playing, the game paused meanwhile; then the window shows black until the title
 // starts. SUIKODEN_TITLE_AUTO=keep|title answers after 1.5 s and writes title-dialog.png, and the
 // window 1 s into the black as title-cover.png (probes).
+//
+// Pause in background (PC Settings > Gameplay, on by default; DEVLOG "Pause in background"): once
+// the window has had the focus, losing it (another window, minimised) holds the game, sound
+// included, and dims the picture under "Paused" until the window is active again. A window that
+// never had the focus (probes open on the second screen without it) is not paused; tools/probe.sh
+// also sets SUIKODEN_PAUSE_IN_BACKGROUND=0. The Pause key pauses and resumes by hand the same way.
 #include "suikoden5_switch.h"
 #include "raylib.h"
 #include "rlgl.h"
@@ -37,6 +43,7 @@ long long suikodenResumeAgeSeconds(); // -1: no auto-save
 bool suikodenResumeQuitReady();
 bool suikodenCloseRequested();        // script step close
 extern std::atomic<bool> g_suikodenPauseGame;
+extern std::atomic<bool> g_suikodenPauseBackground; // runtime/suikoden5_savestate.cpp
 extern std::atomic<bool> g_suikodenCloseAsk; // script step closeask: one close request, like the X button
 bool suikodenUiBegin(int width, int height); // runtime/suikoden5_game_ui.cpp
 void suikodenUiEnd();
@@ -274,10 +281,116 @@ namespace
     }
 }
 
+bool &suikodenPauseInBackground()
+{
+    static bool on = [] { const char *v = suikodenSwitch(suikoden_switch::PAUSE_IN_BACKGROUND); return !(v && v[0] == '0'); }();
+    return on;
+}
+
+namespace
+{
+    bool g_hadFocus = false;
+    bool g_backgroundPaused = false;
+    bool g_keyPaused = false;  // the Pause key
+    bool g_pauseByKey = false; // the panel's hint: the Pause key, not the focus, holds the game
+    std::chrono::steady_clock::time_point g_backgroundSince;
+
+    // Window thread, every frame: holds the game while the window is in the background. Not while
+    // the quit flow saves and closes (stage 2), which needs the game thread.
+    // SUIKODEN_PAUSE_TEST=START,SECONDS (debug): the window counts as focused from the start and in
+    // the background from START s after the first frame, for SECONDS s; pause.png goes to
+    // SUIKODEN_VRAM_DUMP_DIR 1 s into it (a locked PC cannot move the focus for a test).
+    bool testFocus(bool focused)
+    {
+        static double start = -1, length = 0;
+        static const bool on = [] {
+            const char *v = suikodenSwitch(suikoden_switch::PAUSE_TEST);
+            return v[0] && std::sscanf(v, "%lf,%lf", &start, &length) == 2;
+        }();
+        if (!on)
+            return focused;
+        static const auto first = std::chrono::steady_clock::now();
+        const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - first).count();
+        return !(t >= start && t < start + length);
+    }
+
+    void backgroundPauseFrame()
+    {
+        const bool focused = testFocus(IsWindowFocused() && !IsWindowMinimized());
+        if (focused)
+            g_hadFocus = true;
+        // The Pause key (Pause/Break) pauses and resumes by hand, whatever the setting.
+        if (focused && IsKeyPressed(KEY_PAUSE) && g_quitStage == 0)
+        {
+            g_keyPaused = !g_keyPaused;
+            std::fprintf(stderr, "[PAUSE] Pause key: %s\n", g_keyPaused ? "paused" : "resumed");
+        }
+        const bool background = suikodenPauseInBackground() && g_hadFocus && !focused;
+        const bool pause = (background || g_keyPaused) && g_quitStage != 2;
+        g_pauseByKey = g_keyPaused && !background;
+        if (pause == g_backgroundPaused)
+            return;
+        g_backgroundPaused = pause;
+        g_suikodenPauseBackground.store(pause, std::memory_order_release);
+        if (pause)
+        {
+            g_backgroundSince = std::chrono::steady_clock::now();
+            std::fprintf(stderr, "[PAUSE] window in the background: game paused\n");
+        }
+        else
+        {
+            suikodenMenuHoldInput(); // the click or key that brought the window back does not reach the game
+            std::fprintf(stderr, "[PAUSE] window active again after %.1f s: game resumed\n",
+                         std::chrono::duration<double>(std::chrono::steady_clock::now() - g_backgroundSince).count());
+        }
+    }
+
+    void drawBackgroundPause(int width, int height)
+    {
+        // The game's window art, as the dialogs (640x448 screen units); a plain panel without it.
+        const std::string title = "Paused",
+                          line = g_pauseByKey ? "Press Pause to go on." : "The game goes on when its window is active again.";
+        const float w = std::min(620.0f, std::max(suikodenUiTextWidth(title), suikodenUiTextWidth(line)) + 56.0f);
+        const float h = 24.0f + 20.0f + 14.0f + 24.0f + 14.0f;
+        const float x = (640.0f - w) / 2.0f, y = (448.0f - h) / 2.0f;
+        if (suikodenUiBegin(width, height))
+        {
+            DrawRectangle(0, 0, width, height, Color{0, 0, 0, 110});
+            suikodenUiWindow(x, y, w, h);
+            suikodenUiText(x + (w - suikodenUiTextWidth(title)) / 2.0f, y + 24.0f, title, WHITE);
+            suikodenUiText(x + (w - suikodenUiTextWidth(line)) / 2.0f, y + 58.0f, line, Color{205, 205, 205, 255});
+            suikodenUiEnd();
+        }
+        else
+        {
+            const int font = std::max(16, height / 26), titleFont = font + font / 4;
+            const int panelW = std::min(width - 32, MeasureText(line.c_str(), font) + font * 4), panelH = font * 6;
+            const int px = (width - panelW) / 2, py = (height - panelH) / 2;
+            DrawRectangle(0, 0, width, height, Color{0, 0, 0, 150});
+            DrawRectangle(px, py, panelW, panelH, Color{20, 22, 30, 240});
+            DrawRectangleLines(px, py, panelW, panelH, Color{200, 170, 90, 255});
+            DrawText(title.c_str(), px + (panelW - MeasureText(title.c_str(), titleFont)) / 2, py + font, titleFont, Color{240, 210, 130, 255});
+            DrawText(line.c_str(), px + (panelW - MeasureText(line.c_str(), font)) / 2, py + font * 3 + font / 2, font, Color{170, 175, 195, 255});
+        }
+        static bool shot = false; // probe screenshot (SUIKODEN_PAUSE_TEST)
+        const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
+        if (!shot && suikodenSwitchSet(suikoden_switch::PAUSE_TEST) && dir[0] &&
+            std::chrono::steady_clock::now() - g_backgroundSince > std::chrono::milliseconds(1000))
+        {
+            shot = true;
+            rlDrawRenderBatchActive();
+            Image image = LoadImageFromScreen();
+            ExportImage(image, (std::string(dir) + "/pause.png").c_str());
+            UnloadImage(image);
+        }
+    }
+}
+
 // Window thread, after EndDrawing, every frame. closeEvent: raylib's close request of this frame
 // (true for one frame only). Returns true when the window loop must end.
 bool suikodenQuitFrame(bool closeEvent)
 {
+    backgroundPauseFrame();
     if (g_quitStage == 0)
         titleDialogInput(closeEvent);
     const bool scriptClose = suikodenCloseRequested(); // sticky: no dialog for scripts
@@ -350,6 +463,8 @@ bool suikodenQuitFrame(bool closeEvent)
 // Window thread, every drawn frame, on top of everything else.
 void suikodenResumeFrame(int width, int height)
 {
+    if (g_backgroundPaused)
+        drawBackgroundPause(width, height); // under any dialog
     if (suikodenTitleCover())
     {
         // Return to title: black from the confirmation until the title starts (the menus closing

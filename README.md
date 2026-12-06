@@ -46,6 +46,10 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   English text.
 - **Battle speed-up**: L2 cycles ×1, ×2 and ×3 during battles. The battle itself runs faster, not the
   whole console, so it is the same on any PC, and music stays at normal speed.
+- **Pauses in the background**: the game stops while another window is active, and goes on where it
+  was when you come back (a PC Settings option).
+- **Auto-advance text** (PC Settings): dialogue goes on by itself after the voice, or after time to
+  read the line.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
 - **Text-to-speech** (preview): dialogue lines that have no voice clip can be read aloud with a Windows
   voice (PC Settings > Read dialogue aloud).
@@ -164,7 +168,7 @@ build is newer and less tested than the Windows one: please report what you find
 | Tab | Select |
 
 A connected controller (Xbox or PlayStation layout) works alongside the keyboard. F11 toggles
-full screen. *Show frame rate* (PC Settings > Display) shows the frame rate at the top right: the
+full screen. The Pause key pauses the game and its sound, and resumes it. *Show frame rate* (PC Settings > Display) shows the frame rate at the top right: the
 number of pictures reaching the screen each second, in-between pictures included when frame
 interpolation is on. Closing the window
 (its X button, Alt+F4 or Esc) asks before quitting; on a controller, *Quit game* at the bottom of
@@ -185,7 +189,9 @@ starting, stops the one being read. Windows in another language may need an Engl
 added: Settings > Time & language > Speech > Add voices, English.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-button prompts, window mode and size, aspect ratio, upscaling, frame-rate counter, variable refresh, a graphics preset
+button prompts, auto-advance text (Off, Normal or Fast: a dialogue box goes on by itself after its
+voice clip, or after time to read it), pause in background (on by default: the game and its sound
+stop while another window is active), window mode and size, aspect ratio, upscaling, frame-rate counter, variable refresh, a graphics preset
 (Original, Enhanced or Smooth, the setup window's presets: it sets aspect ratio, rendering resolution,
 HD textures and frame rate together, and shows Custom when you change one of them yourself),
 rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes

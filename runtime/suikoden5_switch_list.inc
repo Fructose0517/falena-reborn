@@ -8,6 +8,7 @@ inline constexpr Switch AUDIO_LATENCY_MS{"SUIKODEN_AUDIO_LATENCY_MS", Tier::Expe
 inline constexpr Switch AUDIO_OUT_DUMP{"SUIKODEN_AUDIO_OUT_DUMP", Tier::Debug};
 inline constexpr Switch AUDIO_STATS{"SUIKODEN_AUDIO_STATS", Tier::Debug};
 inline constexpr Switch AUTOSAVE{"SUIKODEN_AUTOSAVE", Tier::Player};
+inline constexpr Switch AUTO_ADVANCE{"SUIKODEN_AUTO_ADVANCE", Tier::Player};
 inline constexpr Switch AV_HOST_LOG{"SUIKODEN_AV_HOST_LOG", Tier::Debug};
 inline constexpr Switch AV_LOG{"SUIKODEN_AV_LOG", Tier::Debug};
 inline constexpr Switch BATTLE_HINT{"SUIKODEN_BATTLE_HINT", Tier::Debug};
@@ -130,6 +131,8 @@ inline constexpr Switch PAD_LOCKSTEP{"SUIKODEN_PAD_LOCKSTEP", Tier::Debug};
 inline constexpr Switch PAD_PLAY{"SUIKODEN_PAD_PLAY", Tier::Debug};
 inline constexpr Switch PAD_RECORD{"SUIKODEN_PAD_RECORD", Tier::Debug};
 inline constexpr Switch PATH3_DEFER{"SUIKODEN_PATH3_DEFER", Tier::Debug};
+inline constexpr Switch PAUSE_IN_BACKGROUND{"SUIKODEN_PAUSE_IN_BACKGROUND", Tier::Player};
+inline constexpr Switch PAUSE_TEST{"SUIKODEN_PAUSE_TEST", Tier::Debug};
 inline constexpr Switch PGS{"SUIKODEN_PGS", Tier::Experimental};
 inline constexpr Switch PGS_4X{"SUIKODEN_PGS_4X", Tier::Player};
 inline constexpr Switch PGS_ASYNC{"SUIKODEN_PGS_ASYNC", Tier::Debug};
