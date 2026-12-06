@@ -42,7 +42,7 @@ function(suikoden_apply_vu1_jit runtime_root)
         src/lib/vu/ps2_vu1_upper.cpp)
     file(SHA256 "${patch}" patch_hash)
     set(stamp "${work}/applied.sha256")
-    set(inputs_hash "${patch_hash}:a64-1")
+    set(inputs_hash "${patch_hash}:a64-4")
     foreach(f IN LISTS files)
         file(SHA256 "${runtime_root}/${f}" h)
         string(APPEND inputs_hash ":${h}")
@@ -73,6 +73,10 @@ function(suikoden_apply_vu1_jit runtime_root)
         suikoden_vu1_a64_replace(fast_text
             "    constexpr size_t kJitArenaHeader = 64u;\n    struct JitArena\n"
             "    constexpr size_t kJitArenaHeader = 64u;\n#if PS2X_VU1_A64\n    struct JitMemoryOwner\n    {\n        uint8_t *base = nullptr;\n        size_t size = 0;\n        explicit JitMemoryOwner(size_t bytes)\n        {\n            void *mapped = mmap(nullptr, bytes, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANON | MAP_JIT, -1, 0);\n            if (mapped != MAP_FAILED)\n            {\n                base = static_cast<uint8_t *>(mapped);\n                size = bytes;\n            }\n        }\n        JitMemoryOwner(const JitMemoryOwner &) = delete;\n        JitMemoryOwner &operator=(const JitMemoryOwner &) = delete;\n        ~JitMemoryOwner()\n        {\n            if (base)\n                munmap(base, size);\n        }\n    };\n#else\n    using JitMemoryOwner = Xbyak::CodeGenerator;\n#endif\n    struct JitArena\n")
+        # Compiled blocks commit flags lazily: a full flag pipeline commits what is due before it reports.
+        suikoden_vu1_a64_replace(fast_text
+            "    VU1_INLINE FlagEntry *pushFlag(Engine &e)\n    {\n"
+            "    VU1_INLINE FlagEntry *pushFlag(Engine &e)\n    {\n#if PS2X_VU1_A64\n        if (e.flagCount >= 16u)\n            commitEvents(e, e.cycle);\n#endif\n")
         suikoden_vu1_a64_replace(fast_text
             "std::unique_ptr<Xbyak::CodeGenerator> memory; // owns the buffer"
             "std::unique_ptr<JitMemoryOwner> memory; // owns the buffer")
