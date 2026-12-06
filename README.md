@@ -168,7 +168,7 @@ brew install cmake ninja pkgconf python ffmpeg molten-vk vulkan-loader
 
 Settings, HD textures and voices live in `~/Library/Application Support/Falena-Reborn`, game logs in
 `logs/`. Not available on macOS: the read-aloud preview, the JIT, and the GPU-memory picture sharing
-(`SUIKODEN_PGS_SHARE`; macOS OpenGL has no external memory, so each picture goes through host memory).
+(macOS OpenGL has no external memory, so each picture goes through host memory).
 Tested on an M3 Max (macOS, MoltenVK): the game builds, boots and runs through the GPU renderer. Later chapters and performance are untested: please report what you find.
 
 ## Playing
