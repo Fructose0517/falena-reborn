@@ -130,14 +130,6 @@
 
     void jitFmacFlags(Engine *e, const Pair *p)
     {
-        static bool shown = false;
-        if (!shown)
-        {
-            shown = true;
-            uint64_t fpcr;
-            asm volatile("mrs %0, fpcr" : "=r"(fpcr));
-            std::fprintf(stderr, "[vu1:jit] FPCR in block = %llx\n", static_cast<unsigned long long>(fpcr));
-        }
         pushFmacFlags(*e, *p);
     }
 
@@ -1802,8 +1794,7 @@
         {
             if (!upperIsInline(p) || !lowerIsInline(p))
                 return true;
-            if ((p.flags & PfFmacFlags) || p.upper == &upperClip)
-                return true;
+            // (FMAC and CLIP flags are not committed here: pushFlag commits what is due when the pipeline fills)
             if (p.upper == arithHandler(static_cast<Arith>(p.arith), static_cast<Operand>(p.operand)) && p.operand == OQ)
                 return true;
             // (SQRT and RSQRT replace Q as DIV does; an EFU instruction takes a free entry
@@ -2001,14 +1992,6 @@
     // for the interpreter).
     void jitCompile(Engine &e, const uint8_t *code, uint32_t pc)
     {
-        static bool shown = false;
-        if (!shown)
-        {
-            shown = true;
-            uint64_t fpcr;
-            asm volatile("mrs %0, fpcr" : "=r"(fpcr));
-            std::fprintf(stderr, "[vu1:jit] FPCR in run = %llx\n", static_cast<unsigned long long>(fpcr));
-        }
         JitSlot &slot = e.image->slots[pc >> 3];
         bool endsProgram = false;
         const uint32_t count = jitBlockPairs(e, code, pc, endsProgram);
