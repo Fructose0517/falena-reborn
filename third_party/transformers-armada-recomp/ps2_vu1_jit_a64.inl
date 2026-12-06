@@ -128,7 +128,18 @@
         return count;
     }
 
-    void jitFmacFlags(Engine *e, const Pair *p) { pushFmacFlags(*e, *p); }
+    void jitFmacFlags(Engine *e, const Pair *p)
+    {
+        static bool shown = false;
+        if (!shown)
+        {
+            shown = true;
+            uint64_t fpcr;
+            asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+            std::fprintf(stderr, "[vu1:jit] FPCR in block = %llx\n", static_cast<unsigned long long>(fpcr));
+        }
+        pushFmacFlags(*e, *p);
+    }
 
     class JitBlockCompiler : public Xbyak_aarch64::CodeGenerator
     {
@@ -342,8 +353,22 @@
             return false;
         }
 
+        // PS2X_VU1_JIT_DEBUG bits (bisecting a difference PS2X_VU1_VERIFY reports): 1 arithmetic
+        // uppers, 2 ABS/ITOF/FTOI, 4 the non-branch lowers go through their handlers.
+        static uint32_t debugMask()
+        {
+            static const uint32_t mask = []()
+            {
+                const char *env = std::getenv("PS2X_VU1_JIT_DEBUG");
+                return env ? static_cast<uint32_t>(std::strtoul(env, nullptr, 0)) : 0u;
+            }();
+            return mask;
+        }
+
         static bool lowerIsInline(const Pair &p)
         {
+            if ((debugMask() & 4u) && !(p.flags & PfBranch) && p.lower != &lowerNop)
+                return false;
             static const OpFn inlined[] = {
                 &lowerNop, &lowerLoi, &lowerLq, &lowerSq, &lowerIlw, &lowerIsw, &lowerIaddiu, &lowerIsubiu,
                 &lowerIaddi, &lowerIadd, &lowerIsub, &lowerIand, &lowerIor, &lowerMove, &lowerMr32, &lowerLqi,
@@ -699,13 +724,15 @@
 
         static bool upperIsInline(const Pair &p)
         {
-            if (p.upper == &upperNop || p.upper == &upperClip || p.upper == &upperAbs)
+            if (p.upper == &upperNop || p.upper == &upperClip)
                 return true;
+            if (p.upper == &upperAbs)
+                return !(debugMask() & 2u);
             static const OpFn converts[] = {&upperItof<0>, &upperItof<4>, &upperItof<12>, &upperItof<15>,
                                             &upperFtoi<0>, &upperFtoi<4>, &upperFtoi<12>, &upperFtoi<15>};
             for (OpFn fn : converts)
                 if (p.upper == fn)
-                    return true;
+                    return !(debugMask() & 2u);
             return p.upper == arithHandler(static_cast<Arith>(p.arith), static_cast<Operand>(p.operand));
         }
 
@@ -1974,9 +2001,34 @@
     // for the interpreter).
     void jitCompile(Engine &e, const uint8_t *code, uint32_t pc)
     {
+        static bool shown = false;
+        if (!shown)
+        {
+            shown = true;
+            uint64_t fpcr;
+            asm volatile("mrs %0, fpcr" : "=r"(fpcr));
+            std::fprintf(stderr, "[vu1:jit] FPCR in run = %llx\n", static_cast<unsigned long long>(fpcr));
+        }
         JitSlot &slot = e.image->slots[pc >> 3];
         bool endsProgram = false;
         const uint32_t count = jitBlockPairs(e, code, pc, endsProgram);
+        // PS2X_VU1_JIT_LIMIT=<n> (debugging aid): only the first n blocks are compiled.
+        static const long limit = []()
+        {
+            const char *env = std::getenv("PS2X_VU1_JIT_LIMIT");
+            return env ? std::strtol(env, nullptr, 0) : -1L;
+        }();
+        static long compiledBlocks = 0;
+        if (limit >= 0 && count != 0u)
+        {
+            if (compiledBlocks >= limit)
+            {
+                slot.state = JitInterpret;
+                return;
+            }
+            ++compiledBlocks;
+            std::fprintf(stderr, "[vu1:jit] block #%ld pc=0x%04x pairs=%u\n", compiledBlocks, pc, count);
+        }
         if (count == 0u)
         {
             slot.state = JitInterpret;
