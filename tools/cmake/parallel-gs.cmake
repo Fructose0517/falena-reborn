@@ -31,7 +31,33 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
         # Same C runtime as the rest of the build (/MD); paraLLEl-GS defaults to the static one.
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
         add_subdirectory("${SUIKODEN_PGS_ROOT}" "${CMAKE_BINARY_DIR}/parallel-gs" EXCLUDE_FROM_ALL)
+        if(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+            suikoden_pgs_clang_cl_warnings("${SUIKODEN_PGS_ROOT}")
+        endif()
         suikoden_patch_parallel_gs_hd()
+    endfunction()
+
+    # paraLLEl-GS and Granite add -Wall -Wextra for any Clang. clang-cl reads -Wall as MSVC's /Wall,
+    # which it maps to -Weverything: about 27000 warnings (-Wc++98-compat, -Wpadded...) on a clean
+    # build, which slowed setup's build window to a crawl (DEVLOG "60 fps: clang-cl for every
+    # build", sandbox run 24). /clang:-Wall is Clang's own -Wall.
+    function(suikoden_pgs_clang_cl_warnings dir)
+        get_property(targets DIRECTORY "${dir}" PROPERTY BUILDSYSTEM_TARGETS)
+        foreach(target IN LISTS targets)
+            get_target_property(type ${target} TYPE)
+            if(type STREQUAL "INTERFACE_LIBRARY")
+                continue()
+            endif()
+            get_target_property(options ${target} COMPILE_OPTIONS)
+            if(options AND "-Wall" IN_LIST options)
+                list(TRANSFORM options REPLACE "^-Wall$" "/clang:-Wall")
+                set_property(TARGET ${target} PROPERTY COMPILE_OPTIONS "${options}")
+            endif()
+        endforeach()
+        get_property(subdirs DIRECTORY "${dir}" PROPERTY SUBDIRECTORIES)
+        foreach(subdir IN LISTS subdirs)
+            suikoden_pgs_clang_cl_warnings("${subdir}")
+        endforeach()
     endfunction()
 
     # HD texture replacement (DEVLOG "HD textures"; runtime/suikoden5_pgs.cpp): build copies of

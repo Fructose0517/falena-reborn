@@ -94,12 +94,12 @@ Settings > Graphics; Low if it is still slow). If your PC is near the minimum, k
 us how it runs (*PC Settings > Display > Show frame rate* shows the frame rate).
 
 Setup installs the free developer tools the build needs if they are missing: Visual Studio Build
-Tools 2026 with its C++ tools (several GB). Python comes as a portable copy in the game's folder
+Tools 2026 with its C++ tools and its Clang compiler (about 9 GB). Python comes as a portable copy in the game's folder
 (about 22 MB), always the same version and used only by the build: a Python already on the PC is
 left alone. Every PC builds the game with the same
-C++ compiler version (MSVC 14.51), the one the game is tested with: if you already have Visual
-Studio 2026 (Build Tools or Community/Professional/Enterprise), setup only adds that compiler,
-the CMake tools and the Windows SDK to it, and finishes an install that was interrupted. Git comes as a portable copy in the game's
+C++ compiler, the one the game is tested with: Visual Studio's Clang (clang-cl) with the MSVC 14.51
+libraries. If you already have Visual Studio 2026 (Build Tools or Community/Professional/Enterprise),
+setup only adds those, the CMake tools and the Windows SDK to it, and finishes an install that was interrupted. Git comes as a portable copy in the game's
 folder, used only by the build. It asks first.
 
 ## Installing
@@ -126,7 +126,7 @@ the HD texture pack as an option, and its settings page has the same settings as
 
 **From a clone instead:** with Git installed, run
 `.\setup.ps1 -Iso "path\to\Suikoden V.iso" -InstallPrerequisites` in PowerShell (it installs or
-completes Visual Studio Build Tools 2026 with the MSVC 14.51 compiler), then `Play.bat`.
+completes Visual Studio Build Tools 2026 with the MSVC 14.51 toolset and Clang), then `Play.bat`.
 
 ### On Linux
 

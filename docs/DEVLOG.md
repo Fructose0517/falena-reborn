@@ -12028,6 +12028,25 @@ previous build: 1 of 3 runs, `smoke-battle-3504`; DEVLOG "Player smoke test" not
 and 3350). Speed against the previous accessors, story Lordlake at 66%, alternated
 (`mcbench-*` 3507-3510): 57.2 / 57.0 against 57.6 / 56.9 flips/s, level.
 
+## 60 fps: the packet batch without copies, tried and dropped (2026-12-05)
+
+Idea (from the audience-cutscene profile, `audience-callers-2999`): `suikodenPgsGif` appends every
+GIF packet to `g_batch` (`runtime/suikoden5_pgs.cpp`) with a resize that zero-fills before the copy,
+and the vector grows by doubling up to the 256 KB flush. Tried: one reserve of flush size + 64 KB
+and an insert without the zero-fill (plus, in the first batch only, a limit on which used buffers
+are kept as spares).
+
+Measured on the palace audience (debug room 5:0, `--fps60`, `SUIKODEN_FPS=1`), CPU capped at 74%,
+alternating A (main) / B (change), flips/s from sample 14 on:
+- First batch (`batchab74-A-3278` to `-B-3284`): disturbed by another session's game
+  (`v-logo-3283`) and builds; B's slow shot near the end at ~48-56 against A's ~54-59.
+- Second batch, PC alone (the other session paused on request), spare rule back as on main, A
+  rebuilt from the same main (`batchab74-A-3290` to `-B-3295`): median 59.9 in all six; mean of the
+  15 slowest seconds A 39.5 (first, cold) / 42.9 / 42.8, B 40.9 / 41.6 / 41.3.
+
+No gain, B slightly lower in the slow seconds; not kept. The copy is not where the audience's time
+goes (the game thread's VU1 work, DEVLOG "60 fps: the audience cutscene").
+
 ## Pause in background (2026-12-05, ROADMAP QoL 4)
 
 PC Settings > Gameplay > **Pause in background** (`SUIKODEN_PAUSE_IN_BACKGROUND`, player tier, on
@@ -12115,3 +12134,202 @@ Checked:
   2.3 s (`autoadvfast-talk-3321`).
 Not checked: a whole chapter, field box waits that carry a voice clip (the pad path does not wait
 for one), battle texts.
+
+## 60 fps: the square in front of the palace (2026-12-05, user report)
+
+**Report:** ~50 fps in the square in front of the palace (60 fps mode). The user's quick state from
+`handtest-3323` is kept as `private/states/palace-front.state` (party of four on the stair landing,
+two townspeople, trees in view).
+
+**Measured** (dev build, `--settings user`: 1920x1080 window, 60 fps mode, vibrant colours; PC
+otherwise idle, `SUIKODEN_FPS=1`): `palacefront-3324` 50-56 flips/s, typically ~52-53, at 59.9-60.1
+VBlanks/s. As in Lordlake (DEVLOG "Issue #13"), emulated time keeps up, and the game skips pictures.
+
+**Profile** (`palacefront-prof-3325`, `--profile 12,25`, 10,116 samples per thread, ~51 flips/s
+under the profiler). The game thread never waits. The GS worker waits 70% of the time and the
+window thread waits on the GPU's present, so the limit is the game thread. Its largest items are all
+small:
+- `memcpy` (`_NLG_Return2`) 2.7%
+- `0x1B2740` 2.5%: the game's block allocator (a pool's free bitmap searched byte by byte, a new
+  page when it is full)
+- `EeScheduler::checkpointDue` 2.3%
+- `0x26A588` 2.0%
+- `0x171430` 1.7%
+- IOP `runCpu` 1.6%
+- `advanceEeTimers` 1.6%
+- `processVIF1Data` 1.4%
+- `0x16FC00` 1.4%
+- `commitEvents` 1.1%
+- `selectImage` 0.9%: the VU1 code cache hashes and compares the whole 16 KB code memory on every
+  microprogram change
+- `ps2vu1fast::run` 0.8%
+- SPU2 reverb 0.7%
+
+Reaching 60 needs about 13% less work on this thread. No single change found so far gives that.
+
+## 60 fps: clang-cl instead of MSVC (2026-12-05, experiment)
+
+Question (user, after "the square in front of the palace"): is there a gain of ~20%, not 1-3%?
+Tried: the same sources built with clang-cl 20 from Visual Studio Build Tools (component
+`Microsoft.VisualStudio.Component.VC.Llvm.Clang`, added on this PC 2026-12-05).
+`tools/build-windows.ps1 -Compiler clang-cl` passes it to CMake. clang-cl, like Clang on Linux,
+needs a target with SSE4.1 for the runtime's intrinsics, so `runtime-integration.cmake` adds
+`/clang:-march=x86-64-v2` for it, the same target as the Linux build. MSVC builds are unchanged.
+Build: dev build in its own folder (`build-clang`), full build in about 15 minutes at 16 jobs. The
+exe is 163 MB (MSVC: 276 MB).
+
+**Speed** (`palace-front` state, `--settings user`: 60 fps mode, 1920x1080; A = the MSVC dev build,
+B = clang-cl, alternated; `SUIKODEN_FPS=1`, flips/s after the first 5 s):
+
+| Run | CPU | A mean (median) | B mean (median) | Attempts |
+|---|---|---|---|---|
+| 1-3 | 100% | 51.2 (51.6), 48.7 (49.2), 51.2 (51.4) | 59.6 (59.9), 53.8 (52.3), 59.3 (59.4) | `clangab-*` 3326-3331 |
+| 1-3 | 70% cap | 29.5 (29.8), 29.6 (29.8), 30.0 (30.3) | 36.2 (36.8), 36.5 (36.7), 36.2 (36.3) | `clangcap70-*` 3332-3337 |
+
+At the 70% cap, below the 60 limit, clang-cl is **+22%**, steady in all three pairs. At full clock it
+mostly reaches 60 where MSVC gives ~51. The picture is the same scene (`clangab-B-3331/end-gpu.png`).
+
+**Smoke test** (`tools/smoke.sh -B`, `SUIKODEN_PROBE_EXE` = the clang-cl exe, 3338-3342): title,
+street, movie and memcard pass; battle fails on its capture (PSNR 14.85 dB). The same battle result
+is on screen ("Acquired 200 Potch and 3 Party SP"), but the victory camera is elsewhere: Georg in
+close-up with MSVC, the Prince and the party with clang-cl. Repeats: clang-cl fails in 2 of 3 runs
+(3340, 3344 fail with the same PSNR; 3345 passes), MSVC passes in 4 of 4 (3343, 3346-3348). The
+script's inputs land on the same frames in both (`f=3431/3469/3494`, capture at `f=3821/3822`), so
+the game runs differently inside the battle. It is not deterministic between clang-cl runs, so a
+plain floating-point difference is unlikely (that would repeat every time). More likely a timing or
+thread race that clang-cl's faster or reordered code makes more frequent, or undefined behaviour in
+the runtime that clang-cl compiles differently.
+
+**Cause: host timing, not the compiler (same day).**
+- MSVC fails the same way when the host is slower: with the CPU capped at 60%, 2 of 3 runs fail
+  (`smoke-battle-3350`, `-3351`: PSNR 15.0; a third camera angle, the Potch counter mid-count).
+  An earlier MSVC run had already failed once on this capture (`smoke-battle-2407`, DEVLOG
+  "Floor reflections", passed on the rerun).
+- Two inputs follow the host's clock.
+  - Pacing: VBlanks keep up with real time, so when the game falls behind, the frames it draws
+    depend on host speed.
+  - The probe script: `inputScriptLoop` (`runtime/suikoden5_diagnostics.cpp`) runs on its own
+    thread and polls the frame counter with 1 ms sleeps (longer on Windows). A press, release
+    or `cap` therefore lands a frame early or late depending on the host: the same `key UP`
+    step reached pad read 3475 in one MSVC run and 3476 in the others (`detm-A-3364`).
+- Ruled out, unpaced (`SUIKODEN_HOST_PACE=0@0`) on the flip clock, A and A still differing:
+  - the GS and paraLLEl-GS workers (`SUIKODEN_GS_ASYNC=0 SUIKODEN_PGS_ASYNC=0`, `detsync-*`
+    3368-3371);
+  - the sound device (`SUIKODEN_AUDIO=0`, `detnoaud-*` 3372-3375).
+- The game's `rand` (`0x105438`, state at `0x47BBA8`) is neither read nor written during this
+  battle (`watchtest-*`).
+- **Decisive check:** the pad file of an MSVC smoke run (`smoke-battle-3346/pad.txt`) replayed
+  with `--play`, which applies presses on the game thread at exact frames, and `capf` captures
+  at frames 3600, 3700, 3800 and 3880.
+  - Paced: every run differs, MSVC against MSVC included (`replay-*` 3376-3379).
+  - Unpaced: all four runs, MSVC and clang-cl twice each, are **byte-identical at all four
+    frames** (`replayu-*` 3380-3383).
+- So the translated game runs the same under both compilers. The smoke battle's capture depends
+  on host speed, and any build that is faster or slower than the one that made the reference
+  can fail it. clang-cl fails it more often because it is faster.
+
+## 60 fps: clang-cl for every build (2026-12-06)
+
+Follows "60 fps: clang-cl instead of MSVC", which measured clang-cl on the code before the
+register locals (DEVLOG "Game thread: register locals", merged since). Question: does clang-cl
+still help on that code, and is it worth Visual Studio's Clang component for every player?
+
+**Speed.** Main at `315fe67` (register locals, `fixes` 0e037d3131a23e37), one translated tree, two
+builds: m = the MSVC dev build, k = clang-cl (`build-windows.ps1 -Compiler clang-cl`, its own folder),
+alternated, three runs each, CPU capped by the power plan, `--settings none --fps60`, flips/s from
+the fourth sample on (a script alternating the two exes through `SUIKODEN_PROBE_EXE`, attempts `cclake-*` 3538-3549, `ccpalace-*`
+3550-3561):
+
+| Scene | CPU | MSVC median per run | clang-cl median per run |
+|---|---|---|---|
+| Lordlake (`lordlake-story`) | 66% | 55.4 / 56.9 / 56.0 | 59.9 / 59.9 / 59.9 (held 60, min 59.1) |
+| Lordlake | 100% | 59.9 x3 (one min 58.5) | 59.9 x3 |
+| Palace square (`palace-front`) | 66% | 33.0 / 32.8 / 32.8 (mean 34.4) | 37.3 / 36.3 / 36.9 (mean 38.4) |
+| Palace square | 100% | 57.9 / 58.4 / 56.5 | 59.9 x3 (min 59.4) |
+
+clang-cl is +12% where neither build is at the 60 limit (the palace square at 66%, where the game
+itself falls a little behind: 58.5-59.3 VBlanks/s). Smaller than the earlier +22%: part of what
+clang-cl saved, the register traffic, the register locals already removed. The clang-cl build
+takes 9 minutes at 16 jobs (MSVC 16-20), and its exe is 164 MB (MSVC 187 MB).
+
+**Change.**
+- `tools/build-windows.ps1 -Compiler`: default clang-cl for the game (`-Stage Runtime`), cl for
+  the recompiler tools. `-Compiler msvc` stays for comparisons and for `-Lto`/`-Pgo` (MSVC-only
+  options; with clang-cl they now refuse to run). The compiler is always passed by full path.
+- `tools/toolchain.ps1`: `ClangComponent` (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`) is
+  one of the components setup installs or adds; `Find-FalenaVisualStudio` wants an instance with
+  `VC\Tools\Llvm\x64\bin\clang-cl.exe`. A v0.4 install therefore gets "Visual Studio: C++ 14.51,
+  Clang, CMake tools and Windows SDK (added to ...)" in setup's list, through the same Visual
+  Studio Installer `modify` as a missing Windows SDK. Sizes shown: about 9 GB for a new Build
+  Tools install (was 7), up to 6 GB added to an existing one (was 4). The component is a 1.8 GB
+  download (`Microsoft.VisualStudio.VC.Llvm.Clang` package) and ~5 GB installed (x64 and ARM64
+  compilers, 2.7 + 2.4 GB). It has no side-by-side versions: its clang follows the Visual Studio
+  release (clang 20 in 18.x), unlike the pinned MSVC toolset. Issue #19 tracks a portable
+  llvm-mingw instead (God of War's and GTA VCS's way), with no Visual Studio at all.
+
+**A build folder that changes compiler.** First test (a lane folder built with MSVC, then the new
+default): CMake saw the new compiler, printed "You have changed variables that require your cache
+to be deleted", and its re-run dropped the other `-D` options of the same command. It built the
+bare `ps2EntryRunner.exe` (119 steps, none of the game), reported success, and left the old MSVC
+`FalenaReborn.exe` in place: a player's update would have kept the old game without saying so.
+Fix: `build-windows.ps1` compares the cached `CMAKE_CXX_COMPILER` with the one it passes and, when
+they differ, deletes `CMakeCache.txt` and `CMakeFiles\` itself before configuring ("Compiler changed
+(...) -> (...): configuring ... again"). Object files stay; Ninja recompiles them. Checked in one
+folder, in order:
+
+| Run | Time | Cached compiler | Compiles | FalenaReborn.exe |
+|---|---|---|---|---|
+| `-Compiler msvc` (folder half built with clang-cl) | 938 s | cl.exe | 1333 | rebuilt, 187 MB |
+| default (the v0.4 update case) | 510 s | clang-cl.exe | 1366 | rebuilt, 164 MB |
+| default again, nothing changed | 101 s | clang-cl.exe | 1 (`suikoden_ps2_runtime.cpp`, regenerated at every configure as before) | relinked |
+
+**Smoke battle, independent of host speed.** The earlier entry traced the battle capture's
+failures (PSNR 14.85, another victory camera) to host speed: paced to real time, presses from the
+script thread land a frame early or late. `tools/smoke.sh` now runs that scene as the decisive
+check there did: the recorded pad file of a passing run (`smoke-battle-3346`, kept as
+`private/reference/smoke/battle-pad.txt`) replayed on the game thread (`--play`) with
+`SUIKODEN_HOST_PACE=0`, and `capf:3821` (the frame the paced runs captured). New reference from
+the clang-cl build (`smoke-battle-3572`, the results screen, "Acquired 200 Potch and 3 Party SP";
+the old one kept as `battle-paced-2026-12-06.png`). Its capture is byte-identical in every run since
+(3573-3578): clang-cl twice, MSVC twice, and both with the CPU capped at 60%, the case that failed
+before. Unpaced, the scene's frame rate is the host's speed (MSVC 25.9 flips/s, clang-cl 29.8-30,
+14-20 at the 60% cap), so its minimum is now 10; the paced scenes keep checking the frame rate.
+
+Full smoke test on the clang-cl build with this change (3579-3583): all five scenes pass. Not yet
+tried: setup on a clean PC (Windows Sandbox) with the Clang component, and a v0.4 install updated by
+setup.
+
+**Clean PC, v0.4 updated (Windows Sandbox run 24).** A fresh Windows 11 (16 CPUs, 32 GB, no tools)
+set up with v0.4.0 (34 min: Build Tools with MSVC only, the game built with cl, a memory card save
+and settings.ini written), then updated with this branch (44c67f2). Setup's tool check listed the
+missing part as asked ("C++ 14.51, Clang, CMake tools and Windows SDK (added to Visual Studio Build
+Tools 2026)", up to 6 GB), the Visual Studio Installer added the Clang component in 2.5 minutes, the
+build folder switched to clang-cl and the overlays recompiled; the save and settings.ini were kept.
+But the build itself crawled: after 85 minutes setup's window showed step 44 of 1399, and the runner
+closed it at 90.
+
+The cause: paraLLEl-GS and Granite add `-Wall -Wextra` for any compiler whose ID matches Clang, and
+clang-cl reads `-Wall` as MSVC's `/Wall`, which it maps to `-Weverything`. The 44 renderer files in
+the log had 27000 warnings (`-Wc++98-compat` 19000, `-Wpadded` 10600, `-Wunsafe-buffer-usage` 2100...)
+and the log reached 17 MB; setup reads the build's output line by line into its window and log, and
+fell hours behind. The development PC's builds printed the same flood into a file, fast enough not to
+notice. Fix, without touching paraLLEl-GS: `tools/cmake/parallel-gs.cmake` walks the renderer's
+targets after `add_subdirectory` and, for clang-cl only, turns their `-Wall` into `/clang:-Wall`
+(Clang's own `-Wall`). Lane 7 rebuilt (64 steps): 138 warnings in the whole log instead of 27000
+(`-Wsign-compare` 66, and 55 "unknown argument ignored: '-fno-omit-frame-pointer'", which clang-cl
+ignored in every measured build too).
+
+The runner's 90-minute timeout killed only the setup window: its build carried on and linked the
+game at 15:48, while the next phase ("setup again") had started at 15:39 and failed with "ninja:
+error: failed recompaction: Permission denied" on the same build folder. A test artefact, but
+closing setup's window during a build also leaves the build running on a player's PC; noted for
+later. The runner now kills the whole process tree on a timeout.
+
+**Run 25, with the fix (5b63fff), passes.** The same clean PC and steps, the sandbox limited to low
+priority and 10 of the host's 16 threads (the host was in use). v0.4.0 setup: 49 min, MSVC.
+Update to this branch: setup exited 0 after 21 min (Clang component 3.5 min, build 14 min,
+1399 steps), `FalenaReborn.exe` rebuilt with clang-cl (162 MB), the memory card save unchanged and
+settings.ini's FPS60 line kept (setup rewrites the file with its options). Setup's log: 0.6 MB and
+383 warnings instead of 17 MB. Setup again: done in 65 s (configure and a relink of
+`suikoden_ps2_runtime.cpp`, regenerated at every configure as before). The clean-PC and v0.4
+update tests listed above as not yet tried are done.

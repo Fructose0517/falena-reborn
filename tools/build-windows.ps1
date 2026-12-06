@@ -20,7 +20,12 @@ param(
     # Another translated tree instead of private\generated (a Windows path; its overlays are read from
     # the generated-ovl folder beside it), e.g. the register-locals rewrite of tools/codegen_locals.py
     # (DEVLOG "Game thread: register locals"). Use it with its own -BuildRoot.
-    [string]$GeneratedDir = ""
+    [string]$GeneratedDir = "",
+    # Compiler: clang-cl from the same Visual Studio (component
+    # Microsoft.VisualStudio.Component.VC.Llvm.Clang) or MSVC's cl. Default: clang-cl for the game
+    # (Runtime; DEVLOG "60 fps: clang-cl for every build"), cl for the recompiler tools.
+    [ValidateSet("", "msvc", "clang-cl")]
+    [string]$Compiler = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -175,6 +180,36 @@ $options = @(
     "-DCMAKE_C_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG",
     "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF"
 )
+if (-not $Compiler) { $Compiler = if ($Stage -eq "Runtime") { "clang-cl" } else { "msvc" } }
+if ($Compiler -eq "clang-cl" -and ($Lto -or $Pgo -ne "off")) {
+    throw "-Lto and -Pgo are MSVC options (/GL, /LTCG, /GENPROFILE): add -Compiler msvc."
+}
+# The compiler is always named, so a build folder is never left on the one it was configured with.
+# (forward slashes, as CMake caches it: the same path then changes nothing)
+$compilerPath = if ($Compiler -eq "clang-cl") {
+    if (-not $instance.HasClang) {
+        throw "Install the Visual Studio component $($FalenaToolchain.ClangComponent) (C++ Clang Compiler for Windows; setup.ps1 adds it)."
+    }
+    $instance.Clang
+} else {
+    (Get-Command cl.exe -ErrorAction Stop).Source
+}
+$compilerPath = $compilerPath.Replace("\", "/")
+$options += @("-DCMAKE_C_COMPILER=$compilerPath", "-DCMAKE_CXX_COMPILER=$compilerPath")
+# A folder configured with another compiler (a v0.4 player build: MSVC) starts a new configuration
+# here. Left to CMake ("You have changed variables that require your cache to be deleted"), its
+# re-run dropped the other -D options of the same command: it built the bare ps2EntryRunner.exe,
+# without the game, reported success and left the old FalenaReborn.exe in place (DEVLOG "60 fps:
+# clang-cl for every build"). The object files stay; Ninja recompiles them for the new compiler.
+$cache = Join-Path $build "CMakeCache.txt"
+if (Test-Path $cache) {
+    $cached = Select-String -Path $cache -Pattern '^CMAKE_CXX_COMPILER:[A-Z]+=(.*)$' | Select-Object -First 1
+    if ($cached -and $cached.Matches[0].Groups[1].Value.Trim() -ne $compilerPath) { # (-ne ignores case)
+        Write-Host "Compiler changed ($($cached.Matches[0].Groups[1].Value.Trim()) -> $compilerPath): configuring $build again."
+        Remove-Item -Force $cache
+        Remove-Item -Recurse -Force (Join-Path $build "CMakeFiles") -ErrorAction SilentlyContinue
+    }
+}
 if ($Stage -eq "Tools") {
     $options += "-DPS2X_BUILD_RUNTIME=OFF"
     $targets = @("ps2_analyzer", "ps2_recomp")

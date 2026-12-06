@@ -29,7 +29,10 @@ generated C++ + PS2Recomp runtime (patched at build time) + runtime/ ──► F
   runs this whole pipeline on the player's PC from their own disc: nothing derived from the game
   is distributed (DEVLOG "Setup for players", "Building from the ISO alone"). Every build script
   takes the compiler from `tools/toolchain.ps1` (MSVC 14.51, Build Tools 2026; DEVLOG "Pinned
-  toolchain"), so players compile with the toolset the game is tested with. The build scripts run on
+  toolchain"), so players compile with the toolset the game is tested with. The game itself is
+  compiled with that Visual Studio's clang-cl against the MSVC 14.51 headers and libraries
+  (`build-windows.ps1 -Compiler`, default clang-cl for the game, cl for the recompiler; DEVLOG
+  "60 fps: clang-cl for every build"). The build scripts run on
   setup's own pinned Python, a portable CPython in `.tools\python` (python-build-standalone, also
   pinned in `tools/toolchain.ps1`; DEVLOG "Portable Python"), never the PC's.
 

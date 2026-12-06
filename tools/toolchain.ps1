@@ -1,8 +1,10 @@
 # The pinned build toolchain (ROADMAP section 5, item 8; DEVLOG "Pinned toolchain"), shared by
 # setup.ps1, build-windows.ps1, rebuild-windows.ps1 and check-upstream.ps1 (dot-source this file).
 #
-# The game is compiled on each player's PC, so the compiler is part of what we ship. Every build
-# uses the MSVC toolset below, the one the development PC builds and tests with, through
+# The game is compiled on each player's PC, so the compiler is part of what we ship. The game
+# (build-windows.ps1 -Stage Runtime) is compiled with clang-cl, Visual Studio's own Clang (DEVLOG
+# "60 fps: clang-cl for every build"), against the MSVC toolset's headers and libraries below; the
+# recompiler tools with MSVC's cl. Every build uses the MSVC toolset below, the one the development PC builds and tests with, through
 # Visual Studio's side-by-side toolset component: a Visual Studio update installs a newer default
 # compiler but keeps this one. To move to a newer toolset: install its component here, rebuild,
 # run tools/smoke.sh and the regression tests, then change the values below in the same commit.
@@ -14,6 +16,9 @@ $FalenaToolchain = [pscustomobject]@{
     # The Windows SDK the development PC builds with (10.0.26100). Without any SDK CMake's compiler
     # test fails ("No CMAKE_C_COMPILER could be found"): setup adds it with the parts above.
     SdkComponent  = "Microsoft.VisualStudio.Component.Windows11SDK.26100"
+    # clang-cl ("C++ Clang Compiler for Windows"; a 1.8 GB download, ~5 GB installed). It has no
+    # side-by-side versions: its version follows the Visual Studio release (clang 20 in 18.x).
+    ClangComponent = "Microsoft.VisualStudio.Component.VC.Llvm.Clang"
     # Visual Studio Build Tools 2026 (18.x) through winget; the bootstrapper always installs the
     # channel's current release, so the toolset component above is what pins the compiler.
     BuildToolsId  = "Microsoft.VisualStudio.BuildTools"
@@ -31,14 +36,15 @@ $FalenaToolchain = [pscustomobject]@{
 }
 
 function Get-FalenaVsComponents([string]$ProductId = "Microsoft.VisualStudio.Product.BuildTools") {
-    # What setup installs or adds: the C++ workload, CMake tools, the pinned toolset and the Windows SDK.
+    # What setup installs or adds: the C++ workload, CMake tools, the pinned toolset, clang-cl and the
+    # Windows SDK.
     # The C++ workload has another name in each edition: VCTools exists only in the Build Tools,
     # NativeDesktop ("Desktop development with C++") in Community, Professional and Enterprise
     # (DEVLOG "Setup: Visual Studio Installer exit code 87").
     $workload = if ($ProductId -eq "Microsoft.VisualStudio.Product.BuildTools") { "Microsoft.VisualStudio.Workload.VCTools" }
                 else { "Microsoft.VisualStudio.Workload.NativeDesktop" }
     @($workload, "Microsoft.VisualStudio.Component.VC.CMake.Project", $FalenaToolchain.MsvcComponent,
-      $FalenaToolchain.SdkComponent)
+      $FalenaToolchain.ClangComponent, $FalenaToolchain.SdkComponent)
 }
 
 function Test-FalenaWindowsSdk {
@@ -83,15 +89,18 @@ function Get-FalenaVsInstances {
             Toolset  = $pinnedToolset
             Toolsets = $toolsets
             HasCMake = Test-Path $cmake
+            Clang    = Join-Path $_.installationPath "VC\Tools\Llvm\x64\bin\clang-cl.exe"
+            HasClang = Test-Path (Join-Path $_.installationPath "VC\Tools\Llvm\x64\bin\clang-cl.exe")
         }
     }
 }
 
 function Find-FalenaVisualStudio([switch]$AllowOtherToolset) {
-    # The instance with the pinned toolset and the CMake tools. With -AllowOtherToolset (developer
-    # builds only), the newest instance with CMake tools when none has the pinned toolset.
+    # The instance with the pinned toolset, the CMake tools and clang-cl. With -AllowOtherToolset
+    # (developer builds only), the newest instance with CMake tools when none has all of them
+    # (build-windows.ps1 then says what is missing).
     $instances = @(Get-FalenaVsInstances)
-    $pinned = @($instances | Where-Object { $_.Toolset -and $_.HasCMake } | Select-Object -First 1)
+    $pinned = @($instances | Where-Object { $_.Toolset -and $_.HasCMake -and $_.HasClang } | Select-Object -First 1)
     if ($pinned) { return $pinned[0] }
     if ($AllowOtherToolset) {
         $any = @($instances | Where-Object { $_.HasCMake } | Select-Object -First 1)

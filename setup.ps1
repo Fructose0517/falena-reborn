@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     1. Checks what the build needs: Git, Python, and Visual Studio Build Tools 2026 with the C++
-       tools, their CMake component and the MSVC toolset every build uses (tools\toolchain.ps1). It
+       tools, their CMake component, the MSVC toolset every build uses and clang-cl (tools\toolchain.ps1). It
        lists what is missing with its download size; -InstallPrerequisites installs it: Git as a
        portable copy in .tools\mingit when the PC has none, Python always as this project's own
        portable copy in .tools\python (the pinned version; the PC's Python is not used), Visual
@@ -420,12 +420,13 @@ if (-not $found -or -not (Test-FalenaWindowsSdk)) {
         Fail ("No usable Windows SDK is installed. Open the Visual Studio Installer, choose Modify on the Visual " +
             "Studio in $found, tick the Windows 11 SDK (10.0.26100) under Individual components, then run setup again.")
     }
-    $parts = "C++ $($FalenaToolchain.MsvcToolset), CMake tools and Windows SDK"
+    $parts = "C++ $($FalenaToolchain.MsvcToolset), Clang, CMake tools and Windows SDK"
     $missing += [pscustomobject]@{
         Name = if (-not $repair) { "$($FalenaToolchain.BuildToolsName) ($parts)" }
                elseif ($repair.Action -eq "resume") { "Visual Studio: finish installing $($repair.Name), add $parts" }
                else { "Visual Studio: $parts (added to $($repair.Name))" }
-        Size = if ($repair) { "up to 4 GB" } else { "about 7 GB" }
+        # (the Clang compiler adds a 1.8 GB download, ~5 GB installed: DEVLOG "60 fps: clang-cl for every build")
+        Size = if ($repair) { "up to 6 GB" } else { "about 9 GB" }
         Id = if ($repair) { "vs-modify" } else { $FalenaToolchain.BuildToolsId }
         Repair = $repair
         Override = "--wait --passive " + ((Get-FalenaVsComponents | ForEach-Object { "--add $_" }) -join " ") + " --includeRecommended"
