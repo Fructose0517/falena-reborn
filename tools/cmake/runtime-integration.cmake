@@ -16,6 +16,9 @@ endif()
 # included.
 if(NOT MSVC AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$")
     add_compile_options(-march=x86-64-v2)
+elseif(MSVC AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # clang-cl (build-windows.ps1 -Compiler clang-cl) checks intrinsics like Clang does.
+    add_compile_options(/clang:-march=x86-64-v2)
 endif()
 # The build-copy patches declare functions inside function bodies on purpose
 # (`bool suikodenSkipActive();` in PS2Runtime::run), which GCC and Clang report as -Wvexing-parse.

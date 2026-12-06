@@ -20,7 +20,11 @@ param(
     # Another translated tree instead of private\generated (a Windows path; its overlays are read from
     # the generated-ovl folder beside it), e.g. the register-locals rewrite of tools/codegen_locals.py
     # (DEVLOG "Game thread: register locals"). Use it with its own -BuildRoot.
-    [string]$GeneratedDir = ""
+    [string]$GeneratedDir = "",
+    # Compiler: MSVC's cl (default) or clang-cl from the same Visual Studio (component
+    # Microsoft.VisualStudio.Component.VC.Llvm.Clang); DEVLOG "60 fps: clang-cl".
+    [ValidateSet("msvc", "clang-cl")]
+    [string]$Compiler = "msvc"
 )
 
 $ErrorActionPreference = "Stop"
@@ -175,6 +179,11 @@ $options = @(
     "-DCMAKE_C_FLAGS_RELWITHDEBINFO=/Zi /O2 /Ob2 /DNDEBUG",
     "-DPS2X_BUILD_TEST=OFF", "-DPS2X_BUILD_STUDIO=OFF"
 )
+if ($Compiler -eq "clang-cl") {
+    $clang = Join-Path $vs "VC\Tools\Llvm\x64\bin\clang-cl.exe"
+    if (-not (Test-Path $clang)) { throw "Install the Visual Studio component Microsoft.VisualStudio.Component.VC.Llvm.Clang." }
+    $options += @("-DCMAKE_C_COMPILER=$clang", "-DCMAKE_CXX_COMPILER=$clang")
+}
 if ($Stage -eq "Tools") {
     $options += "-DPS2X_BUILD_RUNTIME=OFF"
     $targets = @("ps2_analyzer", "ps2_recomp")
