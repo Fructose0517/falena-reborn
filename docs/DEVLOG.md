@@ -12324,3 +12324,12 @@ game at 15:48, while the next phase ("setup again") had started at 15:39 and fai
 error: failed recompaction: Permission denied" on the same build folder. A test artefact, but
 closing setup's window during a build also leaves the build running on a player's PC; noted for
 later. The runner now kills the whole process tree on a timeout.
+
+**Run 25, with the fix (5b63fff), passes.** The same clean PC and steps, the sandbox limited to low
+priority and 10 of the host's 16 threads (the host was in use). v0.4.0 setup: 49 min, MSVC.
+Update to this branch: setup exited 0 after 21 min (Clang component 3.5 min, build 14 min,
+1399 steps), `FalenaReborn.exe` rebuilt with clang-cl (162 MB), the memory card save unchanged and
+settings.ini's FPS60 line kept (setup rewrites the file with its options). Setup's log: 0.6 MB and
+383 warnings instead of 17 MB. Setup again: done in 65 s (configure and a relink of
+`suikoden_ps2_runtime.cpp`, regenerated at every configure as before). The clean-PC and v0.4
+update tests listed above as not yet tried are done.
