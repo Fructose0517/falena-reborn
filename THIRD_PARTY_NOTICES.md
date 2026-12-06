@@ -21,6 +21,7 @@ components the build uses, where they come from and their licences (checked 2026
 | [rlImGui](https://github.com/raylib-extras/rlImGui) | Raylib_5_5 | zlib | ImGui on raylib, development builds only |
 | [FFmpeg](https://ffmpeg.org) | n7.1, [ffmpeg-msvc-prebuilt](https://github.com/System233/ffmpeg-msvc-prebuilt) `n7.1-241205`, LGPL build | LGPL-2.1-or-later | Movie decoding; shared DLLs downloaded at configure time and linked dynamically |
 | [xbyak](https://github.com/herumi/xbyak) | v7.42 | BSD-3-Clause | Header-only x86-64 code generator of the VU1 JIT |
+| [xbyak_aarch64](https://github.com/fujitsu/xbyak_aarch64) | `879e26e` | Apache-2.0 | AArch64 code generator of the VU1 JIT on Apple silicon (fetched at configure time, macOS only) |
 | [xxHash](https://github.com/Cyan4973/xxHash) | v0.8.2 | BSD-2-Clause | Texture hashes (HD texture lookup); fetched by bootstrap, checksum-checked |
 | AMD FidelityFX Super Resolution 1 (`ffx_fsr1.h`) | 1.0 | MIT, Copyright (c) 2021 Advanced Micro Devices, Inc. | Ported to GLSL in `runtime/suikoden5_upscale.cpp` |
 | [Kenney Input Prompts](https://kenney.nl/assets/input-prompts) | 1.5A | CC0-1.0 | Button icons, `assets/prompts/` (licence file included) |
