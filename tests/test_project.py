@@ -378,6 +378,21 @@ class GeneratedFixesIdTest(unittest.TestCase):
         with patch.object(project, "_WIDESCREEN_MIRROR_QUAD_SITE", re.compile("changed")):
             self.assertNotEqual(project.generated_fixes_id(), before)
 
+    def test_follows_the_register_locals_pass(self):
+        base = project.generated_fixes_id()
+        with patch.dict(os.environ, {"SUIKODEN_CODEGEN": "classic"}):
+            self.assertNotEqual(project.generated_fixes_id(), base)
+        self.assertEqual(project.generated_fixes_id(), base)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            rewriter = root / "tools" / "codegen_locals.py"
+            rewriter.write_bytes(b"# rewriter\n")
+            with patch.object(project, "ROOT", root):
+                before = project.generated_fixes_id()
+                rewriter.write_bytes(b"# rewriter, changed\n")
+                self.assertNotEqual(project.generated_fixes_id(), before)
+
     def test_follows_the_address_lists_and_overlay_unpacker(self):
         # A function range added for a freeze must reach folders set up before it (DEVLOG
         # "Updates missed address-list changes"); CRLF line ends do not count.
@@ -403,3 +418,32 @@ class GeneratedFixesIdTest(unittest.TestCase):
                     self.assertNotEqual(project.generated_fixes_id(), base, path.name)
                     path.write_bytes(before)
                 self.assertEqual(project.generated_fixes_id(), base)
+
+class RegisterLocalsInTreeTest(unittest.TestCase):
+    """fix_generated_tree runs the register-locals pass last (DEVLOG "Game thread: register locals")."""
+    SOURCE = ('#include "ps2_runtime_macros.h"\n#include "ps2_runtime.h"\n\n'
+              "void code_00100000_0x100000(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
+              "    // 0x100000: 0x24840001  addiu       $a0, $a0, 0x1\n"
+              "    ctx->pc = 0x100000u;\n"
+              "    SET_GPR_S32(ctx, 4, (int32_t)ADD32(GPR_U32(ctx, 4), 1));\n"
+              "}\n")
+
+    def run_tree(self, env: dict) -> tuple[str, dict]:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "code_00100000_0x100000.cpp"
+            path.write_text(self.SOURCE, encoding="utf-8")
+            with patch.dict(os.environ, env):
+                totals = project.fix_generated_tree(Path(tmp))
+            return path.read_text(encoding="utf-8"), totals
+
+    def test_on_by_default(self):
+        out, totals = self.run_tree({"SUIKODEN_CODEGEN": ""})
+        self.assertEqual(totals[project.REGISTER_LOCALS], 1)
+        self.assertIn('#include "suikoden5_cg.h"', out)
+        self.assertIn("L_SET_GPR_S32(4,", out)
+
+    def test_classic_on_request(self):
+        out, totals = self.run_tree({"SUIKODEN_CODEGEN": "classic"})
+        self.assertEqual(totals[project.REGISTER_LOCALS], 0)
+        self.assertNotIn("suikoden5_cg.h", out)
+        self.assertIn("SET_GPR_S32(ctx, 4,", out)

@@ -11666,3 +11666,364 @@ area entry's name pointer (word at 0x4B1380) leads to "　001" at 0x6DEA68, a st
 (the Japanese showed the same). When the room opens, `debugRoomTownArea001`
 (`runtime/suikoden5_turbo.cpp`) points that word at the area list string at 0x4A6350, which the
 table makes "001 Palace", if the word and the string are as expected. Checked: `dbg-en-town-3289`.
+
+## Game thread: register locals (2026-12-05)
+
+From the survey of other PS2 ports (`docs/research/ps2-ports-60fps-survey.md`): God of War's
+PS2Recomp patch 08 (Vnnc1/gow-native-pc, from KillzoneRecomp's patch 0017) keeps the guest GPRs a
+function uses in C++ locals and measured -22% on its game thread. Translated code reads and writes
+`ctx->r[]` for every instruction, and every store through `rdram` (which may alias anything) makes
+the compiler reload them.
+
+**Prototype** (`tools/codegen_locals.py`, `runtime/suikoden5_cg.h`): a pass over a finished
+generated tree (after `fix_generated_tree`, so the R5900 rewrites keep working on the classic text;
+no PS2Recomp patch). A function body is cut at depth 0 into chunks (one per label, one per top-level
+instruction; a branch with its delay slot is one). Chunks that only compute use `gprN` / `gprhN`
+locals (`L_GPR_*`, `L_SET_GPR_*`; loads through inline functions, since the classic `READn` lambdas
+would capture the locals). Chunks that hand `ctx` on (guest calls, returns, syscalls, stubs, runtime
+calls other than loads, stores and the checkpoint) stay classic between `PS2_FLUSH()` (written
+locals -> ctx) and `PS2_RELOAD()`; their gotos reload first. The loop checkpoint writes back only
+when it returns (`checkpointDue` runs no guest code). `ctx->pc` stores are unchanged. Memory
+accesses keep their form: the runtime's I/O paths never read the GPRs. Main program: 12,387 of
+13,442 functions rewritten (the rest use no register), 935,365 chunks on locals, 67,185 synced;
+overlays 5,242 of 5,666. Tests: `tests/test_codegen_locals.py`; 1,248 rewritten files checked with
+`g++ -fsyntax-only`.
+
+**Builds:** the rewrite is a copy (`private/cg-locals/generated` and `generated-ovl`), built with the
+new `build-windows.ps1 -GeneratedDir` into its own folder; a classic build of the same commit beside
+it. MSVC: the exe 211 MB against 276 MB, the full build 17 against 21 minutes (12 jobs). The smoke
+test passed on the locals build (`smoke-title-3384`..`smoke-memcard-3388`, pictures against the
+references); the classic build's save states load unchanged (the fingerprint is the function starts).
+
+**Measured** (story Lordlake walk of "Issue #13", `--fps60 --settings none`, A classic / B locals
+alternated, run lock held, power-plan cap, reset to 100 after):
+
+| Cap | A, classic (median, min) | B, register locals (median, min) | Attempts |
+|---|---|---|---|
+| 74% | 52.5 (43.5), 56.3 (52.8), 56.1 (52.8) | 59.9 (59.4), 59.9 (59.4), 59.9 (59.4) | `cgloc-*-cap74` 3389-3394 |
+| 66% | 49.7 (46.9), 49.5 (47.4) | 55.9 (52.1), 55.8 (53.2) | `cgloc-*-cap66` 3395-3398 |
+
+At 74% the locals build holds the 60 limit throughout (worst second 59.4); at 66%, where the game
+thread limits both, +6.3 flips/s (+12.7%), worst seconds +5-6. VBlanks/s 59.9 in every run; every
+run exited by its `quit` step. The classic numbers match "Game thread: dead PC stores" (49.5-49.9
+at 66%).
+
+**Wired in** (user decision, same day): `fix_generated_tree` runs `codegen_locals.rewrite_file` last
+on every translated file, after its R5900 checks (which look for the classic text), for the main
+program and every overlay. `SUIKODEN_CODEGEN=classic` at recompile time leaves it out (diagnostics; a
+tree made so has another fingerprint and is refreshed once the variable is gone). The fingerprint
+(`project.py fixes-id`) also hashes `tools/codegen_locals.py`: `9f268874dca159f3` ->
+`0fcc79c00f945629`, so setup re-translates every existing folder once on update (`recompile
+--update`, `recompile-overlay`). Checked: the pass over the 19,126 files of the classic trees gives
+exactly the measured `private/cg-locals` copy, byte for byte. Tests: `RegisterLocalsInTreeTest`,
+`test_follows_the_register_locals_pass`. `codegen_locals.py SRC DST` stays for A/B copies of a
+classic tree with `build-windows.ps1 -GeneratedDir`. The shared `private/generated` stays classic
+until the branch is merged (then `project.py recompile --update` and the overlays, and the states
+re-checked).
+
+Not done yet: a long play session, the battle overlay and other scenes under the cap, the Linux
+build (g++ syntax-checked only), and cheaper write-backs (only the registers written since the last
+one, or none around calls the MIPS ABI keeps).
+
+## Game thread: write-backs and direct calls (2026-12-05)
+
+Follow-up of "Game thread: register locals", the next two items of the survey.
+
+**Write-backs** (`tools/codegen_locals.py`): the first version wrote back every register a function
+writes before each guest call and reloaded every register it uses after it (the largest function:
+34 values each way at each of its 146 calls). Two analyses over the chunk graph (each chunk to the
+next, and to the labels its gotos name) now decide each site:
+- *dirty* (forward): registers written since the last write-back; a call, a checkpoint return and
+  the function's end write back only those;
+- *live* (backward): registers whose local value may still be read, by code or by a later
+  write-back, before being written; a reload (after a call, and before each goto out of it) names
+  only those, and the prologue loads only those of the entry. A write counts as a kill only when it
+  starts a statement at depth 0 before any goto or return (a movz-like `if (...) SET` is not one).
+After the first JAL of `code_00433B48` only `s0`/`s1` are reloaded (14 before). The exe: 184 MB
+(locals v1 211, classic 276); g++ objects of the largest function 240 KB (classic 261, v1 338).
+
+**Direct calls** (`suikodenCallGuest`, `runtime/suikoden5_cg.h`; after God of War's patches 28-29):
+JAL and JALR sites (49,496 in the main program, 24,810 in the overlays) call one inline helper that
+looks the target up once in the main table and runs the same steps as `dispatchGuestBranch` with our
+return check (`runtime-integration.cmake`): the dispatch checkpoint, the call, the stop / return
+checks. Not done there: the second lookup (`hasFunction`, which for overlay addresses runs the
+overlay lookup) and the dispatch history ring (only in error reports). Targets outside the main
+table (overlays, missing functions) take the full dispatch; overrides live in the table and still
+apply. `codegen_locals.py --no-direct-calls` leaves them out.
+
+**Checked:** smoke test passed on both builds (`smoke-title-3399`..`-3403` write-backs,
+`-3404`..`-3408` with direct calls); 1,248 files plus the largest of each overlay through
+`g++ -fsyntax-only`; tests for the analyses (`tests/test_codegen_locals.py`). The pass as wired into
+`fix_generated_tree` gives the measured tree byte for byte (19,126 files); fingerprint
+`240da9fac6b16612`.
+
+**Measured** (story Lordlake walk as before; A classic, B locals v1, C + write-backs, D + direct
+calls; alternated, run lock held; two batches, `cgwb-*` 3409-3424 and `cgwb2-*` 3425-3442; median
+flips/s per run, runs disturbed by something else on the PC left out: `cgwb-a-cap66-3409` 35.9,
+`cgwb-b-cap66-3410` 49.2, `cgwb2-b-cap58-3440` 34.5 with VBlanks at 58.1):
+
+| Cap | A classic | B locals v1 | C write-backs | D + direct calls |
+|---|---|---|---|---|
+| 66% | 46.6 | 53.5, 54.0, 54.9, 52.9 (mean 53.8) | 53.5, 53.0, 55.6, 53.2, 54.4 (53.9) | 55.7, 56.5, 55.6, 55.0, 55.0 (55.6) |
+| 58% | 40.2, 40.5 | 45.4, 45.3, 47.2, 46.6 (46.1) | 46.2, 47.7, 45.5, 46.0, 44.8 (46.0) | 45.3, 46.7, 47.4, 45.8, 47.0 (46.4) |
+
+The write-backs alone measure nothing on the game thread (the stores and loads they save are cheap
+L1 traffic); they make the code a seventh smaller. Direct calls: +1.7 flips/s at 66% (every D run
+at or above every C run but one), +0.4 at 58%, within the spread there. Kept: both (D), the best or
+level everywhere. The classic run of this batch at 66% (46.6) is lower than the first measurement
+(49.6): the PC's state differs between sessions, so only runs of one batch compare.
+
+## Early FINISH: not applicable here (2026-12-05, checked)
+
+The survey's next item: God of War's patch 40 raises FINISH as soon as the frame's VIF1 packet is
+submitted, so its EE prepares the next frame while its VU1 worker draws (+20% in combat). It helps
+when the EE waits for a worker at the frame's end. Checked with the direct-call build at a 66% cap on
+the story Lordlake walk:
+- `SUIKODEN_GS_STATS=1` (`finchk-stats-cap66-3443`): the game thread's waits for the GS worker are
+  0 ms per 2 s after loading (frame backpressure, drains, full queue alike); the worker is 33-35%
+  busy, 64-67% idle. Nothing to overlap.
+- Host profile (`finchk-prof-cap66-3444`, `--profile 20,35`): our VU1 runs on the game thread itself
+  (JIT, `ps2vu1fast::run`), with VIF1 unpacks and GIF/DMA: ~8% of its samples together. IOP + SPU2
+  ~9%, scheduler / checkpoint / call helper ~6%, guest code ~37% spread flat (top function 1.3%).
+So there is no FINISH wait to remove. The only related lever is VU1 on a thread of its own, set aside
+before because the game reads GIF_STAT right after each VIF1 kick (ROADMAP "VU1+VIF1 on a worker
+thread"); at ~8% of the game thread it is worth at most that minus the synchronisation. Not pursued.
+
+## Input delay measured (2026-12-05)
+
+The last pacing item of the survey: GTA VCS measured its input delay and cut it from 44.5 to
+34 ms. Nothing had measured ours.
+
+**Instrument** (`SUIKODEN_LATENCY_LOG=1`, debug; `suikodenLatencyNote` in
+`runtime/suikoden5_diagnostics.cpp`, `tools/analysis/input_latency.py`): "[LAT]" lines on the steady
+clock keyed by VBlank tick: `v` each emulated VBlank (game thread, `suikodenPgsVblank`), `r` each pad
+read (`pad2GetSideOverride`), `p` the GPU renderer publishing a new game frame's first picture, `s`
+the window's swap that first shows it (after `EndDrawing`, Windows only). Ticks rather than flip
+numbers: the flip counter advances after that VBlank's scanout, so flip labels lag one VBlank.
+
+**Measured** (direct-call build, story Lordlake walk, full CPU, `--settings none`; the state keeps
+the game's 60 fps frame interval, so "30 fps" ran at 60 too; `lat1-*` 3445-3447):
+
+| Stage (median, p10-p90 ms) | fps30 run | 60 fps | 60 fps + interpolation |
+|---|---|---|---|
+| pad read -> VBlank of that frame | 26.2 (25.5-32.0) | 31.8 (31.5-32.1) | 25.8 (25.1-26.8) |
+| VBlank -> picture published | 33.8 (33.6-34.1) | 33.8 (33.6-34.1) | 33.8 (33.6-34.2) |
+| published -> window swap | 3.7 (2.0-5.2) | 3.6 (2.1-5.5) | 3.7 (1.8-5.6) |
+| **VBlank -> swap (the port's part)** | **37.5** | **37.5** | **37.5** |
+| pad read -> swap | 64.2 | 69.3 | 63.3 |
+
+- *Read -> VBlank* is the game computing and drawing the frame (about two VBlanks), as on a PS2.
+- *VBlank -> published* is exactly two VBlanks: the GPU renderer publishes the readback submitted
+  two VBlanks earlier (`readyIndex = ringIndex + 2`, so the GS worker never waits on a fence). The
+  GPU needs ~2.5 ms per scanout on this PC (`[PGSGPU]` in `finchk-stats-cap66-3443`), so the
+  picture is ready ~31 ms before it is shown.
+- *Published -> swap*: the window takes it at its next redraw (244 Hz) and swaps.
+- Interpolation adds nothing measurable to the real frames' delay.
+- Not included: the input's age at the read (the window polls once per redraw, ~2 ms on average at
+  244 Hz), the frames the game itself takes before a press shows, the display after the swap.
+
+**Lever:** publish the newest readback whose fence has signalled (one VBlank back, or the current
+one after a short wait on this GPU), falling back to two back on slow GPUs: 17-33 ms less. Sound was
+tuned to the two-VBlank delay ("Sound: output latency": ~60 ms target, "the picture trails the game
+by about two VBlanks"), so audio would then trail the picture by 17-33 ms more; its target would
+need a look, and interpolation's pairing reads the ring too. Not changed yet.
+
+## Input delay: the newest finished picture (2026-12-06)
+
+Follow-up of "Input delay measured": 33.8 of the 37.5 ms from the emulated VBlank to the window's
+swap were the GPU renderer's fixed two-VBlank readback delay.
+
+**Change** (`runtime/suikoden5_pgs.cpp`, the scanout's ring): at each VBlank the renderer publishes
+the readback submitted one VBlank ago when its fence has already signalled (`wait_timeout(0)`;
+~2.5 ms of GPU per scanout here, so nearly always), else the one of two VBlanks ago, waited for as
+before. A published slot's fence is reset, so an older picture never follows a newer one. While
+frame interpolation captures, the two-VBlank delay stays: an in-between picture needs the next
+frame to have ended. `SUIKODEN_PGS_RING_DELAY=2` (debug) keeps the old delay.
+
+**Measured** (direct-call build, story Lordlake walk, 60 fps, full CPU, `SUIKODEN_LATENCY_LOG=1`,
+alternated; `latab-*` 3453-3457):
+
+| | VBlank -> swap (median, p90) | pad read -> swap (median) | flips/s |
+|---|---|---|---|
+| new | 20.9 (22.6), 20.6 (22.3) ms | 46.9, 47.1 ms | 59.9 |
+| `SUIKODEN_PGS_RING_DELAY=2` | 37.5 (39.3), 37.4 (39.0) ms | 63.7, 69.3 ms | 59.9 |
+| interpolation (unchanged by design) | 37.4 (39.0) ms | 68.0 ms | 59.9 |
+
+16.7 ms less, exactly one VBlank; frame rate, sound underruns (none) unchanged. Smoke test passed
+(`smoke-title-3448`..`smoke-memcard-3452`).
+
+**Found on the way: the sound queue grows in 60 fps mode.** `SUIKODEN_AUDIO_STATS` in every run here,
+old and new alike: the game produces ~48.5 kHz (48.2-48.8) against the device's 48 kHz, the
+resampler's ratio sits at its ±0.5% limit (1.0050), and the queue grows ~6 ms a second from the
+60 ms target (122 ms after ~20 s in `latab-n-3453`) until the 3x-target drop. "Sound: output
+latency" saw 48.1-48.9 kHz at 30 fps too. So sound trails the picture by 60-180 ms over time, more
+than the picture delay changed here. Next: why the emulated machine makes ~1% more samples per host
+second than 48,000 (the SPU2 clock against the IOP's, or host pacing), rather than a wider
+resampling range (±4% was audible).
+
+## Sound drift (2026-12-06)
+
+Found with "Input delay: the newest finished picture": the sound queue grew ~6 ms a second, so sound
+slid from 60 to 180 ms behind the picture, then the queue dropped samples back to 60 ms (a skip
+every ~20 s). The device plays 48,000 samples a second; the game made ~48,500.
+
+**Where.** `SUIKODEN_AUDIO_STATS=1` now also prints "[CLOCK]" every 120 emulated VBlanks
+(`suikodenClockCheck`, `runtime/suikoden5_diagnostics.cpp`, called at VBlankStart): EE cycles per
+VBlank are exact (4,920,115 = 294.912 MHz / 59.94, 16.68 ms of host time each), but the IOP ran
+1.3-1.6% more than 1/8 of them (`clk-fps60-3458`: 623,800 against 615,014; the 30 fps field 1.7%),
+so the SPU2, clocked by the IOP (768 cycles a sample), made ~812 samples per VBlank instead of
+800.8. 30 fps drifted as well. The resampler is held to ±0.5% (larger was audible), so it could not
+absorb it. Two sources, both adding IOP time only: synchronous RPCs and waits outside an IOP
+thread (`handleRpc`, `waitOutsideThread`) run IOP cycles the EE never pays for, and each
+`runCycles` call overshoots its target and the next one starts from there.
+
+**Fix** (`tools/cmake/iop-cd-buffer.cmake`, the IOP's `runEeCycles`): the IOP cycles run since the
+previous batch (outside it) and each batch's overshoot are counted as "ahead" and paid back from the
+next batches, so the IOP clock stays at 1/8 of the EE's. A jump of more than one IOP second (a state
+load, a reset) starts over; "ahead" is not in save states (function statics, no layout change).
+`SUIKODEN_IOP_CLOCK=free` (debug) keeps the old behaviour.
+
+**Measured** (direct-call build, 60 s standing after the Lordlake walk at 60 fps, and a 30 fps field
+from `field-savepoint`; `drift-*` 3460-3463):
+
+| | IOP x8 / EE | samples per VBlank | queue (avg per second) | dropped |
+|---|---|---|---|---|
+| new, 60 fps | 1.0000 | 800.8 | 48-73 ms, steady | 0 |
+| new, 30 fps field | 1.0000 | 800.8 | 44-71 ms, steady | 0 |
+| old, 60 fps | 1.0129 | 811.2 | 59-145 ms, sawtooth to 177 | 29,275 |
+| old, 30 fps field | 1.0158 | 813.5 | 80-155 ms, sawtooth to 180 | 40,780 |
+
+The resampler now hovers at 0.998-1.003 instead of its 1.0050 limit; no underruns; frame rate
+unchanged. Smoke test passed (`smoke-title-3464`..`smoke-memcard-3468`, the movie and memory card
+runs with their many RPCs included). With the picture's 20.8 ms, sound now trails it by ~40-50 ms
+plus the device's buffer, steadily. Not checked: a long play session, loading times.
+
+## Interpolation delay (2026-12-06)
+
+"Input delay: the newest finished picture" kept the two-VBlank readback delay while frame
+interpolation runs, on the assumption that an in-between picture needs the next frame to have
+ended: with interpolation on, the delay stayed 37.5 ms against 20.8 without. Measured whether that
+holds.
+
+**Instrument:** `SUIKODEN_LATENCY_LOG=1` also writes `P` at each publish (VBlank tick, game frame
+number) and `m`/`M` when the interpolation thread submits the first in-between picture before a
+frame and when the GPU has finished it (`suikodenLatencyNote2`; the fence wait for `M` happens only
+while logging). `tools/analysis/input_latency.py` reports when that picture is done, from its
+frame's VBlank, and how often it would be in time for a frame published one or two VBlanks after its
+VBlank (shown 1/(n+1) of a frame after the frame: n = 1 at 120 Hz, 3 at 240 Hz).
+
+**Measured** (`--interp`, which sets 60 fps mode; `idelay-*` 3469-3470): the first in-between picture
+is done 13.3 ms (median; p90 14.4, max 20.2) after its frame's VBlank on the Lordlake walk, 16.1 ms
+(p90 17.6) in the field at the save point. Published one VBlank after its VBlank, a frame is shown
+~20 ms after it, so the picture is needed by 23.9 ms (240 Hz) or 28.1 ms (120 Hz): in time for 100%
+(walk) and 99.4-99.9% (field) of frames. One that is late is skipped, not shown late.
+
+**Change:** the one-VBlank publish now applies with interpolation too (`runtime/suikoden5_pgs.cpp`).
+A/B on the walk, alternated (`iab-*` 3471-3476):
+
+| interpolation on | VBlank -> swap | pad read -> swap | pictures shown per second | flips/s |
+|---|---|---|---|---|
+| new | 20.6 ms | 46.3 ms | 119.2, 119.3 | 59.9 |
+| `SUIKODEN_PGS_RING_DELAY=2` | 36.9 ms | 62.7 ms | 118.0, 119.0 | 59.9 |
+
+The window ran at 240 fps with one in-between picture per frame (the interpolation's budget chose
+one). Not measured: three per frame (the later ones are drawn ~2-3 ms after the first), heavy scenes
+with many packets.
+
+## Variable refresh (2026-12-06, user request)
+
+From the survey (`docs/research/ps2-ports-60fps-survey.md`): GTA VCS has a tearing mode for
+G-SYNC / FreeSync screens, and the GT4 study rates "repeat frames with VRR" as the cheapest smooth
+option. With a fixed refresh, 60 fps pictures cannot be held evenly unless the rate divides it: at
+244 Hz (the user's screen) a frame is held 4 refreshes (16.4 ms) and about every 15th one 5
+(20.5 ms).
+
+**Setting** *Variable refresh* (`SUIKODEN_VRR=1`, player, Display; PC Settings, the F1 menu and the
+launcher (advanced) through the registry; applies at the next start; Windows only):
+- the window is made without `FLAG_VSYNC_HINT` (raylib's swap interval 0;
+  `tools/cmake/runtime-integration.cmake`);
+- after each swap, `suikodenWindowFrameCap` (`runtime/suikoden5_profiler.cpp`) waits for the GPU
+  renderer's next published picture (`suikodenPgsWaitPublished`, a condition variable signalled at
+  each publish, once per emulated VBlank; 50 ms at most so the window's own dialogs keep moving)
+  instead of the 240 Hz timer; with the CPU renderer it keeps the timer;
+- frame interpolation stays off (startup, F7, PC Settings): in-between pictures need a fixed refresh.
+A screen without variable refresh tears with it: off by default; README says so, and that G-SYNC in
+a window may need "G-SYNC for windowed and full screen mode".
+
+**Measured** (60 fps, story Lordlake walk, `SUIKODEN_LATENCY_LOG=1`, alternated; the probe's window
+is on the second screen, whose variable refresh support is unknown; `vrr-*` 3477-3480):
+
+| | new-frame swap interval (median, stdev) | off by more than 2 ms | publish -> swap (median, p90) |
+|---|---|---|---|
+| off | 16.64 / 16.67 ms, 1.03 / 0.92 | 6.6%, 4.8% | 3.3 / 3.7, 4.6 / 5.6 ms |
+| on | 16.68 / 16.69 ms, 1.84* / 0.72 | 0.6%, 0.3% | 2.2 / 2.2, 2.7 / 2.7 ms |
+
+Swaps follow the emulated VBlanks; ~1.2 ms less delay. (*: three late pairings of a picture with its
+first swap in `vrr-on-3478`, 75-1215 ms, a bookkeeping artifact of the log: the window swapped
+every ~16.7 ms throughout, no gap over 40 ms.) Flips/s 59.9 in all. Smoke test passed with it on
+(`smoke-title-3481`..`smoke-memcard-3485`). Not checked: on a G-SYNC / FreeSync screen by eye (the
+user's), full screen, 30 fps scenes, the window's own dialogs.
+
+## Interpolation: in-between pictures as sharp as the frames (2026-12-06, user report)
+
+The user played the branch build with frame interpolation (244 Hz screen): it "seemed better, but
+there still were flickering herbs in the Withered Forest", the issue of "Frame interpolation:
+blinking grass": real frames at the Picture quality's x16, in-between pictures at x4, so thin blades
+alternate between sharp and soft several times per game frame. x16 in-between pictures fixed the
+detail then (tuft 2.80 against 2.77) but held the window at 87-111 fps, and stayed a debug switch.
+
+**Re-measured** with the current build (the window no longer copies pictures; in-between pictures
+are shrunk on the GPU). Lordlake walk, second screen (one in-between picture wanted), `sscost-*`
+3489-3491: x4 / x16 in-between pictures 5.8 / 7.6 ms each, interpolation thread 52 / 65% busy, game
+59.9 and window 240 fps in both (all at x4, `SUIKODEN_PGS_SS=4`: window 154 fps, not pursued: it
+also costs the real frames their detail). Withered Forest (`--warp 33:0`), main screen (244 Hz:
+three wanted), alternated, `fcost-*` 3492-3495:
+- light scenes: x4 ~2.5 ms each, three per frame (~230 pictures/s); x16 ~4.0-4.6 ms each, one per
+  frame (~120 pictures/s): three no longer fit in the budget (85% of a frame), and two do not divide
+  a 240 Hz frame evenly;
+- the heavy forest scenes (~2,500 packets per frame): ~0.5-1 per frame in both;
+- static screens: the thread 75-80% busy with x16 against ~45% (the second instance draws every
+  frame at x16), game and window speed unaffected; late in-between pictures 0-2 per 2 s.
+
+**Change** (`runtime/suikoden5_pgs.cpp`): the in-between pictures take the real frames'
+supersampling (before: at most x4), so x16 at High; Medium and Low as before. `SUIKODEN_INTERP_SS=4`
+(debug) restores x4. README and the launcher's help no longer list the grass as a known glitch.
+Not checked by eye yet (the user's next session); weaker GPUs at High with interpolation, where the
+second x16 instance costs GPU time on every frame.
+
+## Register locals on Linux (2026-12-06)
+
+The register-locals code had only been checked with `g++ -fsyntax-only`. WSL now has GCC 13, CMake
+and Ninja; FFmpeg's development files were taken without root (`apt-get download` of the five
+`-dev` packages, unpacked into a private folder, their `.pc` files pointed at it and at the
+installed libraries). `tools/build-linux.sh` gained `--generated-dir` (as `build-windows.ps1
+-GeneratedDir`).
+
+Four findings, all fixed:
+- **GCC crashed** (internal compiler error, segmentation fault, in its `sink` pass) on
+  `code_00363100` of the locals tree; reproducible on the file alone, gone with `-fno-tree-sink`.
+  That pass only moves computations nearer their uses: off for `ps2EntryRunner` with GCC
+  (`tools/cmake/runtime-integration.cmake`).
+- **The Linux build did not link, on main too:** `suikodenWindowFrameCap` (the window's 240 Hz cap,
+  called on every platform) has been Windows-only since "Window thread: no busy wait"
+  (2026-12-03), after the Linux build was last checked. `runtime/suikoden5_profiler.cpp` now has a
+  portable version (`std::this_thread::sleep_until`).
+- **The locals build did not boot with GCC:** the game's IOP reset read an empty image name.
+  The classic tree built the same way booted (CD service loaded, 29.97 fps at the title), and the
+  locals tree did with `-fno-strict-aliasing`: the write-backs stored a `uint64_t` into the
+  `__m128i` register file through a cast (`PS2_CG_LO(ctx, n) = gpr`), undefined under C++ aliasing
+  rules, and GCC at -O2 dropped or moved such stores. MSVC did not, but nothing promised it. The
+  accessors now go through `std::memcpy` (`suikodenCgLoad` / `suikodenCgStore`,
+  `PS2_CG_SET_LO/HI` in the generated text; `runtime/suikoden5_cg.h`, `tools/codegen_locals.py`):
+  one move on every compiler. Fingerprint `240da9fac6b16612` -> `b413e1fe2dbbdf88` (regenerated tree
+  `private/cg-mc`).
+- **A clearer error:** "experimental CD service requires the supported reset image and ISO" now
+  names both (`tools/cmake/experimental-cdvd-service.cmake`): it showed the empty reset image.
+
+**Checked:** the Linux locals build boots (CPU renderer: WSL has no GPU Vulkan), loads
+`field-savepoint.state` made on Windows and runs 60 s in the field (25 flips/s on the CPU renderer,
+no errors). Windows build of the same tree: smoke test passed but the battle scene, whose victory
+camera faces another party member on some runs (PSNR 14.85 against the reference, also on the
+previous build: 1 of 3 runs, `smoke-battle-3504`; DEVLOG "Player smoke test" notes the same, 2407
+and 3350). Speed against the previous accessors, story Lordlake at 66%, alternated
+(`mcbench-*` 3507-3510): 57.2 / 57.0 against 57.6 / 56.9 flips/s, level.

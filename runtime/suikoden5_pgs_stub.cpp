@@ -8,6 +8,7 @@ void suikodenPgsVblank(void *, const uint64_t *, const uint8_t *, uint64_t, doub
 void suikodenPgsImage(uint64_t, uint64_t, uint64_t, uint64_t, const uint8_t *, uint32_t) {}
 void suikodenPgsRegister(uint8_t, uint64_t) {}
 bool suikodenPgsPresenting() { return false; }
+void suikodenPgsWaitPublished(int) {}
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &, uint32_t &, uint32_t &, uint64_t &) { return false; }
 bool suikodenPgsAcquireFrame(const uint8_t *&, const uint8_t *&, uint64_t &, uint32_t &, uint32_t &, uint64_t &) { return false; }
 void suikodenPgsReleaseFrame() {}

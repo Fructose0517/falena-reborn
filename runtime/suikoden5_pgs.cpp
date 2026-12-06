@@ -44,6 +44,9 @@
 #include <vector>
 
 extern std::atomic<uint64_t> g_suikodenFlipCount; // tools/cmake/runtime-integration.cmake
+void suikodenLatencyNote(char kind, uint64_t tick);              // runtime/suikoden5_diagnostics.cpp
+void suikodenLatencyNote2(char kind, uint64_t a, uint64_t b); // (the same)
+bool suikodenLatencyLogOn();                                  // (the same)
 extern uint8_t *g_suikodenWatchRdram; // EE RAM, set by runtime/suikoden5_diagnostics.cpp
 
 #include "suikoden5_interp.h"
@@ -139,6 +142,7 @@ namespace
     bool g_takenShared = false;
     uint64_t g_takenPtrFlip = ~0ull;
     std::condition_variable g_frameReleased;
+    std::condition_variable g_framePublished; // a new picture for the window (variable refresh waits on it)
     // Interpolated picture shown before the latest one (g_framePtr), same mapping scheme.
     // Frame interpolation: the interpolation frame count of the latest published picture and of
     // the one the window took (the in-between picture after it is looked up by that count).
@@ -894,9 +898,12 @@ namespace
             // (2560x1792, the scanout program per device in tools/cmake/parallel-gs.cmake), so thin
             // detail matches the real frames (DEVLOG "Frame interpolation: blinking grass").
             ParallelGS::GSOptions options2 = p.options;
-            // Never more than the real frames: at Picture quality Medium/Low (SUIKODEN_PGS_SS 4/1,
-            // DEVLOG "Low picture setting") the in-between pictures follow it down.
-            int factor = std::min(4, static_cast<int>(p.options.super_sampling));
+            // The same as the real frames (DEVLOG "Interpolation: in-between pictures as sharp as the
+            // frames"): at Picture quality High (x16) thin detail such as the Withered Forest's grass
+            // blinked between sharp frames and x4 in-between pictures; x16 in-between pictures cost
+            // ~1.8 ms more each since the window stopped copying pictures. Medium/Low follow it down.
+            // SUIKODEN_INTERP_SS=4 (debug) restores the old x4.
+            int factor = static_cast<int>(p.options.super_sampling);
             if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
                 factor = std::atoi(v);
             if (factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16)
@@ -995,6 +1002,17 @@ namespace
         std::memcpy(slot.staticCells, staticCells, sizeof(slot.staticCells));
         slot.ready = true;
         ++g_interp.statMids;
+        if (index == 0)
+        {
+            // SUIKODEN_LATENCY_LOG: when the first in-between picture before frame frameId exists
+            // (submitted, then done on the GPU; the wait only while logging).
+            suikodenLatencyNote2('m', frameId, 0u);
+            if (suikodenLatencyLogOn())
+            {
+                fence->wait();
+                suikodenLatencyNote2('M', frameId, 0u);
+            }
+        }
     }
 
     void interpFrame(InterpJob &job)
@@ -1368,6 +1386,7 @@ namespace
 
 void suikodenPgsVblank(void *gs, const uint64_t *privRegs, const uint8_t *vram, uint64_t tick, double seconds, bool presented)
 {
+    suikodenLatencyNote('v', tick);
     g_gsPointer = gs;
     // Copied now: the registers keep changing while the work waits in the queue. The global
     // registers (read from the CPU front end) are only needed when the VRAM is copied over:
@@ -1677,8 +1696,23 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
         slot.tick = tick;
         p->device.submit(cmd, &slot.fence);
         slot.frame = p->frameId;
-        const uint32_t readyIndex = (p->ringIndex + 2u) % 4u;
-        auto &ready = p->ring[readyIndex]; // submitted two VBlanks ago
+        // The picture for the window (DEVLOG "Input delay: the newest finished picture"): the readback
+        // submitted one VBlank ago when the GPU has finished it (~2.5 ms of GPU per scanout on an
+        // RTX 5070 Ti, so nearly always), else the one submitted two VBlanks ago, waited for as
+        // before. That took ~17 ms off the input delay. A published slot's fence is reset, so an
+        // older picture never follows a newer one. Also with frame interpolation: the first
+        // in-between picture after a frame is done ~13-16 ms after its VBlank, in time for a frame
+        // shown one VBlank after it (DEVLOG "Interpolation delay"). SUIKODEN_PGS_RING_DELAY=2
+        // (debug) keeps the old delay.
+        static const bool oneBack = [] { const char *v = suikodenSwitch(suikoden_switch::PGS_RING_DELAY); return !(v && v[0] == '2'); }();
+        uint32_t readyIndex = (p->ringIndex + 2u) % 4u; // submitted two VBlanks ago
+        if (oneBack)
+        {
+            auto &previous = p->ring[(p->ringIndex + 3u) % 4u]; // submitted one VBlank ago
+            if (previous.fence && previous.fence->wait_timeout(0))
+                readyIndex = (p->ringIndex + 3u) % 4u;
+        }
+        auto &ready = p->ring[readyIndex];
         if (ready.fence)
         {
             {
@@ -1699,8 +1733,11 @@ void pgsVblank(Pgs *p, void *gs, const uint64_t *privRegs, const uint8_t *vram, 
                 {
                     g_frameFirstFlip = ready.flip;
                     g_frameFirstTick = ready.tick;
+                    suikodenLatencyNote('p', ready.tick);
+                    suikodenLatencyNote2('P', ready.tick, ready.frame);
                 }
                 ++g_frameSerial;
+                g_framePublished.notify_all();
                 g_frameInterpFrame = p->interpCapturing ? ready.frame : 0u;
                 // SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture
                 // (1280x896 output, widescreen box), to time new lines against the movie.
@@ -1763,6 +1800,15 @@ void suikodenPgsCopyVram(uint8_t *dst, size_t size)
 bool suikodenPgsPresenting()
 {
     return g_presenting;
+}
+
+// Variable refresh (DEVLOG "Variable refresh"): the window waits here after its swap until the
+// renderer publishes a picture it has not taken (one per emulated VBlank), at most timeoutMs.
+void suikodenPgsWaitPublished(int timeoutMs)
+{
+    std::unique_lock<std::mutex> frameLock(g_frameMutex);
+    g_framePublished.wait_for(frameLock, std::chrono::milliseconds(timeoutMs),
+                              [] { return g_frameSerial != g_takenSerial; });
 }
 
 bool suikodenPgsTakeFrame(std::vector<uint8_t> &rgba, uint32_t &width, uint32_t &height, uint64_t &serial)

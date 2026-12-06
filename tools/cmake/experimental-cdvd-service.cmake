@@ -14,7 +14,8 @@ function(suikoden_patch_experimental_cd_service runtime_root)
             if (normalizeCdPathNoPrefix(image) != "MODULES/IOPRP300.IMG" ||
                 PS2Runtime::getIoPaths().cdImage.empty())
             {
-                std::cerr << "[IOP] experimental CD service requires the supported reset image and ISO" << std::endl;
+                std::cerr << "[IOP] experimental CD service requires the supported reset image and ISO (reset image \"" << image
+                          << "\", disc image \"" << PS2Runtime::getIoPaths().cdImage.string() << "\")" << std::endl;
                 setReturnS32(ctx, 0);
                 return;
             }

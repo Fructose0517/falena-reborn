@@ -824,7 +824,9 @@ def generated_fixes_id() -> str:
     they use, found through their code objects: no version number to remember. Since
     v0.4.0 it also hashes address-lists/**/*.csv and tools/overlays.py: a function range
     added to fix a freeze reaches updated folders too (DEVLOG "Updates missed address-list
-    changes").
+    changes"). Since the register-locals pass it also hashes tools/codegen_locals.py, and
+    SUIKODEN_CODEGEN=classic (a diagnostic tree without that pass) gives another fingerprint, so
+    a classic tree is refreshed once the variable is gone (DEVLOG "Game thread: register locals").
     """
     import inspect
     import types
@@ -869,16 +871,33 @@ def generated_fixes_id() -> str:
     # The recompiler's other inputs shipped with the project: the function ranges (a range added
     # for a freeze changes what is translated) and the overlay unpacker (which code it marks
     # executable). Line ends normalised: a Windows checkout may have CRLF.
-    inputs = sorted((ROOT / "address-lists").rglob("*.csv")) + [ROOT / "tools" / "overlays.py"]
+    # The register-locals pass (codegen_locals.py) rewrites every function last.
+    inputs = sorted((ROOT / "address-lists").rglob("*.csv")) + [ROOT / "tools" / "overlays.py",
+                                                                ROOT / "tools" / "codegen_locals.py"]
     for path in inputs:
         if path.is_file():
             digest = hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             parts.append(f"{path.relative_to(ROOT).as_posix()}:{digest}")
+    if not register_locals_enabled():
+        parts.append("codegen=classic")
     return hashlib.sha256("\n".join(parts).encode("utf-8")).hexdigest()[:16]
 
 
+def register_locals_enabled() -> bool:
+    """The register-locals pass (tools/codegen_locals.py) is on unless SUIKODEN_CODEGEN=classic
+    (diagnostics: the translated code as PS2Recomp writes it, with the rewrites above)."""
+    return os.environ.get("SUIKODEN_CODEGEN", "").strip().lower() != "classic"
+
+
+REGISTER_LOCALS = "functions with guest registers in locals"
+
+
 def fix_generated_tree(output: Path) -> dict[str, int]:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import codegen_locals
+    locals_on = register_locals_enabled()
     totals = {name: 0 for name, _, _ in GENERATED_FIXES}
+    totals[REGISTER_LOCALS] = 0
     for path in sorted(output.glob("*.cpp")):
         text = path.read_text(encoding="utf-8")
         new = text
@@ -893,6 +912,12 @@ def fix_generated_tree(output: Path) -> dict[str, int]:
         if (new.count("  movz ") + new.count("  movn ") != len(re.findall(r"if \(GPR_U64\(ctx, \d+\) [!=]= 0\) SET_GPR_U64", new))
                 or "__m128i evens = " in new or re.search(r"branch_taken_0x[0-9a-f]+ = \(GPR_S32", new)):
             raise ValueError(f"{path.name}: a movz/movn, sign branch or phmadh site was not rewritten")
+        # Last, on the corrected text (DEVLOG "Game thread: register locals"): guest GPRs in C++
+        # locals. A file that already includes suikoden5_cg.h has had it.
+        if locals_on and '#include "suikoden5_cg.h"' not in new:
+            stats = codegen_locals.Stats()
+            new = codegen_locals.rewrite_file(new, stats)
+            totals[REGISTER_LOCALS] += stats.rewritten
         if new != text:
             path.write_text(new, encoding="utf-8")
     return totals

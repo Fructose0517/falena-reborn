@@ -22,3 +22,4 @@
 {"Sound", "Voices", "SUIKODEN_VOICES", {{"English", ""}, {"Japanese", "ja"}}, Live::Restart, nullptr, true},
 {"Sound", "Read dialogue aloud", "SUIKODEN_SPEECH", {{"Off", ""}, {"Unvoiced scenes", "1"}, {"Every unvoiced line", "all"}}, Live::Speech, nullptr, true},
 {"Sound", "Speech speed", "SUIKODEN_SPEECH_RATE", {{"Slow", "slow"}, {"Normal", ""}, {"Fast", "fast"}, {"Faster", "faster"}}, Live::SpeechRate, "SUIKODEN_SPEECH", true},
+{"Display", "Variable refresh", "SUIKODEN_VRR", {{"Off", ""}, {"On", "1"}}, Live::Restart, nullptr, true},

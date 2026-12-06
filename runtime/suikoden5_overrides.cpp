@@ -35,6 +35,7 @@ void suikoden5NotePadRead(uint64_t vsyncTick);
 void suikoden5RecordPad(uint16_t pressed);
 void suikoden5CountPadRead(uint64_t vsyncTick);
 void suikoden5PadAxes(uint8_t *axes);
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
 
 // Defined in other files. Declared here, at file scope: a declaration inside a function of the
 // anonymous namespace below names a function with internal linkage, which GCC and Clang do not
@@ -238,6 +239,7 @@ namespace
             uint8_t *data = out + 0x1C;
             suikoden5NotePadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
             suikoden5CountPadRead(runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
+            suikodenLatencyNote('r', runtime->memory().gs().vsyncTick.load(std::memory_order_relaxed));
             {
                 // Cutscene skip (runtime/suikoden5_turbo.cpp): hold Start; real input only.
                 const uint16_t real = static_cast<uint16_t>(~(pad[2] | (pad[3] << 8)));

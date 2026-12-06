@@ -343,20 +343,49 @@ void suikodenShowWindowNoActivate(void *hwnd)
 }
 #endif
 
+// Variable refresh (SUIKODEN_VRR=1, PC Settings > Display, read once: it applies at the next start).
+// Windows only so far: the Linux window loop keeps vsync.
+bool suikodenVrrOn()
+{
+#ifdef _WIN32
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::VRR); return v && v[0] == '1'; }();
+    return on;
+#else
+    return false;
+#endif
+}
+
 #ifdef _WIN32
 // The window's 240 FPS cap (tools/cmake/runtime-integration.cmake; DEVLOG "Window thread: no busy
 // wait"): after each redraw, sleep until 1/240 s after the previous frame's start on a
 // high-resolution waitable timer (Windows 10 1803+; plain Sleep with 1 ms timer resolution
 // before that). vsync paces the window first; the cap only bounds CPU use if a driver ignores the
 // vsync hint. raylib's cap spun the end of every wait.
+uint64_t suikodenPgsTakenTick();                     // runtime/suikoden5_pgs.cpp
+bool suikodenPgsPresenting();                        // (the same)
+void suikodenPgsWaitPublished(int timeoutMs);        // (the same)
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
+
+// Called by the window loop right after EndDrawing(), i.e. after the swap.
 void suikodenWindowFrameCap()
 {
+    // SUIKODEN_LATENCY_LOG: the swap that first shows the game frame first scanned out at this tick.
+    suikodenLatencyNote('s', suikodenPgsTakenTick());
     static const bool raylibCap = [] {
         const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
         return v && std::string(v) == "raylib";
     }();
     if (raylibCap)
         return;
+    // Variable refresh (SUIKODEN_VRR=1, DEVLOG "Variable refresh"): the window swaps without vsync
+    // (tools/cmake/runtime-integration.cmake) and redraws when the GPU renderer publishes the next
+    // picture, once per emulated VBlank, so a G-SYNC / FreeSync screen refreshes with the game.
+    // (50 ms at most: the window's own dialogs keep moving while the game is stopped.)
+    if (suikodenVrrOn() && suikodenPgsPresenting())
+    {
+        suikodenPgsWaitPublished(50);
+        return;
+    }
     static LARGE_INTEGER frequency{};
     static LONGLONG next = 0;
     static HANDLE timer = [] {
@@ -388,5 +417,36 @@ void suikodenWindowFrameCap()
         }
     }
     Sleep(DWORD(hundredNs / 10000));
+}
+#else
+#include <chrono>
+#include <cstdint>
+#include <string>
+#include <thread>
+
+uint64_t suikodenPgsTakenTick();                     // runtime/suikoden5_pgs.cpp
+void suikodenLatencyNote(char kind, uint64_t tick); // runtime/suikoden5_diagnostics.cpp
+
+// The same 240 FPS cap elsewhere (DEVLOG "Register locals on Linux": the window loop calls it on
+// every platform, and the Linux build stopped linking when it became Windows-only): sleep until
+// 1/240 s after the previous frame's start.
+void suikodenWindowFrameCap()
+{
+    suikodenLatencyNote('s', suikodenPgsTakenTick());
+    static const bool raylibCap = [] {
+        const char *v = suikodenSwitch(suikoden_switch::WINDOW_WAIT);
+        return v && std::string(v) == "raylib";
+    }();
+    if (raylibCap)
+        return;
+    using clock = std::chrono::steady_clock;
+    constexpr auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / 240.0));
+    static clock::time_point next{};
+    const auto now = clock::now();
+    if (next == clock::time_point{} || now - next > period) // first frame, or a long frame: no catching up
+        next = now;
+    next += period;
+    if (next > now)
+        std::this_thread::sleep_until(next);
 }
 #endif

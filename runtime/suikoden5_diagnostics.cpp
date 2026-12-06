@@ -1123,6 +1123,72 @@ static uint64_t hostMs()
         std::chrono::steady_clock::now().time_since_epoch()).count());
 }
 
+namespace ps2x::iop::detail
+{
+    extern const uint64_t *g_suikodenSpu2Cycle; // the IOP clock (runtime/suikoden5_spu2_glue.cpp)
+}
+
+// SUIKODEN_AUDIO_STATS=1 also prints "[CLOCK]" every 120 emulated VBlanks (game thread, at
+// VBlankStart): EE and IOP cycles per VBlank and host ms per VBlank, to find where the sound's
+// sample clock departs from the picture's (DEVLOG "Sound drift").
+void suikodenClockCheck(uint64_t eeCycle)
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::AUDIO_STATS); return v && v[0] == '1'; }();
+    if (!on)
+        return;
+    static uint64_t count = 0, lastEe = 0, lastIop = 0;
+    static auto lastHost = std::chrono::steady_clock::now();
+    const uint64_t iop = ps2x::iop::detail::g_suikodenSpu2Cycle ? *ps2x::iop::detail::g_suikodenSpu2Cycle : 0u;
+    if (++count % 120u != 0u)
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (lastEe != 0u)
+    {
+        const double ee = double(eeCycle - lastEe) / 120.0, io = double(iop - lastIop) / 120.0;
+        const double hostMsPerVblank = std::chrono::duration<double, std::milli>(now - lastHost).count() / 120.0;
+        std::fprintf(stderr, "[CLOCK] per VBlank: EE %.0f cycles, IOP %.0f cycles (x8 / EE %.4f), host %.3f ms, samples %.1f\n",
+                     ee, io, ee > 0.0 ? io * 8.0 / ee : 0.0, hostMsPerVblank, io / 768.0);
+    }
+    lastEe = eeCycle;
+    lastIop = iop;
+    lastHost = now;
+}
+
+// SUIKODEN_LATENCY_LOG=1 (DEVLOG "Input delay measured"): "[LAT] KIND MS TICK" lines on the
+// steady clock, keyed by VBlank tick: v every emulated VBlank (game thread), r every pad read
+// (game thread), p a new game frame's first picture published by the GPU renderer, s the window's
+// swap that first shows it (window thread). p and s are written once per tick.
+// tools/analysis/input_latency.py reads them.
+void suikodenLatencyNote(char kind, uint64_t tick)
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::LATENCY_LOG); return v && v[0] == '1'; }();
+    if (!on)
+        return;
+    static std::atomic<uint64_t> lastP{~0ull}, lastS{~0ull};
+    if ((kind == 'p' && lastP.exchange(tick, std::memory_order_relaxed) == tick) ||
+        (kind == 's' && lastS.exchange(tick, std::memory_order_relaxed) == tick))
+        return;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[LAT] %c %.3f %llu\n", kind, ms, static_cast<unsigned long long>(tick));
+}
+
+bool suikodenLatencyLogOn()
+{
+    static const bool on = [] { const char *v = suikodenSwitch(suikoden_switch::LATENCY_LOG); return v && v[0] == '1'; }();
+    return on;
+}
+
+// Frame interpolation's part (DEVLOG "Interpolation delay"): "[LAT] KIND MS A B". P at a publish
+// (A the VBlank tick, B the game frame number), m when the first in-between picture before frame A
+// is submitted and M when the GPU has finished it (B unused).
+void suikodenLatencyNote2(char kind, uint64_t a, uint64_t b)
+{
+    if (!suikodenLatencyLogOn())
+        return;
+    const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[LAT] %c %.3f %llu %llu\n", kind, ms, static_cast<unsigned long long>(a), static_cast<unsigned long long>(b));
+}
+
 // Called at every port-0 pad read with the current VBlank count. Recording writes
 // "v READ TICK" whenever the count differs from the previous read's, so a replay
 // can give the game exactly the same VBlanks between its reads.
