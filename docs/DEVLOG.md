@@ -11964,6 +11964,26 @@ every ~16.7 ms throughout, no gap over 40 ms.) Flips/s 59.9 in all. Smoke test p
 (`smoke-title-3481`..`smoke-memcard-3485`). Not checked: on a G-SYNC / FreeSync screen by eye (the
 user's), full screen, 30 fps scenes, the window's own dialogs.
 
+**Checked by eye on the user's screen** (2026-12-06; AOC AG276QZD2, 2560x1440 at 240 Hz, G-SYNC
+Compatible over DisplayPort, the only screen; G-SYNC "enabled for full screen and windowed mode";
+NVIDIA's G-SYNC indicator on; the main dev build, clang-cl, c100e3e; played by hand, `--free`):
+- In a window (`vrr-hand-3594`): the indicator showed "NORMAL", so the screen stayed at its fixed
+  refresh while the game swapped without vsync.
+- Full screen with F11 (raylib's borderless window, `vrr-hand-f11-3595`): "G-SYNC". The user: no
+  artefacts or glitches.
+- Variable refresh off, interpolation (geometry) on, full screen (`gsync-framegen-3596`): the
+  interpolated pictures still show artefacts and glitches; variable refresh does not.
+- In a window again, after setting the NVIDIA App's per-program *Vulkan/OpenGL present method* for
+  `FalenaReborn.exe` to *Prefer layered on DXGI Swapchain* (`vrr-dxgi-layer-3597`): "G-SYNC".
+
+So the game's side works; the window is the problem. The window is an OpenGL (GLFW) one that the
+desktop compositor copies; NVIDIA follows a window with variable refresh only when it presents
+through a DXGI flip-model swap chain, which its "layered on DXGI" present method does for OpenGL
+(the `VK_LAYER_NV_present` layer every log lists). README and the v0.5.0 notes now give that setting
+for windows. The real fix, presenting through a DXGI flip-model swap chain ourselves (the GL picture
+shared with D3D11 through `WGL_NV_DX_interop2`), would also give AMD and Intel players windowed
+variable refresh (Windows' own "variable refresh rate" for windowed games): ROADMAP, after v0.5.0.
+
 ## Interpolation: in-between pictures as sharp as the frames (2026-12-06, user report)
 
 The user played the branch build with frame interpolation (244 Hz screen): it "seemed better, but

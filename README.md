@@ -229,8 +229,11 @@ it off in *PC Settings* if something looks wrong, and tell us where.
 refresh* in *PC Settings* (Display) and restart the game: the window then shows each game picture
 as soon as it is ready, without waiting for the screen's next fixed refresh, and the screen
 refreshes with the game (59.94 times a second), so motion is even on 144 or 244 Hz screens too and
-a little delay is gone. G-SYNC in a window may need "G-SYNC for windowed and full screen mode" in the
-NVIDIA Control Panel. On a screen without variable refresh the picture tears: leave it off. Frame
+a little delay is gone. In full screen (F11) it works as it is. In a window, an NVIDIA card needs
+two settings: G-SYNC "enabled for full screen and windowed mode", and, in the NVIDIA App's program
+settings for `FalenaReborn.exe`, *Vulkan/OpenGL present method* set to *Prefer layered on DXGI
+Swapchain* (without it the window stays at a fixed refresh: NVIDIA's G-SYNC indicator then shows
+"NORMAL"). On a screen without variable refresh the picture tears: leave it off. Frame
 interpolation is not used while it is on. Windows only for now.
 
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
