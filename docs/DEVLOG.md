@@ -13112,9 +13112,17 @@ needs a bit more. The allocator callback `0x2398A0` then returned NULL for a 31-
 game never checks for NULL, and the list walk `0x160C20` called with a NULL object loops forever on the words
 at address 0 (th1 spins there; the CRI ADX threads sleep for a wake-up that never comes).
 
-The runtime's private guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) were given
-512 KB at `0x1E80000-0x1F00000` but a saved state at the freeze shows only 24 KB in use. They now get 128 KB
-(`0x1EE0000-0x1F00000`) and `EndOfHeap` returns `0x1EE0000`: 384 KB more for the game. With that the same
-quick-save loads the arena scene (about 440 pictures in 15 s). The real console's heap end was never
-measured; if another scene runs out the same way, the private range can shrink further (24 KB was the
-most seen).
+The real heap is bigger. The game's crt0 (`0x1001C0`) calls `SetupThread` with a 256 KB stack at `0x1FC0000`
+and `SetupHeap(0xAE4080, -1)`, so on the console the heap runs up to the stack, `0x1FC0000`. The runtime
+instead put its own guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) in
+`0x1E80000-0x1F00000`, ended the game's heap at `0x1E80000`, and carved the 16 KB callback stacks out of
+`0x1F00000-0x1FC0000`. A saved state shows only 24 KB of that private range in use and the callback stacks
+fill a few tens of KB, so the layout now is: game heap up to `0x1F70000`, runtime private range
+`0x1F70000-0x1F80000` (64 KB), callback stacks `0x1F80000-0x1FC0000` (`kGuestHeapHardLimit` is the stack
+floor, patched in callback-stack.cmake). That is 960 KB more than before and 320 KB less than the console.
+
+Checked: the same quick-save that froze now loads the arena (about 440 pictures in 15 s). A second symptom
+had the same cause: in the Sialeeds scene a 51 KB `malloc` (traced with lldb) returned NULL after an
+earlier load had used up the heap, so her model was missing and the Prince's model was drawn twice; with
+the larger heap the scene shows Sialeeds. If a scene still runs out, the private range can shrink further
+(24 KB was the most seen).
