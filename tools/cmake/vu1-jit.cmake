@@ -59,7 +59,7 @@ function(suikoden_apply_vu1_jit runtime_root)
     set(stamp "${work}/applied.sha256")
     set(inputs_hash "${patch_hash}")
     if(suikoden_vu1_a64)
-        string(APPEND inputs_hash ":a64-4")
+        string(APPEND inputs_hash ":a64-5")
     endif()
     foreach(f IN LISTS files)
         file(SHA256 "${runtime_root}/${f}" h)
@@ -96,6 +96,10 @@ function(suikoden_apply_vu1_jit runtime_root)
         suikoden_vu1_a64_replace(fast_text
             "    VU1_INLINE FlagEntry *pushFlag(Engine &e)\n    {\n"
             "    VU1_INLINE FlagEntry *pushFlag(Engine &e)\n    {\n#if PS2X_VU1_A64\n        if (e.flagCount >= 16u)\n            commitEvents(e, e.cycle);\n#endif\n")
+        # NEON flag classification instead of sse2neon's emulated movemask.
+        suikoden_vu1_a64_replace(fast_text
+            "    inline LaneClasses classifyLanes(__m128d xy, __m128d zw)\n    {\n"
+            "    inline LaneClasses classifyLanes(__m128d xy, __m128d zw)\n    {\n        {\n            static const uint64_t kW0[2] = {1u, 2u}, kW1[2] = {4u, 8u};\n            const uint64x2_t w0 = vld1q_u64(kW0), w1 = vld1q_u64(kW1);\n            const auto mask = [&](uint64x2_t a, uint64x2_t b)\n            { return static_cast<uint32_t>(vaddvq_u64(vandq_u64(a, w0)) + vaddvq_u64(vandq_u64(b, w1))); };\n            const float64x2_t fmax = vdupq_n_f64(static_cast<double>(kFloatMax));\n            const float64x2_t fmin = vdupq_n_f64(static_cast<double>(std::numeric_limits<float>::min()));\n            const float64x2_t mxy = vabsq_f64(xy), mzw = vabsq_f64(zw);\n            LaneClasses out;\n            const uint32_t zero = mask(vceqzq_f64(mxy), vceqzq_f64(mzw));\n            const uint32_t tiny = mask(vcltq_f64(mxy, fmin), vcltq_f64(mzw, fmin));\n            out.sign = mask(vcltzq_s64(vreinterpretq_s64_f64(xy)), vcltzq_s64(vreinterpretq_s64_f64(zw)));\n            out.over = mask(vcgtq_f64(mxy, fmax), vcgtq_f64(mzw, fmax));\n            out.under = tiny & ~zero;\n            out.zero = zero | out.under;\n            return out;\n        }\n")
         suikoden_vu1_a64_replace(fast_text
             "std::unique_ptr<Xbyak::CodeGenerator> memory; // owns the buffer"
             "std::unique_ptr<JitMemoryOwner> memory; // owns the buffer")
