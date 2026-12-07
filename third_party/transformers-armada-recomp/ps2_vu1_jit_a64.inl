@@ -2159,6 +2159,7 @@
             const char *env = std::getenv("PS2X_VU1_JIT_LIMIT");
             return env ? std::strtol(env, nullptr, 0) : -1L;
         }();
+        // Not atomic: compiles only run on the one VU1 thread (the run loop), so no lock is needed.
         static long compiledBlocks = 0;
         if (limit >= 0 && count != 0u)
         {
