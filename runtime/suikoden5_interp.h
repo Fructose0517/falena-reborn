@@ -12,6 +12,7 @@ struct SuikodenInterpStats
 {
     uint32_t packets = 0, matched = 0, blended = 0, rejected = 0;
     uint32_t partial = 0; // rejected packets blended vertex by vertex
+    uint32_t fromB = 0;   // packets of scrolling layers (water) drawn as frame B has them
     uint32_t snapped = 0; // unblended packets moved onto their blended neighbours' shared vertices
     double riskArea = 0.0; // % of the screen covered (bounding boxes) by packets not simply blended
     double riskScenery = 0.0; // the same for scenery only (not characters paired by texture coordinate)

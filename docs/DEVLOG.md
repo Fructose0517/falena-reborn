@@ -12353,3 +12353,69 @@ settings.ini's FPS60 line kept (setup rewrites the file with its options). Setup
 383 warnings instead of 17 MB. Setup again: done in 65 s (configure and a relink of
 `suikoden_ps2_runtime.cpp`, regenerated at every configure as before). The clean-PC and v0.4
 update tests listed above as not yet tried are done.
+
+## Frame interpolation in towns (2026-12-07, user report)
+
+The user still saw artefacts with geometry interpolation (thin lines or cracks, wobble, flicker; in
+towns and in menus and dialogue). Before changing the pairing (survey 2, item 3), the walks were
+measured. `SUIKODEN_INTERP_LOG=1` now also prints each frame's risk values, and `[INTERPRISK]`
+lines name the packets that make a frame risky (scenery over a tenth of the screen).
+
+**Towns had almost no in-between pictures.** The area risk rule ("Frame interpolation: bridge
+cracks and catching up": skip a frame when re-cut scenery covers over 50% of the screen, then 30
+more) fired nearly always:
+
+| Walk (60 fps mode, geometry) | re-cut scenery, median / p90 | frames over 50% | in-between pictures |
+|---|---|---|---|
+| Lordlake, `lordlake-story` left/down/right (`itest-ll-log-3602`) | 479% / 756% | 1733 of 2096 | none in 2025 frames |
+| Sol-Falena canal, `bridge-now` up (`itest-sf-log`) | 897% / 1352% | 899 of 899 | none |
+
+(The rule's November measurement, Lordlake street at 0%, was another place.) The risky packets
+are the near ground: strips of 46-48 vertices (textures 0x2be0-0x2ce0 in Lordlake) whose vertex
+count changes as the game re-cuts them against the screen each frame, so their signature changes,
+they go unmatched and are paired by texture coordinate. So the user saw plain 60 fps in towns with
+in-between pictures switching on for scattered frames.
+
+**Were those guesses bad?** `SUIKODEN_INTERP_RISK_MAX=100000`, test series (`SUIKODEN_INTERP_TEST`,
+frames N and N+2 blended at the midpoint against the real N+1):
+- Lordlake (`itest-ll-norisk-3611`, 59 tests): 52.74 dB against 37.58 for a repeated frame,
+  artefact share 0.007%; the worst picture is clean but for one faint vertical line.
+- Sol-Falena (`itest-sf-norisk`, 27 tests): 36.62 dB against 24.64, artefact share 0.65%. At full
+  resolution the deck shows no cracks; most of the share is the in-between picture's cobblestones
+  being slightly sharper than the test's reference.
+- The user, with the limit lifted in Sol-Falena (`eye-norisk-sf-3618`): ~120 pictures/s while
+  moving, the ground fine, but **the water shows black lines and black triangles** when moving.
+
+**Change 1, water from frame B** (`SUIKODEN_INTERP_WATER`, 0 off). Water scrolls its texture: its
+re-cut pieces paired by texture coordinate with other points of the surface while its matched
+pieces were blended, so pieces of two moments lay side by side. A scrolling texture (fewer than 80%
+of its sampled vertices keep their exact (u, v)) with any guessed piece is now drawn entirely as B
+has it, together with every other scrolling texture of the frame (the water's two layers would
+otherwise alternate in stripes); about 55 packets per frame in Sol-Falena. Those packets no longer
+count as risk. Sol-Falena (`itest-sf-water-test-3630`, 28 tests): 39.19 dB (from 36.62), artefact
+share 0.045% (from 0.65%); the worst picture's water is clean.
+
+**Change 2, a cut/load gate instead of the area rule.** With the water out, re-cut scenery still
+covered 492% of the screen in Sol-Falena, all of it ground the user saw as fine, so the area can no
+longer decide. The area rule stays available with `SUIKODEN_INTERP_RISK_MAX`; by default a frame is
+skipped (with the same 30-frame hold) only when:
+- fewer than `SUIKODEN_INTERP_MIN_MATCHED` percent (default 60) of its packets found a partner
+  (walking: 88% at the least, 95% or more in 99% of frames, both walks); or
+- over 30% of at least 20 matched vertex packets were rejected by `blendable()` (a camera cut in
+  the same place: same objects, jumping vertices; walking at most 5%, typically 1-2%; the palace
+  hall cutscene 0%).
+In the smoke battle replay with interpolation (`itest-battle-cut`, 3179 frames) the gate fired on
+exactly the two transitions (58.6% matched with 72% rejected; 6% matched); the old rule fired on 375
+frames of the battle ground.
+
+Not measured cleanly: in-between pictures per second with both changes. The runs after the first
+eye test ran with the PC apparently locked (LockApp running; a control run of the earlier
+configuration dropped from 120 to 4-9 pictures per 2 s, and the smoke test, which does not use
+interpolation, read 21.9 flips/s on the street against 29.9 in the morning: `smoke-*-3634..3638`).
+Unit tests pass (85).
+
+**Checked** (both changes, default settings but `SUIKODEN_VRR=0`): the user in Sol-Falena
+(`eye-water-sf-3639`): "Water looks fine now, no black lines"; the session drew one in-between
+picture per frame while walking (120 per 2 s, none skipped, interpolation thread ~60% busy; the
+window asked for one at this cost). Smoke test passed on a responsive PC (`smoke-*-3640..3644`).
+Open: Lordlake by eye; menu and dialogue flicker (not looked at yet).

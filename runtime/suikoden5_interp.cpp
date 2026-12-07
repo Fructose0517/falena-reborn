@@ -1406,6 +1406,49 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             if ((action[j] == 3 || action[j] == 4) && match[j] >= 0 && !uvA.empty() && mostlyUnpaired(texOf[j]))
                 action[j] = 2;
     }
+    // Scrolling layers (water) from frame B as a whole (SUIKODEN_INTERP_WATER, 0 off). Water scrolls
+    // its texture, so its re-cut pieces paired by texture coordinate with other points of the
+    // surface, while its matched pieces were blended: pieces of two moments side by side left
+    // black lines and triangles across the canals of Sol-Falena (user, eye-norisk-sf-3618). A
+    // scrolling texture (fewer than 80% of its sampled vertices keep their exact (u, v)) with any
+    // piece guessed (paired by texture coordinate, rejected, or unmatched) is drawn entirely as B
+    // has it, and so is every other scrolling texture of the frame (the water is drawn in two
+    // layers over the same geometry, and a layer at B over one moved toward A alternated in
+    // stripes). The water then moves at the game's own rate while the rest is interpolated.
+    static const bool waterRule = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_WATER); return !(v && v[0] == '0'); }();
+    static std::vector<uint8_t> fromB; // per texCounts slot: drawn as B has it
+    fromB.assign(texCounts.size(), 0);
+    if (waterRule && g_havePrev)
+    {
+        auto scrolling = [&](uint32_t slot) {
+            const TexCount &c = texCounts[slot];
+            const uint32_t total = c.uvSame + c.uvMoved;
+            return c.sampled && total >= 8u && c.uvExact * 5u < total * 4u;
+        };
+        bool any = false;
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            const uint32_t slot = texSlot[j];
+            if (slot == ~0u || !(action[j] >= 2 || (action[j] == 0 && match[j] < 0)))
+                continue;
+            if (scrolling(slot))
+                any = true;
+        }
+        if (any)
+        {
+            for (uint32_t slot = 0; slot < texCounts.size(); ++slot)
+                if (scrolling(slot))
+                    fromB[slot] = 1;
+            for (size_t j = 0; j < B.packets.size(); ++j)
+                if (texSlot[j] != ~0u && fromB[texSlot[j]])
+                {
+                    if (action[j] == 1)
+                        --s.blended;
+                    action[j] = 0;
+                    ++s.fromB;
+                }
+        }
+    }
     if (texLog && texLogFrame % 120u == 0u)
         for (size_t j = 0; j < B.packets.size(); ++j)
             if (B.packets[j].vertices && (action[j] == 3 || action[j] == 4 || (action[j] == 0 && match[j] < 0)))
@@ -1553,6 +1596,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             }
             if (!(action[j] >= 2 || (action[j] == 0 && match[j] < 0)))
                 continue;
+            if (texSlot[j] != ~0u && fromB[texSlot[j]])
+                continue; // a scrolling layer drawn as B has it (above): nothing guessed
             // Scenery re-cut near the camera (rejected, unmatched, or paired by texture coordinate
             // for a fixed mapping), as opposed to a character paired that way.
             const bool scenery = !(action[j] == 2 && !fixedOf(texOf[j]));
@@ -1574,6 +1619,17 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             area += (cx1 - cx0) * (cy1 - cy0);
             if (scenery)
                 sceneryArea += (cx1 - cx0) * (cy1 - cy0);
+            // SUIKODEN_INTERP_LOG=1: the packets that make a frame risky (scenery over a tenth of the screen).
+            static const bool riskLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
+            if (riskLog && scenery && (cx1 - cx0) * (cy1 - cy0) > 0.1 * kScreen)
+            {
+                int nv = 0;
+                forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t, uint32_t) { ++nv; });
+                const Packet *pa = match[j] >= 0 ? &A.packets[size_t(match[j])] : nullptr;
+                std::fprintf(stderr, "[INTERPRISK] packet %zu/%zu action %d match %d tex 0x%x size %u (A %u) vertices %d box %.0f,%.0f-%.0f,%.0f (%.0f%%)\n",
+                             j, B.packets.size(), int(action[j]), int(match[j]), texOf[j], B.packets[j].size, pa ? pa->size : 0u, nv,
+                             cx0, cy0, cx1, cy1, 100.0 * (cx1 - cx0) * (cy1 - cy0) / kScreen);
+            }
         }
         s.riskArea = 100.0 * area / kScreen;
         s.riskScenery = 100.0 * sceneryArea / kScreen;
@@ -1583,7 +1639,25 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         // cracks between deck pieces in ~7% of its in-between pictures however the guessing was
         // tuned; the forest walk stays below 30% and the Lordlake street at 0% except at a few
         // spikes (iseries-forest-1445, iseries-street-1446).
-        static const double riskMax = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_RISK_MAX); return v && v[0] ? std::atof(v) : 50.0; }();
+        // No longer the default (DEVLOG "Frame interpolation in towns"): in towns the camera re-cuts
+        // the near ground every frame, so re-cut scenery covered 479% (Lordlake walk, median) to
+        // 897% (Sol-Falena canal) and the fallback left ~97% of town frames without an in-between
+        // picture, while those guesses were sound by eye and by test (Lordlake 52.7 dB against
+        // 37.6 for a repeated frame). Its cracks came from the water, now drawn as B has it
+        // (SUIKODEN_INTERP_WATER above). Setting SUIKODEN_INTERP_RISK_MAX brings the area rule back.
+        static const double riskMax = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_RISK_MAX); return v && v[0] ? std::atof(v) : 1e30; }();
+        // Default instead, a cut or a load, not motion:
+        // - fewer than SUIKODEN_INTERP_MIN_MATCHED percent (default 60) of the packets found a
+        //   partner (walking: 88% at the least, 95% or more in 99% of frames, Lordlake and
+        //   Sol-Falena walks); or
+        // - a camera cut in the same place: the same objects, so their packets match, but their
+        //   vertices jump and blendable() rejects them. Over 30% of at least 20 matched vertex
+        //   packets rejected (walking: 5% at the most, 1-2% typically; a cutscene 0%).
+        static const double minMatched = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MIN_MATCHED); return v && v[0] ? std::atof(v) : 60.0; }();
+        const uint32_t judged = s.blended + s.rejected;
+        const bool cut = g_havePrev && s.packets > 0u &&
+                         (100.0 * double(s.matched) / double(s.packets) < minMatched ||
+                          (judged >= 20u && s.rejected * 10u > judged * 3u));
         // Hysteresis: the frames after a risky one are skipped too (SUIKODEN_INTERP_RISK_HOLD,
         // default 30): in the bridge panorama a few frames dipped under the limit and got isolated
         // in-between pictures, with their cracks (play-1452: 0-7 per 2 s among ~110 skipped).
@@ -1629,7 +1703,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                     s.staticCells[bit / 64] |= 1ull << (bit % 64);
                 }
         }
-        if (s.riskScenery > riskMax)
+        if (s.riskScenery > riskMax || cut)
             riskLeft = riskHold;
         else if (riskLeft > 0)
             --riskLeft;
@@ -1640,11 +1714,11 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         // from one to the next). The frame is shown as is.
         static const double minMotion = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MIN_MOTION); return v && v[0] ? std::atof(v) : 3.0; }();
         const bool still = s.movingArea < minMotion;
-        if (s.riskScenery > riskMax || riskLeft > 0 || still)
+        if (s.riskScenery > riskMax || cut || riskLeft > 0 || still)
         {
             action.assign(B.packets.size(), 0);
             s.riskSkipped = true;
-            s.still = still && !(s.riskScenery > riskMax || riskLeft > 0);
+            s.still = still && !(s.riskScenery > riskMax || cut || riskLeft > 0);
         }
     }
     // Pairs (earlier, later) of texture-coordinate-paired packets with the same vertex positions in
@@ -1836,8 +1910,9 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 at = long(j);
                 break;
             }
-        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u; A's first packet at B[%ld]; B's last matched A[%d]\n",
-                     A.packets.size(), B.packets.size(), s.matched, s.blended, at, match.empty() ? -1 : match.back());
+        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
+                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.riskArea, s.riskScenery, s.movingArea,
+                     s.riskSkipped ? " skipped" : "", s.still ? " still" : "", at, match.empty() ? -1 : match.back());
     }
     const bool had = g_havePrev;
     if (!keepPrev)

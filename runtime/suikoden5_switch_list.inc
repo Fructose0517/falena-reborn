@@ -83,6 +83,7 @@ inline constexpr Switch INTERP_DELAY{"SUIKODEN_INTERP_DELAY", Tier::Debug};
 inline constexpr Switch INTERP_LAYERS{"SUIKODEN_INTERP_LAYERS", Tier::Debug};
 inline constexpr Switch INTERP_LOG{"SUIKODEN_INTERP_LOG", Tier::Debug};
 inline constexpr Switch INTERP_MAX{"SUIKODEN_INTERP_MAX", Tier::Debug};
+inline constexpr Switch INTERP_MIN_MATCHED{"SUIKODEN_INTERP_MIN_MATCHED", Tier::Debug};
 inline constexpr Switch INTERP_MIN_MOTION{"SUIKODEN_INTERP_MIN_MOTION", Tier::Debug};
 inline constexpr Switch INTERP_MIRROR_CHECK{"SUIKODEN_INTERP_MIRROR_CHECK", Tier::Debug};
 inline constexpr Switch INTERP_MOTION_LOG{"SUIKODEN_INTERP_MOTION_LOG", Tier::Debug};
@@ -107,6 +108,7 @@ inline constexpr Switch INTERP_UV_REJECTED{"SUIKODEN_INTERP_UV_REJECTED", Tier::
 inline constexpr Switch INTERP_UV_STABLE{"SUIKODEN_INTERP_UV_STABLE", Tier::Debug};
 inline constexpr Switch INTERP_UV_TEX{"SUIKODEN_INTERP_UV_TEX", Tier::Debug};
 inline constexpr Switch INTERP_UV_TOL{"SUIKODEN_INTERP_UV_TOL", Tier::Debug};
+inline constexpr Switch INTERP_WATER{"SUIKODEN_INTERP_WATER", Tier::Debug};
 inline constexpr Switch IOP_CLOCK{"SUIKODEN_IOP_CLOCK", Tier::Debug};
 inline constexpr Switch IOP_DELAY_LATENCY{"SUIKODEN_IOP_DELAY_LATENCY", Tier::Debug};
 inline constexpr Switch IOP_FAST{"SUIKODEN_IOP_FAST", Tier::Debug};
