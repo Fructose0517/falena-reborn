@@ -13099,3 +13099,22 @@ Not changed: the English map names and labels of the debug room stay US-only
 (`#if SUIKODEN_DISC_US` in `runtime/suikoden5_turbo.cpp`); the European room shows the Japanese
 ones. The US disc is unchanged: `us-droom-check-3958` (`--warp 32:0` on the lane's US build) lands on
 the same Lordlake map, with the English map names and labels written as before.
+
+## "Now Loading" freeze: the game's heap ran out (2026-12-07)
+
+Walking right in the Lordlake room after a battle and a movie froze on "Now Loading", the same way every
+time (quick-saves from before and after the freeze reproduce it; an `origin/main` build froze too, so the
+VU1 JIT, the menu remap, the sound model and the settings are not involved, and the ISO matches Redump's
+SLUS-21291 dump). Cause: the game's own `malloc` (newlib, `0x102A30`) ran out of heap. `EndOfHeap` returned
+`0x1E80000` (ee-guest-heap.cmake), so `sbrk` gave the game 19.6 MB (`0xAE4080` to `0x1E80000`) and this load
+needs a bit more. The allocator callback `0x2398A0` then returned NULL for a 31-byte string while
+`0x15CB50` read a property of an area file; the file reader `0x1AF940` lost its place in the stream, the
+game never checks for NULL, and the list walk `0x160C20` called with a NULL object loops forever on the words
+at address 0 (th1 spins there; the CRI ADX threads sleep for a wake-up that never comes).
+
+The runtime's private guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) were given
+512 KB at `0x1E80000-0x1F00000` but a saved state at the freeze shows only 24 KB in use. They now get 128 KB
+(`0x1EE0000-0x1F00000`) and `EndOfHeap` returns `0x1EE0000`: 384 KB more for the game. With that the same
+quick-save loads the arena scene (about 440 pictures in 15 s). The real console's heap end was never
+measured; if another scene runs out the same way, the private range can shrink further (24 KB was the
+most seen).

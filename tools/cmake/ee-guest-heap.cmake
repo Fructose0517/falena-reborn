@@ -18,10 +18,10 @@ function(suikoden_patch_ee_guest_heap runtime_root)
         "#include \"${runtime_root}/src/lib/Kernel/Syscalls/Common.h\"\n#include \"${runtime_root}/src/lib/Kernel/Syscalls/System.h\"\n")
     suikoden_replace_once(system
         "            runtime->configureGuestHeap(heapBase, heapLimit);\n"
-        "            // Runtime-internal allocations live in [0x1E80000, 0x1F00000);\n            // the game's own sbrk heap grows from heapBase up to 0x1E80000.\n            (void)heapLimit;\n            runtime->configureGuestHeap(0x01E80000u, 0x01F00000u);\n            setReturnU32(ctx, heapBase);\n            return;\n")
+        "            // Runtime-internal allocations live in [0x1EE0000, 0x1F00000);\n            // the game's own sbrk heap grows from heapBase up to 0x1EE0000.\n            (void)heapLimit;\n            runtime->configureGuestHeap(0x01EE0000u, 0x01F00000u);\n            setReturnU32(ctx, heapBase);\n            return;\n")
     suikoden_replace_once(system
         "        const uint32_t ret = runtime\n                                 ? runtime->guestHeapLimit()\n                                 : kDefaultGuestHeapEnd;\n"
-        "        (void)runtime;\n        (void)kDefaultGuestHeapEnd;\n        const uint32_t ret = 0x01E80000u; // below the runtime's private heap (ee-guest-heap.cmake)\n")
+        "        (void)runtime;\n        (void)kDefaultGuestHeapEnd;\n        const uint32_t ret = 0x01EE0000u; // below the runtime's private heap (ee-guest-heap.cmake)\n")
     set(output "${CMAKE_BINARY_DIR}/suikoden_ee_system.cpp")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
