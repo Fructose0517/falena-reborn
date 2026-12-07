@@ -67,7 +67,36 @@
     }
 
     // Entry points the generated code calls.
-    void jitCommitEvents(Engine *e) { commitEvents(*e, e->cycle); }
+    // commitEvents with a loop of its own for the usual case, flags only (no Q or EFU result pending).
+    void jitCommitEvents(Engine *ep)
+    {
+        Engine &e = *ep;
+        const uint64_t now = e.cycle;
+        if (e.qPending || e.efu[0].valid || e.efu[1].valid)
+        {
+            commitEvents(e, now);
+            return;
+        }
+        VU1State &st = *e.st;
+        while (e.flagCount != 0u && e.flags[e.flagHead].ready <= now)
+        {
+            const FlagEntry &entry = e.flags[e.flagHead];
+            if (entry.writesMac)
+                st.mac = entry.mac;
+            if (entry.writesStatus)
+            {
+                const uint32_t current = entry.status & 0xFu;
+                st.status = (st.status & 0xFF0u) | current | ((current | entry.extraSticky) << 6);
+            }
+            if (entry.writesSticky)
+                st.status = (st.status & 0x03Fu) | (entry.status & 0xFC0u);
+            if (entry.writesClip)
+                st.clip = entry.clip;
+            e.flagHead = (e.flagHead + 1u) & 15u;
+            --e.flagCount;
+        }
+        e.nextEvent = e.flagCount != 0u ? e.flags[e.flagHead].ready : kNever;
+    }
     void jitFlagOverflow(Engine *e) { reportFlagOverflow(*e); }
     uint64_t jitKickCompletion(Engine *e) { return kickCompletion(*e); }
     void jitStore(Engine *e, uint32_t address, const uint32_t *words, uint32_t dest)
@@ -128,9 +157,141 @@
         return count;
     }
 
-    void jitFmacFlags(Engine *e, const Pair *p)
+    // pushFmacFlags (the flags of an FMAC result from the exact result in double precision) in
+    // NEON: the lane masks are built with the flag registers' bit order (x is bit 3), so the
+    // dest bits and the results need no reordering, and nothing goes through sse2neon's
+    // emulated movemask.
+    VU1_INLINE float32x4_t jitNormFull(float32x4_t value)
     {
-        pushFmacFlags(*e, *p);
+        const uint32x4_t bits = vreinterpretq_u32_f32(value);
+        const uint32x4_t exponent = vandq_u32(bits, vdupq_n_u32(0x7F800000u));
+        const uint32x4_t sign = vandq_u32(bits, vdupq_n_u32(0x80000000u));
+        uint32x4_t out = vbslq_u32(vceqzq_u32(exponent), sign, bits);
+        out = vbslq_u32(vceqq_u32(exponent, vdupq_n_u32(0x7F800000u)), vorrq_u32(sign, vdupq_n_u32(0x7F7FFFFFu)), out);
+        return vreinterpretq_f32_u32(out);
+    }
+
+    struct JitLaneMasks
+    {
+        uint32_t zero, sign, under, over;
+    };
+
+    VU1_INLINE JitLaneMasks jitClassify(float64x2_t xy, float64x2_t zw)
+    {
+        static const uint64_t kXy[2] = {8u, 4u}, kZw[2] = {2u, 1u};
+        const uint64x2_t wxy = vld1q_u64(kXy), wzw = vld1q_u64(kZw);
+        const auto mask = [&](uint64x2_t a, uint64x2_t b)
+        { return static_cast<uint32_t>(vaddvq_u64(vorrq_u64(vandq_u64(a, wxy), vandq_u64(b, wzw)))); };
+        const float64x2_t fmax = vdupq_n_f64(static_cast<double>(kFloatMax));
+        const float64x2_t fmin = vdupq_n_f64(static_cast<double>(std::numeric_limits<float>::min()));
+        const float64x2_t mxy = vabsq_f64(xy), mzw = vabsq_f64(zw);
+        const uint32_t zero = mask(vceqzq_f64(mxy), vceqzq_f64(mzw));
+        const uint32_t tiny = mask(vcltq_f64(mxy, fmin), vcltq_f64(mzw, fmin));
+        JitLaneMasks out;
+        out.sign = mask(vcltzq_s64(vreinterpretq_s64_f64(xy)), vcltzq_s64(vreinterpretq_s64_f64(zw)));
+        out.over = mask(vcgtq_f64(mxy, fmax), vcgtq_f64(mzw, fmax));
+        out.under = tiny & ~zero;
+        out.zero = zero | out.under;
+        return out;
+    }
+
+    void jitFmacFlags(Engine *ep, const Pair *pp)
+    {
+        Engine &e = *ep;
+        const Pair &p = *pp;
+        const VU1State &st = *e.st;
+        const float32x4_t vs = jitNormFull(vld1q_f32(st.vf[p.fs]));
+        float32x4_t right;
+        switch (p.operand)
+        {
+        case OBc:
+            right = vdupq_n_f32(normScalar(st.vf[p.ft][p.bc]));
+            break;
+        case OQ:
+            right = vdupq_n_f32(normScalar(st.q));
+            break;
+        case OI:
+            right = vdupq_n_f32(normScalar(st.i));
+            break;
+        default:
+            right = jitNormFull(vld1q_f32(st.vf[p.ft]));
+            break;
+        }
+        float32x4_t left = vs;
+        const bool outer = p.arith == AOpmula || p.arith == AOpmsub;
+        if (outer)
+        {
+            static const uint8_t kLeft[16] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 1, 2, 3, 12, 13, 14, 15};  // y z x w
+            static const uint8_t kRight[16] = {8, 9, 10, 11, 0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15}; // z x y w
+            left = vreinterpretq_f32_u8(vqtbl1q_u8(vreinterpretq_u8_f32(vs), vld1q_u8(kLeft)));
+            right = vreinterpretq_f32_u8(vqtbl1q_u8(vreinterpretq_u8_f32(right), vld1q_u8(kRight)));
+        }
+        const float64x2_t leftXy = vcvt_f64_f32(vget_low_f32(left)), leftZw = vcvt_high_f64_f32(left);
+        const float64x2_t rightXy = vcvt_f64_f32(vget_low_f32(right)), rightZw = vcvt_high_f64_f32(right);
+        const float64x2_t productXy = vmulq_f64(leftXy, rightXy), productZw = vmulq_f64(leftZw, rightZw);
+        const bool usesAcc = p.arith == AMadd || p.arith == AMsub || p.arith == AOpmsub;
+        float64x2_t accXy = vdupq_n_f64(0.0), accZw = vdupq_n_f64(0.0);
+        if (usesAcc)
+        {
+            const float32x4_t acc = jitNormFull(vld1q_f32(st.acc));
+            accXy = vcvt_f64_f32(vget_low_f32(acc));
+            accZw = vcvt_high_f64_f32(acc);
+        }
+        float64x2_t exactXy = vdupq_n_f64(0.0), exactZw = vdupq_n_f64(0.0);
+        switch (p.arith)
+        {
+        case AAdd:
+            exactXy = vaddq_f64(leftXy, rightXy);
+            exactZw = vaddq_f64(leftZw, rightZw);
+            break;
+        case ASub:
+            exactXy = vsubq_f64(leftXy, rightXy);
+            exactZw = vsubq_f64(leftZw, rightZw);
+            break;
+        case AMul:
+            exactXy = productXy;
+            exactZw = productZw;
+            break;
+        case AMadd:
+            exactXy = vaddq_f64(accXy, productXy);
+            exactZw = vaddq_f64(accZw, productZw);
+            break;
+        case AMsub:
+            exactXy = vsubq_f64(accXy, productXy);
+            exactZw = vsubq_f64(accZw, productZw);
+            break;
+        case AOpmula:
+            exactXy = productXy;
+            exactZw = vsetq_lane_f64(0.0, productZw, 1); // w = +0
+            break;
+        case AOpmsub:
+            exactXy = vsubq_f64(accXy, productXy);
+            exactZw = vsetq_lane_f64(0.0, vsubq_f64(accZw, productZw), 1);
+            break;
+        default:
+            break;
+        }
+        const uint32_t dest = p.dest & 0xFu; // flag order: x is bit 3
+        const JitLaneMasks result = jitClassify(exactXy, exactZw);
+        const uint32_t zero = result.zero & dest, sign = result.sign & dest;
+        const uint32_t under = result.under & dest, over = result.over & dest;
+        const uint32_t mac = zero | (sign << 4) | (under << 8) | (over << 12);
+        const uint32_t status = (zero ? 0x1u : 0u) | (sign ? 0x2u : 0u) | (under ? 0x4u : 0u) | (over ? 0x8u : 0u);
+        uint32_t sticky = 0;
+        if (usesAcc)
+        {
+            const JitLaneMasks product = jitClassify(productXy, productZw);
+            sticky = ((product.zero & dest) ? 0x1u : 0u) | ((product.sign & dest) ? 0x2u : 0u) |
+                     ((product.under & dest) ? 0x4u : 0u) | ((product.over & dest) ? 0x8u : 0u);
+        }
+        if (FlagEntry *entry = pushFlag(e))
+        {
+            entry->mac = mac;
+            entry->status = status;
+            entry->extraSticky = sticky;
+            entry->writesMac = true;
+            entry->writesStatus = true;
+        }
     }
 
     class JitBlockCompiler : public Xbyak_aarch64::CodeGenerator
