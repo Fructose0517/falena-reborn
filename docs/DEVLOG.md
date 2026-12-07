@@ -12353,3 +12353,26 @@ settings.ini's FPS60 line kept (setup rewrites the file with its options). Setup
 383 warnings instead of 17 MB. Setup again: done in 65 s (configure and a relink of
 `suikoden_ps2_runtime.cpp`, regenerated at every configure as before). The clean-PC and v0.4
 update tests listed above as not yet tried are done.
+
+## macOS (Apple silicon) build
+
+`setup.sh`, `play.sh` and `tools/build-linux.sh` also run on an arm64 Mac (macOS 26, M3 Max, Apple
+clang 21, Homebrew). What differs from the Linux build:
+
+- The game's x86 SSE code (translated code, VU1 engine) compiles through
+  [sse2neon](https://github.com/DLTcollab/sse2neon) (`runtime/suikoden5_simd.h`).
+- The GPU renderer (paraLLEl-GS) runs on MoltenVK; `play.sh` finds the Vulkan loader through
+  `brew --prefix` (`GRANITE_VULKAN_LIBRARY`), and so does `setup.sh`'s check. The Granite timer
+  uses `mach_absolute_time`.
+- The data folder is `~/Library/Application Support/Falena-Reborn`.
+- The VU1 fast engine from transformers-armada-recomp runs as its pre-decoded pair interpreter:
+  its JIT emits x86-64 (`SUIKODEN_VU1_NATIVE_JIT` defaults to 0 on ARM, `tools/cmake/vu1-jit.cmake`),
+  so `PS2X_VU1_JIT=0`. The engine files are built with `-O3 -mcpu=apple-m1 -ffp-contract=off`:
+  Clang fuses `a*b+c` on arm64, which rounds differently from the reference interpreter's separate
+  multiply and add (`PS2X_VU1_VERIFY=1` flagged 85% of runs of a Lordlake walk; 12.6% remain with
+  it off, overflow cases around +-3.4e38 that the interpreter and the reference also disagree on).
+- Not available: the read-aloud preview (Windows SAPI), the GPU-memory picture sharing (macOS
+  OpenGL has no external memory).
+
+Checked: builds, boots and runs through the GPU renderer on an M3 Max. Not checked: whole chapters,
+Intel Macs (arm64 only), other ARM systems.

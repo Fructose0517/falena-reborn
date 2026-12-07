@@ -3,7 +3,8 @@
 # counterpart of Play.bat. Settings: the PC Settings page (R1 on the Options screen).
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exe="$root/build/linux-runtime/ps2xRuntime/FalenaReborn"
+case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
+exe="$root/build/$platform-runtime/ps2xRuntime/FalenaReborn"
 elf="$root/private/game/SLUS_212.91"
 state="$root/.setup.json"
 if [[ ! -f "$state" || ! -x "$exe" || ! -f "$elf" ]]; then
@@ -18,6 +19,13 @@ fi
 # The runtime reads the disc through the image, and the disc's own CD service (private/iop).
 export SUIKODEN_DISC_IMAGE="$iso"
 export SUIKODEN_EXPERIMENTAL_CDVD=1
+if [[ $platform == macos ]]; then
+    # The GPU renderer (paraLLEl-GS) loads the Vulkan loader by name; Homebrew's is outside dyld's
+    # default search path. The loader finds MoltenVK through Homebrew's icd.d folder.
+    brew_lib="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib"
+    export GRANITE_VULKAN_LIBRARY="${GRANITE_VULKAN_LIBRARY:-$brew_lib/libvulkan.1.dylib}"
+    export DYLD_FALLBACK_LIBRARY_PATH="$brew_lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+fi
 # The game's output goes to logs/play-<date>.out / .err; the 10 newest runs are kept.
 logs="$root/logs"
 mkdir -p "$logs"
