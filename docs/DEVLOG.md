@@ -13115,14 +13115,21 @@ at address 0 (th1 spins there; the CRI ADX threads sleep for a wake-up that neve
 The real heap is bigger. The game's crt0 (`0x1001C0`) calls `SetupThread` with a 256 KB stack at `0x1FC0000`
 and `SetupHeap(0xAE4080, -1)`, so on the console the heap runs up to the stack, `0x1FC0000`. The runtime
 instead put its own guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) in
-`0x1E80000-0x1F00000`, ended the game's heap at `0x1E80000`, and carved the 16 KB callback stacks out of
-`0x1F00000-0x1FC0000`. A saved state shows only 24 KB of that private range in use and the callback stacks
-fill a few tens of KB, so the layout now is: game heap up to `0x1F70000`, runtime private range
-`0x1F70000-0x1F80000` (64 KB), callback stacks `0x1F80000-0x1FC0000` (`kGuestHeapHardLimit` is the stack
-floor, patched in callback-stack.cmake). That is 960 KB more than before and 320 KB less than the console.
+`0x1E80000-0x1F00000` and ended the game's heap at `0x1E80000`. Upstream also keeps fixed pools for RPC
+packets, RPC servers, TLS blocks and boot-mode data at `0x1F00000-0x1F31000` (`State.h`).
+A saved state shows only 24 KB of the private range in use, so the layout now is: game heap up to
+`0x1F00000` (512 KB more than before), the runtime's private range at `0x1F70000-0x1F80000` (64 KB), and the
+callback stacks below `0x1FC0000` with `kGuestHeapHardLimit` (patched in callback-stack.cmake) as their floor.
 
-Checked: the same quick-save that froze now loads the arena (about 440 pictures in 15 s). A second symptom
-had the same cause: in the Sialeeds scene a 51 KB `malloc` (traced with lldb) returned NULL after an
-earlier load had used up the heap, so her model was missing and the Prince's model was drawn twice; with
-the larger heap the scene shows Sialeeds. If a scene still runs out, the private range can shrink further
-(24 KB was the most seen).
+The game's heap must not run into the fixed pools. A first attempt ended it at `0x1F70000`: the Sialeeds scene
+then loaded correctly, but the RPC server structs (`sd` at `0x1F10100`, `0x1F10180`, found with an lldb
+hardware watchpoint: `rpcCopyToRdram` called from `SifCallRpc`) were overwritten by game objects, the next
+call copied 144 bytes of request data over a model's list head (`0x1D50FA0`), and the game jumped to address 0
+about ten lines into the dialogue (3 of 4 runs; `SUIKODEN_SPU2=0` hid it because no sound RPC ran).
+With the heap ending at `0x1F00000` the same route passed 3 of 3 runs. Moving the pools to the top of RAM
+would give the heap another 200 KB, but it breaks every saved state (the pool addresses live in guest memory).
+
+Checked: the quick-save that froze now loads the arena (about 440 pictures in 15 s). In the Sialeeds scene a
+51 KB `malloc` (traced with lldb) returned NULL after an earlier load had used up the heap, so her model was
+missing and the Prince's model was drawn twice; with the larger heap the scene shows Sialeeds. A scene that
+needs even more can use the 250 KB between the pools and the private range, but only by moving the pools.
