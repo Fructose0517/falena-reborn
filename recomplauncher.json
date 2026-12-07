@@ -6,10 +6,13 @@
   "inputs": [
     {
       "id": "game",
-      "label": "Your disc image (.iso) of the USA PlayStation 2 release of Suikoden V, serial SLUS-21291.",
+      "label": "Your disc image (.iso) of the PlayStation 2 release of Suikoden V: USA (SLUS-21291) or Europe (SLES-54087).",
       "formats": [{"type": "file", "extensions": ["iso"]}],
-      "check": {"iso9660": "SLUS_212.91"},
-      "dumps": [{"name": "USA", "size": 4504649728, "crc32": "33fc7df5"}]
+      "check": {"ids": ["SLUS-21291", "SLES-54087"]},
+      "dumps": [
+        {"name": "USA", "size": 4504649728, "crc32": "33fc7df5"},
+        {"name": "Europe", "size": 4517363712, "crc32": "35b41700"}
+      ]
     },
     {
       "id": "dlc1",
@@ -42,7 +45,7 @@
       {
         "id": "hd_pack",
         "label": "HD texture pack by Panda_Venom",
-        "note": "Downloads the pack from its author's link (about 2.3 GB).",
+        "note": "Downloads the pack from its author's link (about 2.3 GB). Made for the USA disc: skipped with the European one.",
         "os": ["windows"],
         "default": true,
         "args": ["--hd-pack"]

@@ -12472,4 +12472,11 @@ generated code and captures). Changes since:
 - The setup window no longer offers the HD texture pack and the Japanese voices with the EU disc:
   both are greyed out with a note (options page) or replaced by it (ready page); setup.ps1 already
   skipped them.
-Still open: `recomplauncher.json` accepts the US disc only.
+- `recomplauncher.json` takes either disc: `check.ids` lists both serials (the launcher reads the
+  serial from SYSTEM.CNF; `iso9660` takes only one file name), and `dumps` adds Redump's "Europe"
+  dump (disc 4329, SLES-54087 v1.01: 4,517,363,712 bytes, CRC32 `35b41700`, also computed from the
+  disc here). The HD pack tick says it is skipped with the European disc. Schema check: 0 errors.
+  Tried in RecompLauncher 0.95.0-beta.1 on Linux as a local build (an empty stand-in for the setup
+  exe, so only the launcher's own steps ran): its developer check has no errors; at setup it shows
+  "Matches the verified Europe disc" for the EU image; another game's PS2 disc is refused ("its ID
+  is SLES52913"). The build step itself was not run there (Windows program).
