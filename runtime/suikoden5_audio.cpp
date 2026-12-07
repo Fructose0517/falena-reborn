@@ -314,5 +314,5 @@ namespace
     }
 }
 
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) SPU2 host playback",
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " SPU2 host playback",
                            s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyAudio)

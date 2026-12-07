@@ -1334,7 +1334,7 @@ void suikoden5RecordPad(uint16_t pressed)
     std::fflush(file);
 }
 
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in EE sampler",
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " opt-in EE sampler",
                            s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyDiagnostics)
 
 // Save states: the input counters the clocks of scripts and pad recordings run on,

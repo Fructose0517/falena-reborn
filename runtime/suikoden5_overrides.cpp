@@ -548,5 +548,5 @@ void suikoden5OverridesLoad(ps2x::StateReader &in)
     suikoden5DiagnosticsLoad(in);
 }
 
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) loadfile, IOP heap and libpad2",
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " loadfile, IOP heap and libpad2",
                            s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applySuikoden5Overrides)

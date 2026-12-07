@@ -12459,3 +12459,17 @@ Not checked: Windows (setup, launcher build, play), PAL 50 Hz beyond the intro, 
 languages, other overlays (war, minigames), a whole chapter, the debug room translation (US-only).
 The US build is meant to be unchanged (every runtime key is the identity there, the US lists and
 generated-code rewrites are untouched); a US run to the title and a battle would confirm it.
+
+**After review (2026-12-07).** The maintainer's US run confirmed the US build unchanged (byte-identical
+generated code and captures). Changes since:
+- `test_cmake_regenerates_after_csv_change` failed on a fast machine: the CSV was appended within the
+  second CMake configured in. The test now moves the file's time past the build's own files.
+- The US build writes its (empty) disc map in CMake, so a Windows developer build without
+  `.tools\python` again needs no Python on PATH; only another disc runs the generator. A test checks
+  that both write the same file and that CMake refuses a US build with another ELF.
+- The override names carry the disc's serial (`SUIKODEN_GAME_NAME`), so an EU build no longer says
+  "(SLUS-21291)".
+- The setup window no longer offers the HD texture pack and the Japanese voices with the EU disc:
+  both are greyed out with a note (options page) or replaced by it (ready page); setup.ps1 already
+  skipped them.
+Still open: `recomplauncher.json` accepts the US disc only.

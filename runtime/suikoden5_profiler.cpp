@@ -330,7 +330,7 @@ namespace
 }
 
 #ifndef SUIKODEN_PROFILER_STANDALONE
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in host profiler",
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " opt-in host profiler",
                            s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyProfiler)
 #endif
 #endif

@@ -34,7 +34,9 @@ class RuntimeDiscMapTests(unittest.TestCase):
                     def check(body):
                         return subprocess.run(compile_cpp, input=source + body, text=True, capture_output=True)
 
-                    body = f'static_assert(std::string_view(s5disc::kBootElf) == "{disc.boot}");\n'
+                    body = (f'static_assert(std::string_view(s5disc::kBootElf) == "{disc.boot}");\n'
+                            f'static_assert(std::string_view(SUIKODEN_GAME_NAME " x") == '
+                            f'"Suikoden V ({disc.serial}) x");\n')
                     if disc == US:
                         body += """
 static_assert(s5disc::kUs);
@@ -89,6 +91,29 @@ static_assert(s5disc::G(-0x77F8u) == -0x77F8u);
                 pc = int(row["eu"], 0)
                 index = bisect_right(starts, pc) - 1
                 self.assertTrue(index >= 0 and pc < ends[index], row)
+
+    @unittest.skipUnless(CMAKE, "CMake required")
+    def test_cmake_writes_us_map_without_python(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "CMakeLists.txt").write_text(f"""
+cmake_minimum_required(VERSION 3.19)
+project(disc_map NONE)
+include("{(ROOT / 'tools/cmake/runtime-disc.cmake').as_posix()}")
+suikoden_generate_runtime_disc_map("${{CMAKE_BINARY_DIR}}/cmake.inc" "{US.elf_sha256}")
+""", encoding="utf-8")
+            build = root / "out"
+            subprocess.run([CMAKE, "-S", root, "-B", build, f"-DSUIKODEN_DISC={US.serial}",
+                            f"-DSUIKODEN_PYTHON={root / 'no-python'}"], check=True, capture_output=True)
+            subprocess.run([sys.executable, "-B", ROOT / "tools/generate_runtime_disc_map.py",
+                            "--disc", US.serial, "--output", root / "python.inc"],
+                           check=True, capture_output=True)
+            self.assertEqual((build / "cmake.inc").read_bytes(), (root / "python.inc").read_bytes())
+            (root / "CMakeLists.txt").write_text((root / "CMakeLists.txt").read_text().replace(
+                US.elf_sha256, EU.elf_sha256), encoding="utf-8")
+            wrong = subprocess.run([CMAKE, "-S", root, "-B", build], capture_output=True, text=True)
+            self.assertNotEqual(wrong.returncode, 0)
+            self.assertIn("requires the verified SLUS_212.91 ELF", wrong.stderr)
 
     @unittest.skipUnless(CMAKE, "CMake required")
     def test_cmake_regenerates_after_csv_change(self):

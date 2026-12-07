@@ -140,7 +140,7 @@
           <StackPanel>
             <CheckBox x:Name="JpVoices" FontWeight="SemiBold" Content="Japanese voices from my Japanese disc"/>
             <DockPanel Margin="26,8,0,0">
-              <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowseJpIso_Click"/>
+              <Button x:Name="JpBrowse" DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Browse…" Margin="10,0,0,0" Click="BrowseJpIso_Click"/>
               <TextBox x:Name="JpIsoBox" FontSize="13"/>
             </DockPanel>
             <TextBlock x:Name="JpNote" FontSize="12" Foreground="{StaticResource Faint}" Margin="26,6,0,0" TextWrapping="Wrap"
