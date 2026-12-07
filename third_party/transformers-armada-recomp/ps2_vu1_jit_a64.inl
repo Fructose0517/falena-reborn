@@ -171,28 +171,32 @@
         return vreinterpretq_f32_u32(out);
     }
 
-    struct JitLaneMasks
+    // The MAC flags of four exact results: bit 3 - c of each nibble is component c's zero (nibble 0),
+    // sign (1), underflow (2) and overflow (3), for the components in `destLanes` (all ones per lane).
+    VU1_INLINE uint32_t jitMacFlags(float64x2_t xy, float64x2_t zw, uint32x4_t destLanes)
     {
-        uint32_t zero, sign, under, over;
-    };
-
-    VU1_INLINE JitLaneMasks jitClassify(float64x2_t xy, float64x2_t zw)
-    {
-        static const uint64_t kXy[2] = {8u, 4u}, kZw[2] = {2u, 1u};
-        const uint64x2_t wxy = vld1q_u64(kXy), wzw = vld1q_u64(kZw);
-        const auto mask = [&](uint64x2_t a, uint64x2_t b)
-        { return static_cast<uint32_t>(vaddvq_u64(vorrq_u64(vandq_u64(a, wxy), vandq_u64(b, wzw)))); };
         const float64x2_t fmax = vdupq_n_f64(static_cast<double>(kFloatMax));
         const float64x2_t fmin = vdupq_n_f64(static_cast<double>(std::numeric_limits<float>::min()));
         const float64x2_t mxy = vabsq_f64(xy), mzw = vabsq_f64(zw);
-        const uint32_t zero = mask(vceqzq_f64(mxy), vceqzq_f64(mzw));
-        const uint32_t tiny = mask(vcltq_f64(mxy, fmin), vcltq_f64(mzw, fmin));
-        JitLaneMasks out;
-        out.sign = mask(vcltzq_s64(vreinterpretq_s64_f64(xy)), vcltzq_s64(vreinterpretq_s64_f64(zw)));
-        out.over = mask(vcgtq_f64(mxy, fmax), vcgtq_f64(mzw, fmax));
-        out.under = tiny & ~zero;
-        out.zero = zero | out.under;
-        return out;
+        const auto narrow = [](uint64x2_t a, uint64x2_t b)
+        { return vuzp1q_u32(vreinterpretq_u32_u64(a), vreinterpretq_u32_u64(b)); };
+        const uint32x4_t tiny = narrow(vcltq_f64(mxy, fmin), vcltq_f64(mzw, fmin)); // zero or underflow
+        const uint32x4_t zero = narrow(vceqzq_f64(mxy), vceqzq_f64(mzw));
+        const uint32x4_t sign = narrow(vcltzq_s64(vreinterpretq_s64_f64(xy)), vcltzq_s64(vreinterpretq_s64_f64(zw)));
+        const uint32x4_t over = narrow(vcgtq_f64(mxy, fmax), vcgtq_f64(mzw, fmax));
+        static const uint32_t kWeights[4] = {8u, 4u, 2u, 1u};
+        const uint32x4_t weight = vld1q_u32(kWeights);
+        uint32x4_t bits = vandq_u32(tiny, weight);
+        bits = vorrq_u32(bits, vandq_u32(sign, vshlq_n_u32(weight, 4)));
+        bits = vorrq_u32(bits, vandq_u32(vbicq_u32(tiny, zero), vshlq_n_u32(weight, 8)));
+        bits = vorrq_u32(bits, vandq_u32(over, vshlq_n_u32(weight, 12)));
+        return vaddvq_u32(vandq_u32(bits, destLanes));
+    }
+
+    VU1_INLINE uint32_t jitStatusOf(uint32_t mac)
+    {
+        return ((mac & 0x000Fu) ? 0x1u : 0u) | ((mac & 0x00F0u) ? 0x2u : 0u) | ((mac & 0x0F00u) ? 0x4u : 0u) |
+               ((mac & 0xF000u) ? 0x8u : 0u);
     }
 
     void jitFmacFlags(Engine *ep, const Pair *pp)
@@ -271,19 +275,12 @@
         default:
             break;
         }
-        const uint32_t dest = p.dest & 0xFu; // flag order: x is bit 3
-        const JitLaneMasks result = jitClassify(exactXy, exactZw);
-        const uint32_t zero = result.zero & dest, sign = result.sign & dest;
-        const uint32_t under = result.under & dest, over = result.over & dest;
-        const uint32_t mac = zero | (sign << 4) | (under << 8) | (over << 12);
-        const uint32_t status = (zero ? 0x1u : 0u) | (sign ? 0x2u : 0u) | (under ? 0x4u : 0u) | (over ? 0x8u : 0u);
-        uint32_t sticky = 0;
-        if (usesAcc)
-        {
-            const JitLaneMasks product = jitClassify(productXy, productZw);
-            sticky = ((product.zero & dest) ? 0x1u : 0u) | ((product.sign & dest) ? 0x2u : 0u) |
-                     ((product.under & dest) ? 0x4u : 0u) | ((product.over & dest) ? 0x8u : 0u);
-        }
+        // dest (x is bit 3) as per-lane masks.
+        static const uint32_t kLaneBits[4] = {8u, 4u, 2u, 1u};
+        const uint32x4_t destLanes = vtstq_u32(vdupq_n_u32(p.dest & 0xFu), vld1q_u32(kLaneBits));
+        const uint32_t mac = jitMacFlags(exactXy, exactZw, destLanes);
+        const uint32_t status = jitStatusOf(mac);
+        const uint32_t sticky = usesAcc ? jitStatusOf(jitMacFlags(productXy, productZw, destLanes)) : 0u;
         if (FlagEntry *entry = pushFlag(e))
         {
             entry->mac = mac;
