@@ -1,5 +1,6 @@
 from bisect import bisect_right
 import csv
+import os
 from pathlib import Path
 import re
 import shutil
@@ -111,7 +112,12 @@ suikoden_generate_runtime_disc_map("${{CMAKE_BINARY_DIR}}/suikoden5_disc_map.inc
             generated = build / "suikoden5_disc_map.inc"
             added = "0x00123454u, 0x00123478u"
             self.assertNotIn(added, generated.read_text())
-            with (root / MAP.relative_to(ROOT)).open("a", encoding="utf-8") as handle:
+            copied = root / MAP.relative_to(ROOT)
+            with copied.open("a", encoding="utf-8") as handle:
                 handle.write("0x00123454,0x00123478,code,synthetic,configure dependency test\n")
+            # A fast machine appends within the second CMake configured in; move the file's time
+            # past the build's own files so the build sees it as newer without depending on timing.
+            later = max(generated.stat().st_mtime, (build / "CMakeCache.txt").stat().st_mtime) + 2
+            os.utime(copied, (later, later))
             subprocess.run([CMAKE, "--build", build], check=True, capture_output=True)
             self.assertIn(added, generated.read_text())
