@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Builds Suikoden V for Windows from your own US disc image (SLUS-21291). Run it again at any time:
+    Builds Suikoden V for Windows from your own disc (US SLUS-21291 or EU SLES-54087). Run it again:
     finished steps are kept, so an interrupted setup carries on.
 
 .DESCRIPTION
@@ -12,7 +12,7 @@
        Studio with winget (Build Tools is several GB; an existing 2026 install only gets the missing
        parts added, the Windows SDK included, and an interrupted one is finished first). Without it the script says what to install and stops.
     2. Builds the game: fetches the recompiler (PS2Recomp, pinned, with this project's patches) and
-       the GPU renderer, builds the recompiler, checks the disc is the US release, extracts it,
+       the GPU renderer, builds the recompiler, checks and extracts your disc,
        recompiles the game's code from the shipped address lists (address-lists\) and builds
        FalenaReborn.exe. The first run takes about 25 minutes on an 8-core PC; later runs only redo what
        changed.
@@ -493,9 +493,8 @@ Write-Host ("Build jobs: $Jobs" + $(if ($Jobs -ne $requestedJobs) { " (of $reque
 $state = if (Test-Path $statePath) { Get-Content $statePath -Raw | ConvertFrom-Json } else { [pscustomobject]@{ iso = "" } }
 if ($Iso) { $state.iso = (Resolve-Path -LiteralPath $Iso).ProviderPath }
 if (-not $state.iso -or -not (Test-Path -LiteralPath $state.iso)) {
-    Fail "Give your Suikoden V (USA, SLUS-21291) disc image: .\setup.ps1 -Iso `"path\to\Suikoden V.iso`""
+    Fail "Give your Suikoden V disc image (US SLUS-21291 or EU SLES-54087): .\setup.ps1 -Iso `"path\to\Suikoden V.iso`""
 }
-$state | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
 
 # Disk space: the extracted disc (4.2 GB), generated code and the build (about 10 GB).
 $drive = (Get-Item $root).PSDrive
@@ -509,10 +508,18 @@ Step "Preparing Python for the build scripts" "venv"
 Invoke-Checked { & $python -m pip install --quiet --disable-pip-version-check --no-warn-script-location -r requirements.txt } "Installing the Python packages"
 
 # The recompiler's address lists (function ranges recovered from the game; no game code).
-$lists = Join-Path $root "address-lists"
+$discManifest = Join-Path $root "private\game\disc-manifest.json"
+$serial = & $python tools\discs.py --image $state.iso --prepared $discManifest --field serial
+if ($LASTEXITCODE -ne 0 -or -not $serial) { Fail "Could not use this disc image." }
+Write-Host "Disc: $serial"
+if ($serial -eq "SLES-54087") { Write-Host "For the EU release, choose 60 Hz at the game's startup prompt." }
+$listDir = & $python tools\discs.py --image $state.iso --prepared $discManifest --field address_lists
+if ($LASTEXITCODE -ne 0 -or -not $listDir) { Fail "Could not find the address lists for $serial." }
+$lists = Join-Path $root $listDir
 if (-not (Test-Path (Join-Path $lists "instruction-ranges.csv"))) {
-    Fail "address-lists\instruction-ranges.csv is missing from this copy of the project."
+    Fail "The instruction ranges for $serial are missing from $lists."
 }
+$state | ConvertTo-Json | Set-Content $statePath -Encoding UTF8
 New-Item -ItemType Directory -Force private\config, private\overlays\ranges | Out-Null
 Copy-Item (Join-Path $lists "instruction-ranges.csv") private\config\ -Force
 Copy-Item (Join-Path $lists "overlays\*.csv") private\overlays\ranges\ -Force
@@ -537,7 +544,7 @@ if ($oldCode) {
     Remove-Item -Recurse -Force private\generated, private\generated-ovl -ErrorAction SilentlyContinue
 }
 
-if (-not (Test-Path private\game\disc-manifest.json)) {
+if (-not (Test-Path $discManifest)) {
     Step "Checking and extracting your disc" "disc"
     Invoke-Checked { & $python tools\project.py prepare $state.iso | Where-Object { $_ -notmatch "^Extracting" } } "Reading the disc"
 }
@@ -557,11 +564,13 @@ function Get-Fixes([string]$provenance) {
     return (Get-Content $provenance -Raw | ConvertFrom-Json).fixes
 }
 # Overlays are unpacked again with the code they feed (tools/overlays.py marks which data is code).
-$staleOverlays = @(Get-ChildItem private\overlays\ranges\*.csv | Where-Object {
+$overlayLists = @(Get-ChildItem private\overlays\ranges\*.csv | Where-Object {
+    Select-String -LiteralPath $_.FullName -Pattern '^code_' -Quiet })
+$staleOverlays = @($overlayLists | Where-Object {
     (Get-Fixes (Join-Path (Join-Path private\generated-ovl $_.BaseName) provenance.json)) -ne $fixes })
 if (-not (Test-Path private\overlays\batle.elf) -or $staleOverlays.Count -gt 0) {
     Step "Unpacking the game's code overlays" "overlays"
-    Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays } "Unpacking the overlays"
+    Invoke-Checked { & $python tools\overlays.py private\game\OVL private\overlays --manifest $discManifest } "Unpacking the overlays"
 }
 if (-not (Test-Path private\generated\provenance.json)) {
     if (Test-Path private\generated) { Remove-Item -Recurse -Force private\generated } # (an interrupted run)
@@ -572,7 +581,7 @@ if (-not (Test-Path private\generated\provenance.json)) {
     Step "Updating the recompiled game code" "recompile"
     Invoke-Checked { & $python tools\project.py recompile --update --tools $tools --ghidra-csv private\config\instruction-ranges.csv } "Updating the recompiled code"
 }
-foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
+foreach ($csv in $overlayLists) {
     $ovl = Join-Path private\generated-ovl $csv.BaseName
     if (-not (Test-Path $ovl) -or (Get-Fixes (Join-Path $ovl provenance.json)) -ne $fixes) {
         Step "Recompiling overlay $($csv.BaseName)" "overlay"
@@ -582,6 +591,14 @@ foreach ($csv in Get-ChildItem private\overlays\ranges\*.csv) {
 if (-not (Test-Path private\iop\CDVDFSV.IRX)) {
     Step "Extracting the disc's CD driver" "cddriver"
     Invoke-Checked { & $python tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
+}
+if ($serial -ne "SLUS-21291" -and $HdPack) {
+    Write-Host "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
+    $HdPack = ""
+}
+if ($serial -ne "SLUS-21291" -and $JapaneseIso) {
+    Write-Host "Japanese voices are only supported for SLUS-21291. Skipping them."
+    $JapaneseIso = ""
 }
 if ($HdPack) {
     # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).

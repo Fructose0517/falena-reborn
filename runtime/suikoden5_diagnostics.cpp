@@ -4,6 +4,7 @@
 // reason, PC/RA). It reads
 // only thread-safe snapshots and atomics; it does not change guest execution.
 
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "game_overrides.h"
 #include "ps2_runtime.h"
@@ -269,10 +270,13 @@ namespace
     void applyMcLog(PS2Runtime &runtime)
     {
         static const std::pair<uint32_t, const char *> functions[] = {
-            {0x001FB8E0u, "Open"}, {0x001FBA08u, "Mkdir"}, {0x001FBA40u, "Close"}, {0x001FBB00u, "Seek"},
-            {0x001FBC90u, "Read"}, {0x001FBDA8u, "Write"}, {0x001FBF20u, "Sync"}, {0x001FC040u, "GetInfo"},
-            {0x001FC230u, "GetDir"}, {0x001FC410u, "Chdir"}, {0x001FC620u, "Delete"}, {0x001FC740u, "Flush"},
-            {0x001FC800u, "SetFileInfo"}, {0x001FC9D0u, "Rename"}};
+            {s5disc::A(0x001FB8E0u), "Open"}, {s5disc::A(0x001FBA08u), "Mkdir"},
+            {s5disc::A(0x001FBA40u), "Close"}, {s5disc::A(0x001FBB00u), "Seek"},
+            {s5disc::A(0x001FBC90u), "Read"}, {s5disc::A(0x001FBDA8u), "Write"},
+            {s5disc::A(0x001FBF20u), "Sync"}, {s5disc::A(0x001FC040u), "GetInfo"},
+            {s5disc::A(0x001FC230u), "GetDir"}, {s5disc::A(0x001FC410u), "Chdir"},
+            {s5disc::A(0x001FC620u), "Delete"}, {s5disc::A(0x001FC740u), "Flush"},
+            {s5disc::A(0x001FC800u), "SetFileInfo"}, {s5disc::A(0x001FC9D0u), "Rename"}};
         for (const auto &[address, name] : functions)
         {
             PS2Runtime::RecompiledFunction original = runtime.lookupFunction(address);
@@ -1330,8 +1334,8 @@ void suikoden5RecordPad(uint16_t pressed)
     std::fflush(file);
 }
 
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in EE sampler",
-                           "SLUS_212.91", 0x00100008u, 0u, &applyDiagnostics)
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " opt-in EE sampler",
+                           s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyDiagnostics)
 
 // Save states: the input counters the clocks of scripts and pad recordings run on,
 // so a recording or route continues from a loaded state at the same pad read.

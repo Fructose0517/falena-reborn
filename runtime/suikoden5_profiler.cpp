@@ -5,6 +5,7 @@
 // busiest threads to stderr. Sampling briefly suspends threads; use it for
 // diagnosis only.
 
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
 #include "game_overrides.h"
@@ -329,8 +330,8 @@ namespace
 }
 
 #ifndef SUIKODEN_PROFILER_STANDALONE
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) opt-in host profiler",
-                           "SLUS_212.91", 0x00100008u, 0u, &applyProfiler)
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " opt-in host profiler",
+                           s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyProfiler)
 #endif
 #endif
 

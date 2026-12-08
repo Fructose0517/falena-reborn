@@ -12377,6 +12377,110 @@ clang 21, Homebrew). What differs from the Linux build:
 Checked: builds, boots and runs through the GPU renderer on an M3 Max. Not checked: whole chapters,
 Intel Macs (arm64 only), other ARM systems.
 
+## European disc (SLES-54087) (2026-12-06)
+
+The project accepted only the US disc. The EU disc (SLES-54087, v1.01) is the same game with
+inserted (rarely removed) code: language selection, PAL/NTSC selection, five text languages per
+event file. Its addresses differ, so it needs its own address lists and its own runtime bindings; no
+game data is added, only addresses, sizes and digests.
+
+**Discs.** `tools/discs.py` lists both discs (serial, boot ELF, ELF SHA-256, overlay load address,
+gp, code in data) and detects the disc from SYSTEM.CNF. `prepare` accepts either, the manifest
+records serial and boot name, and every later step (recompile, overlays, build, play) reads the disc
+from it. `setup.sh`/`setup.ps1`/`play.sh`/`Play.bat` and the launcher (`IsoCheck`, `Paths`, `Cli`)
+take either disc. `play.sh` and `tools/play.ps1` read the boot name from the manifest without
+Python, the launcher's command line refuses to play a folder prepared for another disc, and
+`tools/build-windows.ps1` takes the serial from the manifest.
+`tools/project.py check-disc --iso FILE` identifies an image without writing. EU facts: boot
+`SLES_540.87`, overlays load at `0x00A5B780` (US `0x00A51600`), gp `0x006FE070` (US `0x006E52F0`),
+the duel overlay's constructor in data at `0x00A94900` (US `0x00A89300`). `tools/ps2_memcard.py
+import` also takes EU saves (`BESLES-54087`). The resume state of an EU build is
+`resume-SLES_540.87.state`, so a US and an EU build sharing a save folder do not load each other's
+state. The Japanese voices and the HD texture pack are made for SLUS-21291 (their archive and tables
+hold US sectors and addresses); the setup skips both on the EU disc and the IOP voice loader stays
+idle in an EU build.
+
+**Address lists** ([address-lists/SLES-54087](../address-lists/SLES-54087/README.md)).
+`tools/disc_map.py` maps every US range to the EU ELF and overlays by masked instruction windows
+(jump targets, gp and image addresses masked), neighbour deltas and padding. Mapping alone was not
+enough: the first EU run stopped at `0x00436160` (missing target), EU-only code the US list cannot
+contain, and about 600 US ranges had no unique EU match (short or repeated functions, e.g. the
+sprintf at US `0x00106220`). A Ghidra export of the EU ELF, made as for the shipped lists, finds
+that code: it agrees with the mapped list on 14,833 ranges, adds 625 the mapping cannot reach, and
+lacks the hand-recovered targets the mapped list carries over from the shipped lists. So the EU
+lists are the mapped ranges plus every range of a Ghidra export of the EU ELF or overlay that does
+not overlap a mapped range (`disc_map.py --ghidra DIR`). An export that repeats fewer than half of
+the mapped ranges belongs to another ELF or is stale; the merge refuses it. Where the two disagree,
+Ghidra had stopped inside a function whose bounds the mapping had verified (6 ranges in the boot
+list, 2 in overlays). Result: 15,674 boot ranges (US 15,627), overlays within one or two ranges of
+the US counts. Two US hand entries have no EU counterpart on purpose: `0x004A6434` (a Shift-JIS
+string Ghidra disassembled) and `0x00A5EEE0` in the boot list (zero bytes in the boot ELF's overlay
+segment; the checker list has the function). The entry function of each overlay sits in 64 bytes of
+padding at the load address + `0x40`; PS2Recomp refuses an overlay without it, so the padding pass
+keeps it.
+
+**Runtime bindings.** The generated code already had EU addresses, but the host hooks still used US
+PCs and RAM locations. The overlay dispatcher also read the US slot header, so it could not select
+the loaded EU overlay. The runtime now resolves its source keys at compile time from the disc's
+address map. The US build keeps every source key unchanged and needs no map entries.
+
+Both verified ELFs enter at `0x00100008`. At `0x001001C8`, both pass the same main stack base
+(`0x01FC0000`) and size (`0x40000`) to SetupThread. The existing callback-stack reservation applies
+to either ELF, with the configured serial checked against its digest. The overlay bounds come from
+each verified ELF's overlay slot and heap segment.
+
+The EU named map resolves 151 sites. The text setter, language getter and IOP heap free routine
+needed reviewed call sites in addition to the automatic matching. The show-message caller gives the
+text setter's entry and shows the same message-table field at context + `0x418` on both discs. A
+separately matched message caller identifies the EU language getter, which reads the language
+instead of returning a constant. The matched SDK wrapper identifies IOP heap free by its call to the
+RPC function 2 routine. Four other bindings had verified entry windows but lacked translated ranges,
+so their reviewed bounds were added as well. The debug room translation tables and their companion
+string fix remain US-only.
+
+The standalone C++ test checks US identity, EU address and GP lookups, and compile errors for
+missing keys; the CMake test checks that editing the CSV regenerates the include.
+
+**Game-code rewrites.** The generated-code fixes (60 fps walk speed, widescreen, CRI null method,
+fade restart) are translated through `tools/disc_addresses.py` from `address-map.csv`; their
+instruction words are read from the prepared ELF, and an unmapped site fails the EU build loudly.
+
+Checked (Linux, dev build, EU disc, scripted input in a normal window, NTSC 60 Hz chosen; all runs 0
+missing targets):
+- language screen, TV mode screen and its confirmation prompt, Konami logo, intro movie (also once
+  with PAL 50 Hz chosen by mistake), title;
+- New Game: name entry, Options with R1 PC Settings, Start Game, the ship scene with English
+  dialogue (Sialeeds, Lyon);
+- debug room (`SUIKODEN_DEBUG_ROOM=1`; the disc's own debug menu shows the EU build with English
+  text and NTSC video): BATTLE loads the battle overlay, one full round (damage numbers, victory,
+  results with items and Potch), the port's Speed indicator shows;
+- the Python suite passes (108 tests).
+Not checked: Windows (setup, launcher build, play), PAL 50 Hz beyond the intro, the other four
+languages, other overlays (war, minigames), a whole chapter, the debug room translation (US-only).
+The US build is meant to be unchanged (every runtime key is the identity there, the US lists and
+generated-code rewrites are untouched); a US run to the title and a battle would confirm it.
+
+**After review (2026-12-07).** The maintainer's US run confirmed the US build unchanged (byte-identical
+generated code and captures). Changes since:
+- `test_cmake_regenerates_after_csv_change` failed on a fast machine: the CSV was appended within the
+  second CMake configured in. The test now moves the file's time past the build's own files.
+- The US build writes its (empty) disc map in CMake, so a Windows developer build without
+  `.tools\python` again needs no Python on PATH; only another disc runs the generator. A test checks
+  that both write the same file and that CMake refuses a US build with another ELF.
+- The override names carry the disc's serial (`SUIKODEN_GAME_NAME`), so an EU build no longer says
+  "(SLUS-21291)".
+- The setup window no longer offers the HD texture pack and the Japanese voices with the EU disc:
+  both are greyed out with a note (options page) or replaced by it (ready page); setup.ps1 already
+  skipped them.
+- `recomplauncher.json` takes either disc: `check.ids` lists both serials (the launcher reads the
+  serial from SYSTEM.CNF; `iso9660` takes only one file name), and `dumps` adds Redump's "Europe"
+  dump (disc 4329, SLES-54087 v1.01: 4,517,363,712 bytes, CRC32 `35b41700`, also computed from the
+  disc here). The HD pack tick says it is skipped with the European disc. Schema check: 0 errors.
+  Tried in RecompLauncher 0.95.0-beta.1 on Linux as a local build (an empty stand-in for the setup
+  exe, so only the launcher's own steps ran): its developer check has no errors; at setup it shows
+  "Matches the verified Europe disc" for the EU image; another game's PS2 disc is refused ("its ID
+  is SLES52913"). The build step itself was not run there (Windows program).
+
 ## PC Settings in tabs (2026-12-08, user request; ROADMAP QoL 16)
 
 The PC Settings page was one scrolling list of 22 entries on a 9- or 10-row screen. It is now in

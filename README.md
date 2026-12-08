@@ -6,8 +6,8 @@
   <a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
 </p>
 
-Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
-SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows or Linux x64 on your PC.
+Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release
+SLUS-21291 or European release SLES-54087). The game's MIPS code is translated to C++ and compiled for Windows or Linux x64 on your PC.
 It runs with a Vulkan renderer, widescreen, HD textures, 60 fps and settings that the original
 never had.
 
@@ -78,8 +78,9 @@ pack.*
 - Windows 10 or 11, 64-bit, or a 64-bit Linux desktop (X11 or Wayland; see [On Linux](#on-linux)).
 - A graphics card with Vulkan support (the setup checks that it has what the renderer needs).
 - About 16 GB of free disk space, and an internet connection during setup.
-- Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
-  the code addresses differ.
+- Your Suikoden V disc image: **US (SLUS-21291) or European (SLES-54087) release**. Other regions
+  are refused because the code addresses differ. On the European disc, choose NTSC (60Hz) on the
+  game's TV mode screen; PAL (50Hz) is not tested yet.
 
 | | Minimum (30 fps, the default) | Recommended (60 fps mode) |
 | --- | --- | --- |
@@ -246,13 +247,13 @@ interpolation is not used while it is on. Windows only for now.
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have
 it. This project does not host the pack. You can also unpack any PCSX2 pack for SLUS-21291 into
-`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself.
+`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself. US disc only for now.
 
 **Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
 setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options
 page, or later from the *Japanese voices* card next to Play, without rebuilding). Only its voices
 are used, in dialogue and in movies (about 1.4 GB); the text stays English. *PC Settings > Voices*
-switches the language at the next start.
+switches the language at the next start. US disc only for now.
 
 **Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.

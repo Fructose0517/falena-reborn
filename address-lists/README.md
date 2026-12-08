@@ -6,8 +6,8 @@ recovered with Ghidra plus this project's recovery passes. They contain addresse
 data from the game.
 
 The recompiler needs them (`tools/project.py recompile --ghidra-csv`, `recompile-overlay`), and a
-player's PC cannot run Ghidra, so `setup.ps1` reads them from here. They only fit the boot ELF whose
-SHA-256 `tools/project.py` checks (`KNOWN_ELF_SHA256`).
+player's PC cannot run Ghidra, so `setup.ps1` reads them from here. They only fit the US boot ELF whose
+SHA-256 is listed in `tools/discs.py`. The [EU lists](SLES-54087/README.md) are kept separately.
 
 Development: the working copies are `private/config/instruction-ranges.csv` and
 `private/overlays/ranges/*.csv`; after re-exporting ranges, copy them here

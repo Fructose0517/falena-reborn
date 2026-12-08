@@ -30,6 +30,7 @@
 // a message wait) once the voice is over and a delay has passed: a short one after a voice clip,
 // otherwise one that grows with the box's text. Host time between polls longer than 0.25 s (a
 // pause) does not count.
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 
@@ -53,9 +54,10 @@ void suikodenSpeechNextLine(int voiced);
 
 namespace
 {
-    constexpr uint32_t kSetScript = 0x0025B5A0u;  // (context 0x89AA80, script)
-    constexpr uint32_t kMessageTable = 0x0089AE98u; // context + 0x418
-    constexpr uint32_t kEventName = 0x00493E70u;
+    constexpr uint32_t kSetScript = s5disc::A(0x0025B5A0u);  // (context 0x89AA80, script)
+    constexpr uint32_t kVm = s5disc::A(0x0089AA80u);
+    constexpr uint32_t kMessageTable = kVm + 0x418u; // context + 0x418
+    constexpr uint32_t kEventName = s5disc::A(0x00493E70u);
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
     // Text-to-speech (DEVLOG "Text-to-speech"): the script command FF B5 voices the next message
@@ -257,13 +259,13 @@ namespace
         PS2Runtime::RecompiledFunction original;
     };
     Probe g_probes[] = {
-        {0x00252190u, 5, nullptr}, // dialogue text (0x2523D0)
-        {0x0024ED70u, 5, nullptr}, // 0x24F130
-        {0x0024E660u, 5, nullptr}, // 0x24EA80
-        {0x00250B00u, 5, nullptr}, // 0x250C00
-        {0x00250480u, 4, nullptr}, // 0x250560
-        {0x00234740u, 4, nullptr}, // 0x24DCE0
-        {0x00234EA0u, 5, nullptr}, // text object set (0x24DBA0 and others)
+        {s5disc::A(0x00252190u), 5, nullptr}, // dialogue text (0x2523D0)
+        {s5disc::A(0x0024ED70u), 5, nullptr}, // 0x24F130
+        {s5disc::A(0x0024E660u), 5, nullptr}, // 0x24EA80
+        {s5disc::A(0x00250B00u), 5, nullptr}, // 0x250C00
+        {s5disc::A(0x00250480u), 4, nullptr}, // 0x250560
+        {s5disc::A(0x00234740u), 4, nullptr}, // 0x24DCE0
+        {s5disc::A(0x00234EA0u), 5, nullptr}, // text object set (0x24DBA0 and others)
     };
     template <int I>
     void probeWrapper(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -294,7 +296,7 @@ void suikoden5TextApplyReplacements(PS2Runtime &runtime);
 
 namespace
 {
-    constexpr uint32_t kTextSet = 0x00234EA0u;
+    constexpr uint32_t kTextSet = s5disc::A(0x00234EA0u);
     size_t g_lastLineChars = 0;          // the last dialogue line's length (auto-advance)
     std::atomic<uint32_t> g_lineSerial{0}; // bumped by every captured dialogue line
     PS2Runtime::RecompiledFunction g_textSetOriginal = nullptr;
@@ -360,7 +362,7 @@ namespace
         }
         if (ctx->pc != ra || (getRegU32(ctx, 2) & 0xFFFFu) == 0xFFFFu || object < 0x100000u || object >= 0x2000000u)
             return;
-        const bool text = ra == 0x0024DBE4u, speaker = ra == 0x00258294u || ra == 0x002522CCu || ra == 0x0024E824u;
+        const bool text = ra == s5disc::A(0x0024DBE4u), speaker = ra == s5disc::A(0x00258294u) || ra == s5disc::A(0x002522CCu) || ra == s5disc::A(0x0024E824u);
         if (!text && !speaker)
             return;
         const uint32_t string = read32(rdram, object + 0x3Cu);
@@ -457,7 +459,7 @@ namespace
     {
         const uint32_t ra = getRegU32(ctx, 31);
         g_advanceOriginal(rdram, ctx, runtime);
-        if ((ra != 0x002524D4u && ra != 0x002529C8u) || !g_waitBox || ctx->pc != ra)
+        if ((ra != s5disc::A(0x002524D4u) && ra != s5disc::A(0x002529C8u)) || !g_waitBox || ctx->pc != ra)
             return;
         const auto now = std::chrono::steady_clock::now();
         const double gap = std::chrono::duration<double>(now - g_lastPoll).count();
@@ -481,7 +483,7 @@ namespace
         if (g_waitCounted < delay)
             return;
         setReturnU32(ctx, 1u);
-        std::fprintf(stderr, "[AUTOADV] %s after %.1f s (%s, %zu characters)\n", ra == 0x002524D4u ? "next box" : "box closed",
+        std::fprintf(stderr, "[AUTOADV] %s after %.1f s (%s, %zu characters)\n", ra == s5disc::A(0x002524D4u) ? "next box" : "box closed",
                      g_waitCounted, g_waitVoiced ? "voiced" : "unvoiced", g_lastLineChars);
         g_waitBox = 0;
     }
@@ -511,7 +513,6 @@ uint16_t suikodenAutoAdvanceFilter(uint8_t *rdram, uint16_t buttons)
         waitingFor = ~0u; // the player's own input restarts the count
         return buttons;
     }
-    constexpr uint32_t kVm = 0x0089AA80u;
     // The command being run: the script pointer (+4) was advanced past it by the byte count at +1
     // (in the interpreter's call mode the arguments sit on its stack, so +8 does not lead to it).
     const uint32_t script = read32(rdram, kVm + 4u);
@@ -563,35 +564,35 @@ void suikoden5TextApply(PS2Runtime &runtime)
 {
     if (suikodenSwitchIs(suikoden_switch::SPEECH_LOG, "2"))
     {
-        g_dispatchOriginal = runtime.lookupFunction(0x0025B700u);
+        g_dispatchOriginal = runtime.lookupFunction(s5disc::A(0x0025B700u));
         if (g_dispatchOriginal)
-            runtime.replaceFunction(0x0025B700u, &dispatchWrapper);
+            runtime.replaceFunction(s5disc::A(0x0025B700u), &dispatchWrapper);
     }
     suikoden5TextApplyReplacements(runtime);
     // Dialogue log capture, on unless SUIKODEN_DIALOGUE_LOG=0. Installed after the
     // SUIKODEN_TEXT_LOG=2 probes, so it chains to them.
     if (const char *v = suikodenSwitch(suikoden_switch::DIALOGUE_LOG); v && std::strcmp(v, "0") == 0)
         return;
-    g_nameOriginal = runtime.lookupFunction(0x00252190u);
+    g_nameOriginal = runtime.lookupFunction(s5disc::A(0x00252190u));
     if (g_nameOriginal)
-        runtime.replaceFunction(0x00252190u, &nameWrapper);
-    g_showMessageOriginal = runtime.lookupFunction(0x0024DBA0u);
+        runtime.replaceFunction(s5disc::A(0x00252190u), &nameWrapper);
+    g_showMessageOriginal = runtime.lookupFunction(s5disc::A(0x0024DBA0u));
     if (g_showMessageOriginal)
-        runtime.replaceFunction(0x0024DBA0u, &showMessageWrapper);
+        runtime.replaceFunction(s5disc::A(0x0024DBA0u), &showMessageWrapper);
     g_textSetOriginal = runtime.lookupFunction(kTextSet);
     if (g_textSetOriginal)
         runtime.replaceFunction(kTextSet, &textSetWrapper);
     else
         std::fprintf(stderr, "[DLOG] no function at %08X: dialogue log off\n", kTextSet);
     // Auto-advance (installed always: the setting can be turned on in game).
-    g_nextBoxOriginal = runtime.lookupFunction(0x002523D0u);
-    g_closeBoxOriginal = runtime.lookupFunction(0x00252920u);
-    g_advanceOriginal = runtime.lookupFunction(0x00269DB0u);
+    g_nextBoxOriginal = runtime.lookupFunction(s5disc::A(0x002523D0u));
+    g_closeBoxOriginal = runtime.lookupFunction(s5disc::A(0x00252920u));
+    g_advanceOriginal = runtime.lookupFunction(s5disc::A(0x00269DB0u));
     if (g_nextBoxOriginal && g_closeBoxOriginal && g_advanceOriginal)
     {
-        runtime.replaceFunction(0x002523D0u, &nextBoxWrapper);
-        runtime.replaceFunction(0x00252920u, &closeBoxWrapper);
-        runtime.replaceFunction(0x00269DB0u, &advanceWrapper);
+        runtime.replaceFunction(s5disc::A(0x002523D0u), &nextBoxWrapper);
+        runtime.replaceFunction(s5disc::A(0x00252920u), &closeBoxWrapper);
+        runtime.replaceFunction(s5disc::A(0x00269DB0u), &advanceWrapper);
     }
 }
 
