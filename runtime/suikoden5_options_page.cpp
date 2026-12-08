@@ -267,7 +267,8 @@ namespace
     // same length: the label, a gap, then the value right-aligned in a fixed width. The label then ends
     // where the game's labels end (x 210 from the label node) and the value starts at x 270, inside
     // the row's value box, whatever their lengths.
-    std::string rowText(Guest &g, uint32_t obj, int entry)
+    // shift: pixels the label moves right inside the text (the selected row, see drawPage).
+    std::string rowText(Guest &g, uint32_t obj, int entry, float shift = 0.0f)
     {
         std::string label = "Back", value;
         if (entry < int(settingsList().size()))
@@ -288,7 +289,8 @@ namespace
         // Padded on the left: the game drops trailing spaces before right-aligning (optpage-1497).
         if (int(value.size()) < valueWidth)
             value.insert(0, size_t(valueWidth - int(value.size())), ' ');
-        return label + std::string(size_t(gap), ' ') + value;
+        const int fewer = std::min(gap - 1, int(shift / float(advance) + 0.5f));
+        return label + std::string(size_t(gap - fewer), ' ') + value;
     }
 
     void bars(Guest &g, bool show);
@@ -337,11 +339,15 @@ namespace
         g.call(kRedraw);
         write32(rdram, helpSlot, savedHelp);
         write32(rdram, autoSlot, savedAuto);
-        // Labels stay where unselected labels are (the game moves the selected one right): the
-        // values are in the label texts and would move with it.
+        // The selected row's label box moves 30 px right, as on the game's screen (its label node
+        // at x -20, the others at -50; user report 2026-12-07). Our value is in the label's text,
+        // right-aligned in the text's width: the selected row's text is 30 px narrower, so the
+        // value stays in its box, and its gap 30 px shorter (3 characters of the 10 px font), so
+        // the label moves with its box.
+        constexpr float kShift = 30.0f;
         for (int row = 0; row < rows; ++row)
             if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
-                writeFloat(rdram, labelNode, -50.0f);
+                writeFloat(rdram, labelNode, g_page.top + row == g_page.cursor ? -50.0f + kShift : -50.0f);
         setText(g, text(rdram, 0), "PC Settings");
         for (int row = 0; row < rows; ++row)
         {
@@ -350,8 +356,9 @@ namespace
                 continue;
             const int entry = g_page.top + row;
             const bool back = entry >= int(settingsList().size());
-            writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
-            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry));
+            const float shift = entry == g_page.cursor && !back ? kShift : 0.0f;
+            writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth - shift);
+            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry, shift));
             g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
         }
         for (const int v : kValues)

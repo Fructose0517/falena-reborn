@@ -12590,3 +12590,13 @@ screen) shows it.
 
 Not changed: back from PC Settings every value text is white, the unselected ones too (already so
 in November, `optpage-1497`). Smoke test passed (`smoke-*-3750..3754`), unit tests pass.
+
+## PC Settings: the selected row moves right (2026-12-08, user request)
+
+The user: the selected row should move right as on the game's own Options screen. The game puts the
+selected row's label node at x -20 instead of -50 (the redraw 0x3D5FA0), which moves the label box
+and its text 30 px. Our page kept every label node at -50, because each option's value is in the
+label's own text (right-aligned to the text's width) and would have moved too. Now the selected
+row's node is at -20 as in the game; its text is 30 px narrower, so the value stays in its box, and
+the gap before the value 3 characters shorter (the font's advance is 10 px), so the label moves
+with its box (`opt-shift-3796`: an option row, "Quit game", and the game's screen after L1).
