@@ -34,8 +34,8 @@ void suikodenUpscaleSetFsr(bool on);
 bool suikodenColourOn();                    // runtime/suikoden5_colour.cpp
 void suikodenColourSet(bool on);
 int suikodenColourBlind();
-bool suikodenBottomShade();      // runtime/suikoden5_pgs.cpp
-void suikodenBottomShadeSet(bool on);
+int suikodenScreenShading();     // runtime/suikoden5_pgs.cpp
+void suikodenScreenShadingSet(int mode);
 void suikodenColourBlindSet(int mode);
 void suikodenAutoSaveSet(bool on);            // runtime/suikoden5_savestate.cpp
 bool &suikodenShowFps();                    // below (F3 and the menu)
@@ -139,7 +139,7 @@ namespace
         Prompts,
         Colours,
         ColourBlind,
-        BottomShade,
+        ScreenShading,
         AutoSave,
         Speech,
         SpeechRate,
@@ -275,8 +275,8 @@ namespace
                 item.current = suikodenColourOn() ? 1 : 0;
             else if (item.live == Live::ColourBlind)
                 item.current = suikodenColourBlind();
-            else if (item.live == Live::BottomShade)
-                item.current = suikodenBottomShade() ? 0 : 1;
+            else if (item.live == Live::ScreenShading)
+                item.current = suikodenScreenShading();
             else if (item.live == Live::Interpolation && suikodenFramegenGeometry())
                 item.current = suikodenFramegenEnabled() ? 1 : 0;
             else if (item.live == Live::BattleSpeed)
@@ -324,8 +324,8 @@ namespace
         case Live::ColourBlind:
             suikodenColourBlindSet(item.current);
             break;
-        case Live::BottomShade:
-            suikodenBottomShadeSet(item.current == 0);
+        case Live::ScreenShading:
+            suikodenScreenShadingSet(item.current);
             break;
         case Live::AutoSave:
             suikodenAutoSaveSet(item.current == 0);

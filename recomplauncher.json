@@ -275,15 +275,16 @@
       "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
     },
     {
-      "id": "bottomshade",
-      "label": "Bottom shading",
+      "id": "screenshading",
+      "label": "Screen shading",
       "group": "Graphics",
-      "help": "The original darkens the lower part of the screen in many places; Off leaves that layer out.",
+      "help": "The capital's maps shade the screen with a light from the top and a shade from the bottom. Original keeps the game's own gradients when HD textures are on; No dark layer leaves the shade out.",
       "choices": [
-        {"label": "On", "set": {"SUIKODEN_BOTTOM_SHADE": ""}},
-        {"label": "Off", "set": {"SUIKODEN_BOTTOM_SHADE": "0"}}
+        {"label": "HD", "set": {"SUIKODEN_SCREEN_SHADING": ""}},
+        {"label": "Original", "set": {"SUIKODEN_SCREEN_SHADING": "original"}},
+        {"label": "No dark layer", "set": {"SUIKODEN_SCREEN_SHADING": "0"}}
       ],
-      "defaults": {"SUIKODEN_BOTTOM_SHADE": ""}
+      "defaults": {"SUIKODEN_SCREEN_SHADING": ""}
     },
     {
       "id": "fps",

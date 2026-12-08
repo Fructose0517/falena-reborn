@@ -130,13 +130,13 @@
     "readme": "colour-blind modes",
     "launcher": {"id": "colourblind"}
   }},
-  {"name": "SUIKODEN_BOTTOM_SHADE", "tier": "player", "about": "The dark gradient field maps draw over the lower part of the screen; 0 leaves it out (DEVLOG \"Bottom shading\").", "setting": {
+  {"name": "SUIKODEN_SCREEN_SHADING", "tier": "player", "about": "The light and dark gradients the capital's maps draw over the screen: original keeps the game's own gradients with HD textures on (the pack's have a hard edge), 0 leaves the dark one out (DEVLOG \"Screen shading\").", "setting": {
     "group": "Graphics",
-    "label": "Bottom shading",
-    "choices": [["On", ""], ["Off", "0"]],
-    "live": "BottomShade",
-    "readme": "bottom shading",
-    "launcher": {"id": "bottomshade", "help": "The original darkens the lower part of the screen in many places; Off leaves that layer out."}
+    "label": "Screen shading",
+    "choices": [["HD", ""], ["Original", "original"], ["No dark layer", "0"]],
+    "live": "ScreenShading",
+    "readme": "screen shading",
+    "launcher": {"id": "screenshading", "help": "The capital's maps shade the screen with a light from the top and a shade from the bottom. Original keeps the game's own gradients when HD textures are on; No dark layer leaves the shade out."}
   }},
   {"name": "SUIKODEN_FPS60", "tier": "player", "about": "60 fps mode (DEVLOG \"60 fps: the frame interval\").", "setting": {
     "group": "Graphics",

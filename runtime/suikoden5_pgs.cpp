@@ -403,18 +403,23 @@ namespace
         return on;
     }
 
-    // Bottom shading (SUIKODEN_BOTTOM_SHADE=0, user request 2026-12-08; DEVLOG "Bottom shading"):
-    // field maps draw two camera-wide layers over the scene, a light from the top drawn additively
-    // (ALPHA 0x48: Cs*As + Cd) and a shade from the bottom drawn subtractively (ALPHA 0x42:
-    // Cd - Cs*As), both textured gradients (the palace hall: textures 0x2FC0 and 0x2FE0, alpha 0x40,
-    // drop-2FE0-*). Seen in the capital (the palace inside and out, a Sol-Falena bridge), not in
-    // Lordlake, on the world map or in battle (survey-*-3809..). With the option off, a textured draw that covers the screen (600 x 400 pixels or
-    // more) with the subtractive blend gets alpha 0: Cd - Cs*0 leaves the picture as it is. Fades are
-    // untextured, so they stay.
-    std::atomic<bool> g_bottomShadeOff{[] { const char *v = suikodenSwitch(suikoden_switch::BOTTOM_SHADE); return v && v[0] == '0'; }()};
+    // Screen shading (SUIKODEN_SCREEN_SHADING, user request 2026-12-08; DEVLOG "Screen shading"):
+    // the capital's maps (the palace inside and out, Sol-Falena) draw two camera-wide layers over
+    // the scene, a light from the top drawn additively (ALPHA 0x48: Cs*As + Cd) and a shade from the
+    // bottom drawn subtractively (ALPHA 0x42: Cd - Cs*As), both textured gradients (the palace hall:
+    // textures 0x2FC0 and 0x2FE0, alpha 0x40, drop-2FE0-*). Not in Lordlake, on the world map or in
+    // battle (survey-*). The HD pack redraws both gradients (kHdShadingFiles), with a hard edge in
+    // the light's alpha: the arc the user saw. Modes: 0 as drawn (the pack's gradients with HD
+    // textures on), 1 "original" (the game's own gradients, see suikodenPgsReplacement), 2 "0" (no
+    // shade: a textured draw that covers the screen, 600 x 400 pixels or more, with the subtractive
+    // blend gets alpha 0, Cd - Cs*0 leaving the picture as it is; fades are untextured and stay).
+    std::atomic<int> g_screenShading{[] {
+        const char *v = suikodenSwitch(suikoden_switch::SCREEN_SHADING);
+        return v && std::strcmp(v, "original") == 0 ? 1 : v && v[0] == '0' ? 2 : 0;
+    }()};
     void bottomShade(const void *&data, size_t size)
     {
-        if (!g_bottomShadeOff.load(std::memory_order_relaxed))
+        if (g_screenShading.load(std::memory_order_relaxed) != 2)
             return;
         // GS state across transfers (one GS worker thread sends them in order).
         static uint64_t alpha[2] = {0, 0}, prim = 0;
@@ -487,8 +492,8 @@ namespace
     }
 }
 
-bool suikodenBottomShade() { return !g_bottomShadeOff.load(std::memory_order_relaxed); }
-void suikodenBottomShadeSet(bool on) { g_bottomShadeOff.store(!on, std::memory_order_relaxed); }
+int suikodenScreenShading() { return g_screenShading.load(std::memory_order_relaxed); }
+void suikodenScreenShadingSet(int mode) { g_screenShading.store(mode >= 0 && mode <= 2 ? mode : 0, std::memory_order_relaxed); }
 
 namespace
 {
@@ -2637,6 +2642,15 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
     if ((psm == kPsmt8 || psm == kPsmt4) &&
         !hdClutHash(vram, g_suikodenPgsTexCbp, uint32_t(t.CPSM), g_suikodenPgsTexCsm, psm, key.clut))
         return {};
+    // Screen shading "Original": the pack's two shading gradients (the light from the top, the shade
+    // from the bottom; the capital's maps, every scene checked: hdtr-bridge, hdtrace-front,
+    // lay-hdon-shon) are not used.
+    static constexpr uint64_t kHdShadingFiles[2] = {0xfeb6b27d1ada0237ull, 0x422b0212ba62bb91ull};
+    if (g_screenShading.load(std::memory_order_relaxed) == 1 && (key.tex == kHdShadingFiles[0] || key.tex == kHdShadingFiles[1]))
+    {
+        markReplacedTex(desc.tex0.bits, false);
+        return {};
+    }
     ++g_hd.hashed;
     // Images belong to the device of the instance asking (the interpolation thread has its own).
     const bool second = t_hdVram != nullptr && g_interp.device2;

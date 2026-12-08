@@ -12603,12 +12603,11 @@ with its box (`opt-shift-3796`: an option row, "Quit game", and the game's scree
 The page's own value boxes on the last two rows hang from the label node too: on the selected row
 they are placed 30 px further left so they stay in line (`shade-row`).
 
-## Bottom shading (2026-12-08, user request)
+## Screen shading (2026-12-08, user request)
 
 The user: "the darkening layer at the bottom half of the screen", in the palace hall the floor darker
-below an arc (a screenshot with the line drawn); "maybe add an option to disable it". Not an HD
-texture (HD on and off look the same, `dark-hd1/0-*`), nor the rendering resolution (native 1x: the
-same mean brightness, `dark-ss1-3799`).
+below an arc (a screenshot with the line drawn); "maybe add an option to disable it". Not the
+rendering resolution the (native 1x: the same mean brightness, `dark-ss1-3799`).
 
 A log of camera-wide draws (the interpolation's packet list, then a filter giving one texture
 alpha 0, `drop-*`) found three in the hall:
@@ -12622,10 +12621,24 @@ Where they are (one second of each save, counted per second at 60 or 30 fps): th
 palace front 2 light and 1 shade layers per frame, a Sol-Falena bridge 1 and 1; Lordlake, the field
 near it, the title's Options screen and a battle none. So the capital's maps, inside and out.
 
-New player setting *Bottom shading* (`SUIKODEN_BOTTOM_SHADE`, Graphics; On by default, the original;
-live): with Off, a textured draw that covers the screen (600 x 400 pixels or more) with the
+First version: a setting *Bottom shading* (On, Off): with Off, a textured draw that covers the screen (600 x 400 pixels or more) with the
 subtractive blend 0x42 gets alpha 0 on its way to paraLLEl-GS (`bottomShade` in
 `runtime/suikoden5_pgs.cpp`; GS state across transfers: PRIM and ALPHA_1/2). Fades are untextured
 and stay. The light layer is kept: without it the upper half would lose its light, a larger change
 to the look. The CPU rasteriser (fallback) still draws the shade. Hall with Off: the lower floor
 lighter, the stairs and water on the right lit (`shade-on/off-*`).
+
+The user then: "It's drawn differently when not enabling HD. How come?" The first comparison
+(`dark-hd1/0-*`, then `hdcmp-*`) had loaded no HD pack in either run: `SUIKODEN_HD_TEXTURES=1` is
+not the On value (the empty default is), so both were HD off. With the pack really on (`hd2-on`, 29
+files loaded) and the shade isolated (shade on minus off, `lay-hd*-sh*`), the shade differs: the
+game's 64x64 PSMT8 gradient comes out in coarse steps and reaches higher, the pack's is smooth and
+lower with a ragged top. `SUIKODEN_HD_TRACE=1` names the files, the same two in the hall, the palace
+front and the Sol-Falena bridge (`hdtr-bridge`): `feb6b27d1ada0237` (the light) and
+`422b0212ba62bb91` (the shade), both 256x256 RGBA, white with the gradient in the alpha. The
+light's alpha drops sharply along a curve: that is the user's arc.
+
+The setting became *Screen shading* (`SUIKODEN_SCREEN_SHADING`, Graphics, live): HD (default, as
+before), Original (`original`: `suikodenPgsReplacement` refuses those two pack files, so the game's
+gradients are drawn while every other texture stays HD), No dark layer (`0`, the alpha-0 rule
+above).
