@@ -16,13 +16,14 @@
 //   SUIKODEN_LOAD_STATE=FILE   load FILE at the first clean point after boot
 //
 // Quick resume (DEVLOG "Quick resume"): closing the window saves the session to
-// %LOCALAPPDATA%\Falena-Reborn\resume.state (SUIKODEN_RESUME_FILE overrides; written to .tmp,
-// then renamed). At the next start the boot stops at its first clean point and the window asks
-// "Resume / Title screen" (runtime/suikoden5_resume.cpp). Experimental, off unless
-// SUIKODEN_RESUME=1 (environment or settings.ini; not in PC Settings): hidden for v0.1.0 (user
-// decision 2026-11-28, DEVLOG "Quick resume and auto-save hidden for v0.1.0"); the auto-save
-// below needs it too.
+// %LOCALAPPDATA%\Falena-Reborn\resume.state (resume-SLES_540.87.state for the European disc;
+// SUIKODEN_RESUME_FILE overrides; written to .tmp, then renamed). At the next start the boot stops
+// at its first clean point and the window asks "Resume / Title screen" (runtime/suikoden5_resume.cpp).
+// Experimental, off unless SUIKODEN_RESUME=1 (environment or settings.ini; not in PC Settings):
+// hidden for v0.1.0 (user decision 2026-11-28, DEVLOG "Quick resume and auto-save hidden for
+// v0.1.0"); the auto-save below needs it too.
 
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
@@ -221,7 +222,11 @@ namespace
             if (const char *v = suikodenSwitch(suikoden_switch::RESUME_FILE); v && v[0])
                 out->path = v;
             else if (const auto dir = suikodenDataDir(); !dir.empty())
-                out->path = (dir / "resume.state").string();
+                // The data folder is shared by every install on the PC: the European build keeps
+                // its own file, so neither region overwrites the other's state (DEVLOG "European
+                // disc (SLES-54087)").
+                out->path = (dir / (s5disc::kUs ? std::string("resume.state")
+                                                : std::string("resume-") + s5disc::kBootElf + ".state")).string();
             out->tmpPath = out->path.empty() ? std::string() : out->path + ".tmp";
             return out;
         }();
@@ -1327,7 +1332,7 @@ struct PS2StateAccess
     // a change. Off with the setting, in probes (quick resume off) and during the quit save.
     static void autoSavePoll(PS2Runtime &runtime, EeScheduler &scheduler)
     {
-        constexpr uint32_t kEventName = 0x00493E70u;
+        constexpr uint32_t kEventName = s5disc::A(0x00493E70u);
         constexpr uint64_t kSettle = 120u, kMinInterval = 1800u; // VBlanks
         Resume &r = resumeState();
         static uint64_t lastTick = ~0ull;

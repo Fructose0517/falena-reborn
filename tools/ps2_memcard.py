@@ -8,7 +8,7 @@ The runtime keeps the memory card as a host folder, mc0/<save directory>/<files>
     python tools/ps2_memcard.py list Mcd001.ps2
     python tools/ps2_memcard.py import Mcd001.ps2 private/game/mc0 [--all] [--overwrite]
 
-`import` copies Suikoden V saves (directories starting with BASLUS-21291) by default, `--all`
+`import` copies Suikoden V saves (directories starting with BASLUS-21291 or BESLES-54087) by default, `--all`
 every save; an existing save directory is left alone unless `--overwrite` (then it is moved to
 <name>.before-import-<time> first). File times come from the card's modification times, which the
 PS2 keeps in Japan time (UTC+9).
@@ -22,7 +22,8 @@ import sys
 from pathlib import Path
 
 MAGIC = b"Sony PS2 Memory Card Format "
-GAME_PREFIX = "BASLUS-21291"
+# Save directories of the US and the European disc; the game lists only its own region's saves.
+GAME_PREFIXES = ("BASLUS-21291", "BESLES-54087")
 DF_EXISTS = 0x8000
 DF_DIRECTORY = 0x0020
 DF_FILE = 0x0010
@@ -153,7 +154,7 @@ def import_card(path: Path, mc0: Path, everything: bool = False, overwrite: bool
     written = []
     mc0.mkdir(parents=True, exist_ok=True)
     for directory, files in card.saves():
-        if not everything and not directory.name.startswith(GAME_PREFIX):
+        if not everything and not directory.name.startswith(GAME_PREFIXES):
             continue
         if any(c in directory.name for c in '<>:"/\\|?*') or directory.name in ("", ".", ".."):
             print(f"skipped {directory.name!r}: not a usable folder name", file=sys.stderr)

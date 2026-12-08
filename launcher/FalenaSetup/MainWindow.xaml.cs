@@ -15,6 +15,7 @@ public partial class MainWindow : Window
     Grid[] pages = Array.Empty<Grid>();
     int page;
     string isoPath = "";
+    IsoCheck.Disc? checkedDisc; // the disc the last check accepted
     bool needsInstall;
     Process? setup;
     bool stopping;
@@ -41,6 +42,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        jpNoteText = JpNote.Text;
         pages = new[] { PageDisc, PageTools, PageOptions, PageBuild, PageReady };
         clock.Tick += (_, _) => UpdateBuildTimes();
         isoPath = Paths.SavedIso() ?? "";
@@ -110,6 +112,7 @@ public partial class MainWindow : Window
         if (index == 2)
         {
             ShowHdPack();
+            ShowJpVoices();
             if (CardBox.Text.Length == 0)
             {
                 // PCSX2's default card; ticked only when it is there.
@@ -216,7 +219,15 @@ public partial class MainWindow : Window
             return; // (the path changed meanwhile)
         ShowDisc(result.Ok, result.Headline, result.Ok ? $"{result.Size / 1e9:0.0} GB · {result.Detail}" : result.Detail);
         if (result.Ok)
+        {
             isoPath = path;
+            checkedDisc = result.Disc;
+            if (page == 4)
+            {
+                ReadyHd.Text = HdText();
+                ShowVoices();
+            }
+        }
         DiscContinue.IsEnabled = result.Ok;
         Shot(result.Ok ? "1-disc" : "1-disc-refused");
         if (auto != null && result.Ok)
@@ -473,9 +484,15 @@ public partial class MainWindow : Window
     bool OnlyIntegratedGpu => gpu?.Best is { Discrete: false };
 
     static bool HdInstalled => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any();
-    static string HdText() => HdInstalled
-        ? "Installed: used by Enhanced and Smooth."
+    string HdText() => !UsDisc ? UsOnly
+        : HdInstalled ? "Installed: used by Enhanced and Smooth."
         : "Not installed: the game shows its original textures.";
+
+    // The HD texture pack and the Japanese voices are made for the US disc: setup.ps1 skips them and
+    // the runtime does not load them with another disc, so they are not offered then. Before a disc
+    // is checked, the prepared one counts (Paths.BootElf).
+    bool UsDisc => (checkedDisc?.Boot ?? System.IO.Path.GetFileName(Paths.BootElf)) == "SLUS_212.91";
+    const string UsOnly = "Made for the US disc (SLUS-21291), so not available with the European disc.";
 
     // --- HD texture pack (tools/hd_pack.py, setup.ps1 -HdPack; DEVLOG "HD texture pack install") ---
     // The pack is not re-hosted: it comes from its author's link (hd-pack.json) or from an archive
@@ -484,6 +501,17 @@ public partial class MainWindow : Window
 
     void ShowHdPack()
     {
+        HdInstall.IsEnabled = UsDisc;
+        if (!UsDisc)
+        {
+            HdInstall.IsChecked = false;
+            HdInstall.Visibility = Visibility.Visible;
+            HdHeading.Visibility = Visibility.Collapsed;
+            HdSourceRow.Visibility = Visibility.Collapsed;
+            HdStatus.Margin = new Thickness(26, 6, 0, 0);
+            HdStatus.Text = UsOnly;
+            return;
+        }
         var pack = HdPack.Read();
         if (HdInstalled)
         {
@@ -539,7 +567,7 @@ public partial class MainWindow : Window
     // The -HdPack argument for setup.ps1, or null.
     string? HdPackArgument()
     {
-        if (HdInstalled || HdInstall.IsChecked != true)
+        if (!UsDisc || HdInstalled || HdInstall.IsChecked != true)
             return null;
         if (hdPackFile.Length > 0)
             return hdPackFile;
@@ -558,11 +586,21 @@ public partial class MainWindow : Window
         }
     }
 
+    string jpNoteText = "";
+
+    void ShowJpVoices()
+    {
+        JpVoices.IsEnabled = JpIsoBox.IsEnabled = JpBrowse.IsEnabled = UsDisc;
+        if (!UsDisc)
+            JpVoices.IsChecked = false;
+        JpNote.Text = UsDisc ? jpNoteText : UsOnly;
+    }
+
     // The -JapaneseIso argument for setup.ps1, or null.
     string? JapaneseIsoArgument()
     {
         var iso = JpIsoBox.Text.Trim().Trim('"');
-        return JpVoices.IsChecked == true && iso.Length > 0 ? iso : null;
+        return UsDisc && JpVoices.IsChecked == true && iso.Length > 0 ? iso : null;
     }
 
     // --- 4. Build ----------------------------------------------------------------------------------
@@ -994,6 +1032,12 @@ public partial class MainWindow : Window
 
     void ShowVoices(string? message = null)
     {
+        if (!UsDisc)
+        {
+            VoicesBuild.Visibility = VoicesSwitch.Visibility = Visibility.Collapsed;
+            ReadyVoices.Text = UsOnly;
+            return;
+        }
         VoicesBuild.Visibility = VoicesBuilt ? Visibility.Collapsed : Visibility.Visible;
         VoicesSwitch.Visibility = VoicesBuilt ? Visibility.Visible : Visibility.Collapsed;
         VoicesBuild.IsEnabled = VoicesSwitch.IsEnabled = !voicesBusy;

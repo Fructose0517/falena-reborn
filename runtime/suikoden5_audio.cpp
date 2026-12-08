@@ -17,6 +17,7 @@
 // underrun, samples dropped on overflow, the end of fast-forward) is bridged by a 2 ms
 // crossfade from the last sample played, instead of a step that is heard as a click.
 // SUIKODEN_AUDIO_OUT_DUMP=FILE writes what the device plays (raw 48 kHz stereo s16le).
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "raylib.h"
 
@@ -313,5 +314,5 @@ namespace
     }
 }
 
-PS2_REGISTER_GAME_OVERRIDE("Suikoden V (SLUS-21291) SPU2 host playback",
-                           "SLUS_212.91", 0x00100008u, 0u, &applyAudio)
+PS2_REGISTER_GAME_OVERRIDE(SUIKODEN_GAME_NAME " SPU2 host playback",
+                           s5disc::kBootElf, s5disc::A(0x00100008u), 0u, &applyAudio)

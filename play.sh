@@ -5,15 +5,27 @@ set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
 exe="$root/build/$platform-runtime/ps2xRuntime/FalenaReborn"
-elf="$root/private/game/SLUS_212.91"
 state="$root/.setup.json"
-if [[ ! -f "$state" || ! -x "$exe" || ! -f "$elf" ]]; then
+manifest="$root/private/game/disc-manifest.json"
+if [[ ! -f "$state" || ! -x "$exe" ]]; then
     echo "The game is not built yet: run ./setup.sh first." >&2
     exit 1
 fi
 iso="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("iso", ""))' "$state")"
 if [[ ! -f "$iso" ]]; then
     echo "Your disc image is no longer at $iso. Run ./setup.sh --iso with its new path." >&2
+    exit 1
+fi
+# The prepared disc's boot ELF (tools/discs.py; preparations before the EU disc have no "boot" and
+# are US). setup.sh already checked that the image is that disc, so no Python is needed here.
+boot="$(sed -n 's/^ *"boot": *"\([A-Z0-9_.]*\)".*/\1/p' "$manifest" 2>/dev/null | head -n 1)"
+case "$boot" in
+    SLUS_212.91|SLES_540.87) ;;
+    *) boot=SLUS_212.91 ;;
+esac
+elf="$root/private/game/$boot"
+if [[ ! -f "$elf" ]]; then
+    echo "The game is not built yet: run ./setup.sh first." >&2
     exit 1
 fi
 # The runtime reads the disc through the image, and the disc's own CD service (private/iop).

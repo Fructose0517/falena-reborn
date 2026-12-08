@@ -12,28 +12,24 @@ battle-walk-552; the loader 0x207AE0 reads bss at +0x14):
     +0x10 data size    +0x14 bss size   +0x18/+0x1C ctor table
     +0x20 name ("batle.ovl")
 
-Text follows the 0x40-byte header, then data, then bss. All overlays load at
-0x00A51600, the address of the main ELF's empty *.ovl sections. The ELF written
+Text follows the 0x40-byte header, then data, then bss. All overlays on a disc
+share the address of the main ELF's empty *.ovl sections. The ELF written
 here has .ovlhdr, .text (executable), .data and .bss sections at their load
 addresses, so Ghidra and PS2Recomp can analyse an overlay like the boot ELF.
 
-    python tools/overlays.py private/game/OVL private/overlays
+    python tools/overlays.py private/game/OVL private/overlays --manifest private/game/disc-manifest.json
 """
+import argparse
 import json
 import struct
-import sys
 from pathlib import Path
 
-LOAD_ADDRESS = 0x00A51600
-HEADER_SIZE = 0x40
+if __package__:
+    from .discs import Disc, US, read_manifest
+else:
+    from discs import Disc, US, read_manifest
 
-# Code the overlay header counts as data (DEVLOG "Duel overlay: its entry function sits in data"):
-# start, end (exclusive) per overlay name. Each span becomes its own executable section
-# (.text.d<N>) splitting .data, so PS2Recomp translates the Ghidra ranges there; it ignores
-# functions outside executable sections.
-CODE_IN_DATA = {
-    "ikki.ovl": [(0x00A89300, 0x00A895DC)],  # the duel's entry, the loader's first call
-}
+HEADER_SIZE = 0x40
 
 
 def lzss_decode(src: bytes, pos: int, size: int) -> bytes:
@@ -66,7 +62,7 @@ def lzss_decode(src: bytes, pos: int, size: int) -> bytes:
     return bytes(out)
 
 
-def unpack_rom(rom: bytes) -> tuple[bytes, dict]:
+def unpack_rom(rom: bytes, disc: Disc = US) -> tuple[bytes, dict]:
     if rom[0:4] != b"\0mor" or rom[8:12] != b"\0szl":
         raise ValueError("not an LZSS overlay ROM")
     usize, csize = struct.unpack_from("<II", rom, 0x0C)
@@ -80,8 +76,9 @@ def unpack_rom(rom: bytes) -> tuple[bytes, dict]:
     magic, ident, load, text, dat, bss, ctor0, ctor1 = struct.unpack_from("<4sIIIIIII", image, 0)
     if size != len(image):
         raise ValueError(f"image size {size:#x} != {len(image):#x}")
-    if magic != b"MWo3" or load != LOAD_ADDRESS:
-        raise ValueError(f"unexpected overlay header {magic!r} at {load:#x}")
+    if magic != b"MWo3" or load != disc.overlay_load:
+        raise ValueError(f"unexpected overlay header {magic!r} at {load:#x}; "
+                         f"{disc.serial} expects MWo3 at {disc.overlay_load:#x}")
     if HEADER_SIZE + text + dat > len(image):
         raise ValueError("overlay sections exceed the image")
     name = image[0x20:0x40].split(b"\0", 1)[0].decode("ascii")
@@ -91,10 +88,12 @@ def unpack_rom(rom: bytes) -> tuple[bytes, dict]:
     return image, info
 
 
-def build_elf(image: bytes, info: dict) -> bytes:
+def build_elf(image: bytes, info: dict, disc: Disc = US) -> bytes:
     load, text, dat, bss = info["load"], info["text"], info["data"], info["bss"]
     data_start = load + HEADER_SIZE + text
-    spans = sorted(CODE_IN_DATA.get(info["name"], []))
+    # PS2Recomp ignores functions outside executable sections (DEVLOG
+    # "Duel overlay: its entry function sits in data").
+    spans = sorted((start, end) for name, start, end in disc.code_in_data if name == info["name"])
     for start, end in spans:
         if not (data_start <= start < end <= data_start + dat) or start % 4 or end % 4:
             raise ValueError(f"{info['name']}: code span {start:#x}-{end:#x} not inside .data")
@@ -139,14 +138,20 @@ def build_elf(image: bytes, info: dict) -> bytes:
 
 
 def main() -> None:
-    source, dest = Path(sys.argv[1]), Path(sys.argv[2])
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("source", type=Path)
+    parser.add_argument("dest", type=Path)
+    parser.add_argument("--manifest", type=Path)
+    args = parser.parse_args()
+    source, dest = args.source, args.dest
+    disc = read_manifest(args.manifest)[0] if args.manifest else US
     dest.mkdir(parents=True, exist_ok=True)
     manifest = []
     for rom_path in sorted(source.glob("*.ROM")):
-        image, info = unpack_rom(rom_path.read_bytes())
+        image, info = unpack_rom(rom_path.read_bytes(), disc)
         stem = rom_path.stem.lower()
         (dest / f"{stem}.bin").write_bytes(image)
-        (dest / f"{stem}.elf").write_bytes(build_elf(image, info))
+        (dest / f"{stem}.elf").write_bytes(build_elf(image, info, disc))
         info["file"] = rom_path.name
         info["stem"] = stem
         manifest.append(info)

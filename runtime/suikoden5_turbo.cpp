@@ -16,6 +16,7 @@
 // answer while skipping. Sound is muted while either is active (the stream would run N times
 // too fast). Scripted probe input does not go through this filter.
 
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include <atomic>
 #include <algorithm>
@@ -189,12 +190,12 @@ bool suikodenFastForwarding()
 extern uint8_t *g_suikodenWatchRdram; // EE RAM, set by runtime/suikoden5_diagnostics.cpp
 namespace
 {
-    constexpr uint32_t kMainState = 0x6E9218u;
+    constexpr uint32_t kMainState = s5disc::A(0x6E9218u);
     constexpr uint32_t kStateTitle = 6u, kStateDebugMenu = 0xBu;
 
     // Mode byte (0x89A6D1) and sub-mode byte (0x89A6D8) the menu sets, and the main loop state
     // each mode runs as (its switch in state 0xB).
-    constexpr uint32_t kDebugMode = 0x89A6D1u, kDebugSub = 0x89A6D8u;
+    constexpr uint32_t kDebugMode = s5disc::A(0x89A6D1u), kDebugSub = s5disc::A(0x89A6D8u);
     uint32_t debugStateOfMode(int mode)
     {
         switch (mode)
@@ -217,7 +218,8 @@ namespace
         }
     }
 
-#ifdef FALENA_DEV
+#if defined(FALENA_DEV) && SUIKODEN_DISC_US
+    // The debug room translation tables are specific to the US disc.
     // English names in the MAP test (DEVLOG "Debug room: English map names"): its area and map names
     // are Shift-JIS, which the US build's debug font draws as Latin-1 letters. The menu formats each
     // line from a name pointer (word 0 of each area entry at 0x4ADBD0, word 1 of each map-list pair),
@@ -249,14 +251,11 @@ namespace
             std::memcpy(ram + p.word, &p.english, 4);
         std::fprintf(stderr, "[DEBUGROOM] map names in English (%zu names)\n", sizeof(kDebugRoomNamePointers) / sizeof(kDebugRoomNamePointers[0]));
     }
-#endif
-
     // Debug room labels and help in English (DEVLOG "Debug room: English labels",
     // tools/debugroom_strings.py): each listed Japanese string is overwritten in place, when its bytes
     // still hash to the original (another disc, a half-loaded overlay: left alone). The executable's
     // when the room opens; an overlay's whenever it is loaded (checked once per frame while the room is
     // in use: an overlay reloaded from the disc comes back in Japanese).
-#ifdef FALENA_DEV
     struct DebugRoomString
     {
         uint8_t overlay; // 0 = the executable, else the overlay id
@@ -307,9 +306,10 @@ namespace
     // Once per frame while the debug room is in use: the loaded overlay's strings, if still Japanese.
     void debugRoomOverlayStrings(uint8_t *ram)
     {
+        constexpr uint32_t kOverlayLoad = s5disc::A(0x00A51600u);
         uint32_t magic = 0, id = 0;
-        std::memcpy(&magic, ram + 0x00A51600u, 4);
-        std::memcpy(&id, ram + 0x00A51604u, 4);
+        std::memcpy(&magic, ram + kOverlayLoad, 4);
+        std::memcpy(&id, ram + kOverlayLoad + 4u, 4);
         if (magic != 0x336F574Du || id == 0u || id > 0xFFu) // "MWo3"
             return;
         for (const DebugRoomString &s : kDebugRoomStrings)
@@ -348,10 +348,12 @@ namespace
     // Switches the main loop from the title (state 6) to the debug menu or a test.
     void debugRoomSwitch(uint8_t *ram, int directMode, int directSub)
     {
+#if SUIKODEN_DISC_US
         debugRoomEnglishNames(ram);
         debugRoomEnglishStrings(ram, 0);
         debugRoomTownArea001(ram);
         g_debugRoomOpen = true;
+#endif
         if (directMode >= 0 && debugStateOfMode(directMode) != 0u)
         {
             const uint32_t target = debugStateOfMode(directMode);
@@ -377,8 +379,10 @@ namespace
             requested = true;
             std::fprintf(stderr, "[DEBUGROOM] requested (F8): opens at the title screen\n");
         }
+#if SUIKODEN_DISC_US
         if (g_debugRoomOpen && g_suikodenWatchRdram)
             debugRoomOverlayStrings(g_suikodenWatchRdram);
+#endif
         if (!requested || !g_suikodenWatchRdram)
             return;
         uint32_t state = 0;
