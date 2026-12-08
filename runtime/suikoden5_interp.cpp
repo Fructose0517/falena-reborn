@@ -106,6 +106,13 @@ namespace
         Packet p;
         p.size = n;
         uint64_t h = 0x1234567ull ^ n;
+        // Winding of the packet's first triangle that is not a sliver: a mirrored copy (the palace
+        // hall's floor reflects every pillar, drawn by look-alike packets) winds the other way.
+        // Without it in the signature, a pillar and a reflection paired when the game added or
+        // dropped one, and blended into a solid pillar between them with spikes (user, hall,
+        // user-eye2-hall frame 148, itest-h148-tint2).
+        int32_t vx[3] = {}, vy[3] = {};
+        int nv = 0, winding = 0, triangle = 0; // triangle: its index (strips alternate their winding)
         forEachTag(d, n, [&](uint64_t lo, uint64_t hi, uint32_t nreg, uint32_t flg, uint32_t nloop, const uint8_t *data, uint32_t) {
             h = mix(mix(h, lo), hi);
             if (flg != 0u)
@@ -116,7 +123,37 @@ namespace
                 if (reg == 0xEu)
                     h = mix(h, data[i * 16u + 8u]); // A+D register address
                 else if (isVertexReg(reg))
+                {
                     p.vertices = true;
+                    if (winding == 0)
+                    {
+                        uint64_t v;
+                        std::memcpy(&v, data + i * 16u, 8);
+                        const int32_t x = int32_t(v & 0xFFFFu), y = int32_t((v >> 32) & 0xFFFFu);
+                        if (nv < 3)
+                        {
+                            vx[nv] = x;
+                            vy[nv] = y;
+                            ++nv;
+                        }
+                        else
+                        {
+                            vx[0] = vx[1];
+                            vy[0] = vy[1];
+                            vx[1] = vx[2];
+                            vy[1] = vy[2];
+                            vx[2] = x;
+                            vy[2] = y;
+                        }
+                        if (nv == 3)
+                        {
+                            const int64_t cross = int64_t(vx[1] - vx[0]) * (vy[2] - vy[0]) - int64_t(vy[1] - vy[0]) * (vx[2] - vx[0]);
+                            if (std::llabs(cross) > int64_t(16 * 16) * 16) // over 8 square pixels
+                                winding = ((cross > 0) != (triangle % 2 == 1)) ? 1 : 2;
+                            ++triangle;
+                        }
+                    }
+                }
                 if (reg == 0x6u || reg == 0x7u || (reg == 0xEu && (data[i * 16u + 8u] == 0x06u || data[i * 16u + 8u] == 0x07u)))
                 {
                     uint64_t lo;
@@ -125,7 +162,7 @@ namespace
                 }
             }
         });
-        p.sig = h;
+        p.sig = mix(h, uint64_t(winding));
         return p;
     }
 
@@ -1129,9 +1166,9 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // the pillars' soft shadows (identical quads) blended halfway between two pillars and showed
     // as dark blobs that are in neither frame (user "flickering", itest-hall-one). blendable()
     // passes them (the quad moves as one, its texture coordinates do not change). So among the
-    // matched packets of each signature (groups of 2-32, same size), partners are reassigned by
-    // the smallest mean vertex distance, nearest pairs first. Only partners change hands: the
-    // set of A's packets used stays the same.
+    // matched packets of each signature (up to 32, same size), partners are reassigned by the
+    // smallest mean vertex distance, nearest pairs first, among their partners and A's unpaired
+    // packets of that signature.
     static const bool repairOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_REPAIR); return !(v && v[0] == '0'); }();
     if (repairOn && g_havePrev)
     {
@@ -1160,6 +1197,19 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             cy = count ? sy / count : 0.0;
             return count > 0;
         };
+        // A's vertex packets without a partner, by signature.
+        static std::vector<std::pair<uint64_t, uint32_t>> freeA;
+        freeA.clear();
+        {
+            std::vector<uint8_t> usedA(A.packets.size(), 0);
+            for (int32_t m : match)
+                if (m >= 0)
+                    usedA[size_t(m)] = 1;
+            for (size_t i = 0; i < A.packets.size(); ++i)
+                if (!usedA[i] && A.packets[i].vertices)
+                    freeA.emplace_back(A.packets[i].sig, uint32_t(i));
+            std::sort(freeA.begin(), freeA.end());
+        }
         struct Cand
         {
             double dist;
@@ -1173,55 +1223,66 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             while (g1 < bySig.size() && bySig[g1].first == bySig[g0].first)
                 ++g1;
             const size_t n = g1 - g0;
-            if (n >= 2u && n <= 32u)
+            // Candidates: the group's partners in A and A's unpaired packets of the same signature.
+            // When a look-alike comes into or leaves view, the drawing-order pairs shift by one, and
+            // the right partner of a piece is the one left without a partner (the palace hall's
+            // pillars blended halfway between two pillars, user-eye2-hall frame 148).
+            groupB.clear();
+            groupA.clear();
+            for (size_t k = g0; k < g1; ++k)
             {
-                groupB.clear();
-                groupA.clear();
-                for (size_t k = g0; k < g1; ++k)
+                groupB.push_back(bySig[k].second);
+                groupA.push_back(uint32_t(match[bySig[k].second]));
+            }
+            {
+                auto r = std::equal_range(freeA.begin(), freeA.end(), std::make_pair(bySig[g0].first, 0u),
+                                          [](const std::pair<uint64_t, uint32_t> &l, const std::pair<uint64_t, uint32_t> &r2) { return l.first < r2.first; });
+                for (auto it = r.first; it != r.second; ++it)
+                    groupA.push_back(it->second);
+            }
+            const size_t na = groupA.size();
+            bool sameSize = n <= 32u && na <= 48u && na >= 2u;
+            for (size_t k = 0; k < na && sameSize; ++k)
+                sameSize = A.packets[groupA[k]].size == B.packets[groupB[0]].size;
+            for (size_t k = 0; k < n && sameSize; ++k)
+                sameSize = B.packets[groupB[k]].size == B.packets[groupB[0]].size;
+            if (sameSize)
+            {
+                std::vector<double> bx(n), by(n), ax(na), ay(na);
+                bool ok = true;
+                for (size_t k = 0; k < n && ok; ++k)
+                    ok = centre(B, groupB[k], bx[k], by[k]);
+                for (size_t k = 0; k < na && ok; ++k)
+                    ok = centre(A, groupA[k], ax[k], ay[k]);
+                if (ok)
                 {
-                    groupB.push_back(bySig[k].second);
-                    groupA.push_back(uint32_t(match[bySig[k].second]));
-                }
-                bool sameSize = true;
-                for (size_t k = 0; k < n; ++k)
-                    sameSize = sameSize && A.packets[groupA[k]].size == B.packets[groupB[k]].size &&
-                               B.packets[groupB[k]].size == B.packets[groupB[0]].size;
-                if (sameSize)
-                {
-                    std::vector<double> bx(n), by(n), ax(n), ay(n);
-                    bool ok = true;
-                    for (size_t k = 0; k < n && ok; ++k)
-                        ok = centre(B, groupB[k], bx[k], by[k]) && centre(A, groupA[k], ax[k], ay[k]);
-                    if (ok)
+                    cands.clear();
+                    for (size_t p = 0; p < n; ++p)
+                        for (size_t q = 0; q < na; ++q)
+                            cands.push_back({std::hypot(bx[p] - ax[q], by[p] - ay[q]), uint32_t(p), uint32_t(q)});
+                    std::sort(cands.begin(), cands.end(), [](const Cand &l, const Cand &r) { return l.dist < r.dist; });
+                    std::vector<uint8_t> bDone(n, 0), aDone(na, 0);
+                    std::vector<uint32_t> pick(n, 0);
+                    double before = 0.0, after = 0.0;
+                    for (const Cand &c : cands)
                     {
-                        cands.clear();
-                        for (size_t p = 0; p < n; ++p)
-                            for (size_t q = 0; q < n; ++q)
-                                cands.push_back({std::hypot(bx[p] - ax[q], by[p] - ay[q]), uint32_t(p), uint32_t(q)});
-                        std::sort(cands.begin(), cands.end(), [](const Cand &l, const Cand &r) { return l.dist < r.dist; });
-                        std::vector<uint8_t> bDone(n, 0), aDone(n, 0);
-                        std::vector<uint32_t> pick(n, 0);
-                        double before = 0.0, after = 0.0;
-                        for (const Cand &c : cands)
-                        {
-                            if (bDone[c.b] || aDone[c.a])
-                                continue;
-                            bDone[c.b] = aDone[c.a] = 1;
-                            pick[c.b] = c.a;
-                            after += c.dist;
-                        }
-                        for (size_t k = 0; k < n; ++k)
-                            before += std::hypot(bx[k] - ax[k], by[k] - ay[k]);
-                        // Only a clear gain (at least half the group's total distance): a row of
-                        // equal pieces moving fast keeps the drawing-order pairs.
-                        if (after * 2.0 < before)
-                            for (size_t k = 0; k < n; ++k)
-                                if (pick[k] != k)
-                                {
-                                    match[groupB[k]] = int32_t(groupA[pick[k]]);
-                                    ++s.repaired;
-                                }
+                        if (bDone[c.b] || aDone[c.a])
+                            continue;
+                        bDone[c.b] = aDone[c.a] = 1;
+                        pick[c.b] = c.a;
+                        after += c.dist;
                     }
+                    for (size_t k = 0; k < n; ++k)
+                        before += std::hypot(bx[k] - ax[k], by[k] - ay[k]);
+                    // Only a clear gain (at least half the group's total distance): a row of equal
+                    // pieces moving fast keeps the drawing-order pairs.
+                    if (after * 2.0 < before)
+                        for (size_t k = 0; k < n; ++k)
+                            if (pick[k] != k)
+                            {
+                                match[groupB[k]] = int32_t(groupA[pick[k]]);
+                                ++s.repaired;
+                            }
                 }
             }
             g0 = g1;

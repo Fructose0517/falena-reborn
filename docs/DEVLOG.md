@@ -12501,3 +12501,27 @@ frame: one scroll step apart, no fault); no artefact at the switch. Smoke test p
 Menu (user): the gold highlight of the selected row is missing only the first time the Options
 screen is opened after starting the game (from the field menu: `opt-fieldmenu2`, `opt-field-*`, with
 any settings; the new-game Options screen of `pre-boat` shows it). Not looked into yet.
+
+### Frame interpolation: the hall's pillars and their reflections (2026-12-08)
+
+With interpolation running in the hall ("works in the hall now, glitches are still there too"), the
+remaining glitch of the second hall save (`user-eye2-hall` frame 148, 3.3%): whole pillars drawn
+halfway between a pillar and its reflection, with spikes. The floor reflects every pillar with
+look-alike packets (same signature), and when the game added or dropped one, the drawing-order
+alignment slid by one: a pillar blended with a reflection (`itest-h148-tint2`: the wrong pillars are
+blended packets, not guessed ones).
+
+- **Winding in the signature** (`describe`): the first triangle over 8 square pixels, its winding
+  taken as for a strip (every second triangle reversed). A mirrored copy winds the other way, so a
+  reflection no longer matches a pillar. Frame 148: 26.85 -> 34.70 dB, 3.33% -> 0.12%, the pillars
+  in place (`itest-h148-wind`).
+- **Re-pairing also takes A's unpaired look-alikes** as candidates (when a look-alike comes into or
+  leaves view, the right partner is the one left without one); groups of 1-32, up to 48
+  candidates, same size, still only on a clear gain.
+
+Series (`itest-*-wind`, mean PSNR / artefact share): hall saves 40.69 / 0.053%, 39.88 / 0.088% (was
+37.84 / 0.27%), 40.24 / 0.068%; Lordlake 51.09 / 0.004%, user save 43.85 / 0.008%; Sol-Falena 38.21 /
+0.14%. Left: a spike near a pillar cut at the screen edge (`hall2` frame 104), and in Sol-Falena
+frame 708 a water layer not taken as scrolling. Play counts were not comparable this time (another
+application at full CPU: the same build 41-70 in-between pictures per 2 s in the hall). Pairing
+~5 ms in the hall. Smoke test passed (`smoke-*-3738..3742`), unit tests pass.
