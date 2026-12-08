@@ -12733,3 +12733,5 @@ Series (`itest-*-w3`): hall saves 39.75 / 0.059%, 42.24 / 0.050%, 39.24 / 0.088%
 202 38.15 / 0.042%, worst 0.58% (2.97% before the layer rule). Play: hall 99 in-between pictures and
 12 frames without per 2 s, pairing 5.9 ms; Lordlake 110 and 3, 3.5 ms. Smoke test passed, unit
 tests pass.
+
+The user walked the bridge again from the save (`probe-3940`): "Water looks fine now".
