@@ -677,6 +677,53 @@ namespace
             drawPage(g);
     }
 
+    // The selected row's gold highlight: two sprites of the image "choice" (0xA49074, 0xA49078;
+    // 0x3D47C0 makes them, the list's redraw 0x3D5FA0 moves them to the cursor row). The first
+    // time the Options screen opens after the game starts, they show nothing (user 2026-12-07,
+    // "only the 1st time the menu is opened after launching"; opt-field-*, opt-cursor): the other
+    // sprites of the screen, made the same way from the same texture handle, show. Made again
+    // once the screen reaches its list, they show; once per screen (a new screen makes new ones).
+    uint32_t g_highlightMade = 0; // the highlight sprite made last (a new screen has another)
+    bool newScreen(Guest &g) { const uint32_t a = read32(g.rdram, 0x00A49074u); return a && a != g_highlightMade; }
+    // The cursor is kept from the last Options screen: after the new game's screen it was on
+    // "Start game" (row 9), which the in-game screen (9 rows) does not have, and the highlight stood
+    // on an empty row (opt-fix). Such a cursor starts on the first row.
+    void clampCursor(Guest &g)
+    {
+        const uint32_t cursorAt = getRegU32(g.ctx, 28) + 0x474Cu;
+        if (read32(g.rdram, cursorAt) >= uint32_t(rowCount(g)))
+            write32(g.rdram, cursorAt, 0u); // tagTitle's redraw follows (a new screen is untagged)
+    }
+    void refreshHighlight(Guest &g)
+    {
+        constexpr uint32_t kChoiceA = 0x00A49074u, kChoiceB = 0x00A49078u, kChoiceName = 0x006E2578u;
+        const uint32_t oldA = read32(g.rdram, kChoiceA), oldB = read32(g.rdram, kChoiceB);
+        if (!oldA || !oldB || oldA == g_highlightMade)
+            return;
+        for (uint32_t i = 0; i < 0x15u; ++i)
+            if (const uint32_t n = read32(g.rdram, kWidgets + (0x42u + i) * 4u))
+            {
+                g.call(kDetachSprite, n, oldA);
+                g.call(kDetachSprite, n, oldB);
+            }
+        const uint32_t texture = g.call(kTextureHandle, 0u);
+        const uint32_t a = g.callF(kNewSprite, 250.0f, 32.0f, texture, kChoiceName, 0u, 2u);
+        g.call(kShowSprite, a, 1u);
+        g.call(kSpriteRect, a, 0u, 0u, 0x2Cu, 0x20u);
+        const uint32_t b = g.callF(kNewSprite, 20.0f, 32.0f, texture, kChoiceName, 0u, 2u);
+        g.call(kShowSprite, b, 1u);
+        g.call(kSpriteRect, b, 0x2Cu, 0u, 0x14u, 0x20u);
+        writeFloat(g.rdram, b + 0x6Cu, 250.0f);
+        write32(g.rdram, kChoiceA, a);
+        write32(g.rdram, kChoiceB, b);
+        g.call(kFreeSprite, oldA);
+        g.call(kFreeSprite, oldB);
+        g.call(kRedraw);
+        g_highlightMade = a;
+        if (logOn())
+            std::fprintf(stderr, "[OPTIONS] highlight made again (%08x %08x -> %08x %08x)\n", oldA, oldB, a, b);
+    }
+
     void optionsTask(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         Guest g{rdram, ctx, runtime};
@@ -707,8 +754,15 @@ namespace
             return;
         }
         g_original(rdram, ctx, runtime);
+        // The game shows the first help line asked for in a frame (drawPage), so the cursor is put
+        // right before the hint is added, and the highlight made again after.
+        const bool fresh = read32(rdram, kState) == 2u && newScreen(g);
+        if (fresh)
+            clampCursor(g);
         if (read32(rdram, kState) == 2u && !g_page.tagged)
             tagTitle(g);
+        if (fresh)
+            refreshHighlight(g);
     }
 }
 

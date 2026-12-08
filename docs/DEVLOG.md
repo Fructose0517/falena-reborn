@@ -12525,3 +12525,32 @@ Series (`itest-*-wind`, mean PSNR / artefact share): hall saves 40.69 / 0.053%, 
 frame 708 a water layer not taken as scrolling. Play counts were not comparable this time (another
 application at full CPU: the same build 41-70 in-between pictures per 2 s in the hall). Pairing
 ~5 ms in the hall. Smoke test passed (`smoke-*-3738..3742`), unit tests pass.
+
+## Options screen: the highlight on the first opening (2026-12-08, user report)
+
+The user: on the in-game Options screen (Select menu > Options) the selected row is not highlighted
+and its label does not move right as on the game's own screen; "only the 1st time the menu is
+opened after launching the game" (video `Enregistrement 2026-12-07 111829`). Every probe starts
+the game afresh, so every probe opened it a first time: no gold bar with any settings, 30 or 60 fps,
+HD textures off, 4:3 (`opt-field-*`); the new-game Options screen of `pre-boat` (a save made on the
+screen) shows it.
+
+- The highlight is two sprites of the image named "choice" (`0xA49074`, `0xA49078`), made by the
+  screen's build (0x3D47C0, `0x2280C0` with the name at 0x6E2578) and moved to the cursor row by the
+  list's redraw (0x3D5FA0, which also puts the selected label at x -20 instead of -50: the shift).
+  They exist on the first opening (non-zero, `opt-twice2` EE watch) but show nothing, while the
+  screen's other sprites, made the same way from the same texture handle ("bg02" and others), show.
+  Why "choice" is not ready the first time was not traced.
+- Fix (`runtime/suikoden5_options_page.cpp`, `refreshHighlight`): when a new screen reaches its
+  list, the two sprites are made again as the build makes them, the old ones freed, and the redraw
+  places them: the gold bar and the label shift on the first opening, on the game's list and on
+  PC Settings (`opt-fix4`).
+- With the highlight visible, a second quirk showed: the cursor is kept from the last Options
+  screen, so after the new game's screen it stood on "Start game" (row 9), which the in-game screen
+  (9 rows) does not have: the bar stood on an empty row and the help read "Begin the game."
+  (`opt-cursor`, `opt-fix`). Such a cursor now starts on the first row.
+- The game shows the first help line asked for in a frame, so the order is: the cursor, then the
+  "R1: PC Settings" hint (its redraw), then the highlight.
+
+Not changed: back from PC Settings every value text is white, the unselected ones too (already so
+in November, `optpage-1497`). Smoke test passed (`smoke-*-3750..3754`), unit tests pass.
