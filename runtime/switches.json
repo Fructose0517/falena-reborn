@@ -130,6 +130,14 @@
     "readme": "colour-blind modes",
     "launcher": {"id": "colourblind"}
   }},
+  {"name": "SUIKODEN_BOTTOM_SHADE", "tier": "player", "about": "The dark gradient field maps draw over the lower part of the screen; 0 leaves it out (DEVLOG \"Bottom shading\").", "setting": {
+    "group": "Graphics",
+    "label": "Bottom shading",
+    "choices": [["On", ""], ["Off", "0"]],
+    "live": "BottomShade",
+    "readme": "bottom shading",
+    "launcher": {"id": "bottomshade", "help": "The original darkens the lower part of the screen in many places; Off leaves that layer out."}
+  }},
   {"name": "SUIKODEN_FPS60", "tier": "player", "about": "60 fps mode (DEVLOG \"60 fps: the frame interval\").", "setting": {
     "group": "Graphics",
     "label": "Frame rate",

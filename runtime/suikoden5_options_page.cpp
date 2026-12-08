@@ -293,6 +293,9 @@ namespace
         return label + std::string(size_t(gap - fewer), ' ') + value;
     }
 
+    // The value boxes the page builds on rows 8 and 9 (see rowBox).
+    std::array<std::array<uint32_t, 3>, 2> g_rowBoxes{};
+    constexpr float kRowBoxX[3] = {300.0f, 320.0f, 620.0f}; // the three pieces' x on the label node
     void bars(Guest &g, bool show);
     void rowBox(Guest &g, int which, bool create);
     void extraBoxes(Guest &g, int rows, bool hide);
@@ -368,6 +371,14 @@ namespace
         rowBox(g, 0, g_page.top + 8 < int(settingsList().size()));
         if (rows == 10)
             rowBox(g, 1, g_page.top + 9 < int(settingsList().size()));
+        // Those boxes hang from the label node: on the selected row they go back by the shift.
+        for (int which = 0; which < 2; ++which)
+        {
+            const float back = g_page.top + 8 + which == g_page.cursor ? kShift : 0.0f;
+            for (size_t i = 0; i < 3; ++i)
+                if (const uint32_t sprite = g_rowBoxes[which][i])
+                    writeFloat(rdram, sprite + 0x6Cu, kRowBoxX[i] - back);
+        }
         extraBoxes(g, rows, true);
     }
 
@@ -399,7 +410,6 @@ namespace
     constexpr uint32_t kFreeSprite = 0x00228180u, kAttachSprite = 0x00263D50u, kDetachSprite = 0x00263DA0u;
     constexpr uint32_t kValueBoxName = 0x006E2560u;
     // Rows 8 and 9 (the game's "Start game" row: with the list scrolling it can show an option).
-    std::array<std::array<uint32_t, 3>, 2> g_rowBoxes{};
     void rowBox(Guest &g, int which, bool create)
     {
         std::array<uint32_t, 3> &box = g_rowBoxes[size_t(which)];
@@ -420,7 +430,7 @@ namespace
             return;
         }
         struct Piece { float width; uint32_t u, w; float x; };
-        constexpr Piece pieces[3] = {{20.0f, 0x00u, 0x14u, 300.0f}, {300.0f, 0x14u, 0x32u, 320.0f}, {20.0f, 0x6Cu, 0x14u, 620.0f}};
+        constexpr Piece pieces[3] = {{20.0f, 0x00u, 0x14u, kRowBoxX[0]}, {300.0f, 0x14u, 0x32u, kRowBoxX[1]}, {20.0f, 0x6Cu, 0x14u, kRowBoxX[2]}};
         for (size_t i = 0; i < 3; ++i)
         {
             const uint32_t texture = g.call(kTextureHandle, 0u);

@@ -15,6 +15,7 @@ inline constexpr Switch BATTLE_HINT{"SUIKODEN_BATTLE_HINT", Tier::Debug};
 inline constexpr Switch BATTLE_SPEED{"SUIKODEN_BATTLE_SPEED", Tier::Player};
 inline constexpr Switch BATTLE_UI_LOG{"SUIKODEN_BATTLE_UI_LOG", Tier::Debug};
 inline constexpr Switch BATTLE_UI_TRACE{"SUIKODEN_BATTLE_UI_TRACE", Tier::Debug};
+inline constexpr Switch BOTTOM_SHADE{"SUIKODEN_BOTTOM_SHADE", Tier::Player};
 inline constexpr Switch BUTTON_PROMPTS{"SUIKODEN_BUTTON_PROMPTS", Tier::Player};
 inline constexpr Switch CD_LOG{"SUIKODEN_CD_LOG", Tier::Debug};
 inline constexpr Switch COLOURS{"SUIKODEN_COLOURS", Tier::Player};

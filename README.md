@@ -55,6 +55,8 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   voice (PC Settings > Read dialogue aloud).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
+- **Bottom shading** can be turned off: the dark gradient the capital's maps (the palace, Sol-Falena)
+  draw over the lower part of the screen.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
 - **Controller and keyboard**, with button prompts matching your device.
@@ -195,7 +197,7 @@ stop while another window is active), window mode and size, aspect ratio, upscal
 (Original, Enhanced or Smooth, the setup window's presets: it sets aspect ratio, rendering resolution,
 HD textures and frame rate together, and shows Custom when you change one of them yourself),
 rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
-(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, the voice language, reading unvoiced dialogue aloud and the speech speed.
+(protanopia, deuteranopia, tritanopia), bottom shading, frame rate, frame interpolation, the voice language, reading unvoiced dialogue aloud and the speech speed.
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
 brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.

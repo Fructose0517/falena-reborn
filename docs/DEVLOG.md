@@ -12600,3 +12600,32 @@ label's own text (right-aligned to the text's width) and would have moved too. N
 row's node is at -20 as in the game; its text is 30 px narrower, so the value stays in its box, and
 the gap before the value 3 characters shorter (the font's advance is 10 px), so the label moves
 with its box (`opt-shift-3796`: an option row, "Quit game", and the game's screen after L1).
+The page's own value boxes on the last two rows hang from the label node too: on the selected row
+they are placed 30 px further left so they stay in line (`shade-row`).
+
+## Bottom shading (2026-12-08, user request)
+
+The user: "the darkening layer at the bottom half of the screen", in the palace hall the floor darker
+below an arc (a screenshot with the line drawn); "maybe add an option to disable it". Not an HD
+texture (HD on and off look the same, `dark-hd1/0-*`), nor the rendering resolution (native 1x: the
+same mean brightness, `dark-ss1-3799`).
+
+A log of camera-wide draws (the interpolation's packet list, then a filter giving one texture
+alpha 0, `drop-*`) found three in the hall:
+- texture 0x3E00, alpha 0x18: the floor reflection;
+- texture 0x2FC0, ALPHA 0x48 (Cs*As + Cd), colour 0x80 0x80 0x80, alpha 0x40, 12 vertices over the
+  whole screen: a light from the top, whose lower edge is the user's arc;
+- texture 0x2FE0, ALPHA 0x42 (Cd - Cs*As), colour 0x80 0x64 0x55 (warm), alpha 0x40: a shade from the
+  bottom (without it the lower right of the hall goes from grey level 82 to 102).
+
+Where they are (one second of each save, counted per second at 60 or 30 fps): the palace hall and the
+palace front 2 light and 1 shade layers per frame, a Sol-Falena bridge 1 and 1; Lordlake, the field
+near it, the title's Options screen and a battle none. So the capital's maps, inside and out.
+
+New player setting *Bottom shading* (`SUIKODEN_BOTTOM_SHADE`, Graphics; On by default, the original;
+live): with Off, a textured draw that covers the screen (600 x 400 pixels or more) with the
+subtractive blend 0x42 gets alpha 0 on its way to paraLLEl-GS (`bottomShade` in
+`runtime/suikoden5_pgs.cpp`; GS state across transfers: PRIM and ALPHA_1/2). Fades are untextured
+and stay. The light layer is kept: without it the upper half would lose its light, a larger change
+to the look. The CPU rasteriser (fallback) still draws the shade. Hall with Off: the lower floor
+lighter, the stairs and water on the right lit (`shade-on/off-*`).

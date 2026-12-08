@@ -275,6 +275,17 @@
       "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
     },
     {
+      "id": "bottomshade",
+      "label": "Bottom shading",
+      "group": "Graphics",
+      "help": "The original darkens the lower part of the screen in many places; Off leaves that layer out.",
+      "choices": [
+        {"label": "On", "set": {"SUIKODEN_BOTTOM_SHADE": ""}},
+        {"label": "Off", "set": {"SUIKODEN_BOTTOM_SHADE": "0"}}
+      ],
+      "defaults": {"SUIKODEN_BOTTOM_SHADE": ""}
+    },
+    {
       "id": "fps",
       "label": "Frame rate",
       "group": "Graphics",

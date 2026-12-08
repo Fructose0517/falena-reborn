@@ -403,8 +403,98 @@ namespace
         return on;
     }
 
+    // Bottom shading (SUIKODEN_BOTTOM_SHADE=0, user request 2026-12-08; DEVLOG "Bottom shading"):
+    // field maps draw two camera-wide layers over the scene, a light from the top drawn additively
+    // (ALPHA 0x48: Cs*As + Cd) and a shade from the bottom drawn subtractively (ALPHA 0x42:
+    // Cd - Cs*As), both textured gradients (the palace hall: textures 0x2FC0 and 0x2FE0, alpha 0x40,
+    // drop-2FE0-*). Seen in the capital (the palace inside and out, a Sol-Falena bridge), not in
+    // Lordlake, on the world map or in battle (survey-*-3809..). With the option off, a textured draw that covers the screen (600 x 400 pixels or
+    // more) with the subtractive blend gets alpha 0: Cd - Cs*0 leaves the picture as it is. Fades are
+    // untextured, so they stay.
+    std::atomic<bool> g_bottomShadeOff{[] { const char *v = suikodenSwitch(suikoden_switch::BOTTOM_SHADE); return v && v[0] == '0'; }()};
+    void bottomShade(const void *&data, size_t size)
+    {
+        if (!g_bottomShadeOff.load(std::memory_order_relaxed))
+            return;
+        // GS state across transfers (one GS worker thread sends them in order).
+        static uint64_t alpha[2] = {0, 0}, prim = 0;
+        static thread_local std::vector<uint8_t> copy;
+        const uint8_t *in = static_cast<const uint8_t *>(data);
+        bool copied = false;
+        size_t off = 0;
+        while (off + 16 <= size)
+        {
+            uint64_t lo, hi;
+            std::memcpy(&lo, in + off, 8);
+            std::memcpy(&hi, in + off + 8, 8);
+            off += 16;
+            const uint32_t nloop = uint32_t(lo & 0x7FFFu), flg = uint32_t((lo >> 58) & 3u);
+            uint32_t nreg = uint32_t((lo >> 60) & 0xFu);
+            if (nreg == 0)
+                nreg = 16;
+            const size_t bytes = flg == 0 ? size_t(nloop) * nreg * 16 : flg == 1 ? ((size_t(nloop) * nreg + 1) / 2) * 16 : size_t(nloop) * 16;
+            if (off + bytes > size)
+                break;
+            if (flg == 0)
+            {
+                if ((lo >> 46) & 1u)
+                    prim = (lo >> 47) & 0x7FFu;
+                int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+                bool colours = false;
+                for (uint32_t i = 0; i < nloop * nreg; ++i)
+                {
+                    const uint32_t reg = uint32_t((hi >> (4u * (i % nreg))) & 0xFu);
+                    const uint8_t *q = in + off + i * 16u;
+                    uint64_t v;
+                    std::memcpy(&v, q, 8);
+                    if (reg == 0xEu)
+                    {
+                        if (q[8] == 0x00u)
+                            prim = v & 0x7FFu;
+                        else if (q[8] == 0x42u || q[8] == 0x43u)
+                            alpha[q[8] - 0x42u] = v;
+                    }
+                    else if (reg == 0x1u)
+                        colours = true;
+                    else if (reg == 0x4u || reg == 0x5u)
+                    {
+                        const int32_t x = int32_t(v & 0xFFFFu), y = int32_t((v >> 32) & 0xFFFFu);
+                        x0 = std::min(x0, x);
+                        y0 = std::min(y0, y);
+                        x1 = std::max(x1, x);
+                        y1 = std::max(y1, y);
+                    }
+                }
+                const uint32_t type = uint32_t(prim & 7u);
+                const bool textured = (prim >> 4) & 1u, blended = (prim >> 6) & 1u;
+                const uint64_t a = alpha[(prim >> 9) & 1u] & 0xFFu;
+                if (colours && textured && blended && type >= 3u && type <= 6u && a == 0x42u && x1 - x0 >= 600 * 16 && y1 - y0 >= 400 * 16)
+                {
+                    if (!copied)
+                    {
+                        copy.assign(in, in + size);
+                        copied = true;
+                    }
+                    for (uint32_t i = 0; i < nloop * nreg; ++i)
+                        if (((hi >> (4u * (i % nreg))) & 0xFu) == 0x1u)
+                            copy[off + i * 16u + 12u] = 0;
+                }
+            }
+            off += bytes;
+        }
+        if (copied)
+            data = copy.data();
+    }
+}
+
+bool suikodenBottomShade() { return !g_bottomShadeOff.load(std::memory_order_relaxed); }
+void suikodenBottomShadeSet(bool on) { g_bottomShadeOff.store(!on, std::memory_order_relaxed); }
+
+namespace
+{
     void send(Pgs &p, const void *data, size_t size)
     {
+        bottomShade(data, size);
         if (p.rec)
         {
             const uint8_t head[2] = {uint8_t(ParallelGS::GSDumpPacketType::Transfer), 3};
