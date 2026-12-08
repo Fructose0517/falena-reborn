@@ -1,0 +1,154 @@
+# US address, kind, and the generated rewrite or binding it supports.
+0x00247664 code 60 fps field walk factor
+0x001B8820 code Widescreen projection store
+0x00256E08 code Widescreen FMV delay slot
+0x002280C0 code Widescreen FMV call target
+0x0026515C code Widescreen mirror camera return address
+0x00265EE8 code Widescreen mirror quad
+0x002C17FC code CRI indirect call
+0x002C1804 code CRI indirect call return address
+0x002388D4 code Fade restart store
+0x001F27A0 code sceSifInitRpc runtime binding
+0x00265EEC code Widescreen mirror quad matrix base register
+0x00799348 data Fade restart level
+0x00799358 data Fade restart step
+
+# Runtime bindings
+0x00100008 code audio: ELF entry (also host call return marker)
+0x00263E00 code battle hint: kAttachText
+0x00263D50 code battle hint: kAttachSprite
+0x00234EA0 code battle hint: kSetText
+0x00AA3A10 code overlay=batle battle hint: kMenuController
+0x00A58CD0 code overlay=batle battle hint: kNewWindow
+0x00A59730 code overlay=batle battle hint: kTemplate
+0x00A59290 code overlay=batle battle hint: kAddSprites
+0x00A598A0 code overlay=batle battle hint: kSetupFirst
+0x00A5A2A0 code overlay=batle battle hint: kTextTemplate
+0x00A59580 code overlay=batle battle hint: kAddText
+0x00A5BE60 code overlay=batle battle hint: kRowEnabled
+0x00A59020 code overlay=batle battle hint: kSlide
+0x00AE18A0 data overlay=batle battle hint: kRowTextDescriptor
+0x00A5B100 code overlay=batle battle hint: kDestroy
+0x00A5B050 code overlay=batle battle hint: kUpdate
+0x00A5B420 code overlay=batle battle hint: kSlideIn
+0x00A5B5D0 code overlay=batle battle hint: kSlideOut
+0x00235AE0 code battle hint: kClearText
+0x00AE1300 data overlay=batle battle hint: kNameTextDescriptor
+0x00A59720 code overlay=batle battle hint: kTemplateList
+0x00A59600 code overlay=batle battle hint: kAddTextLeft
+0x001FB8E0 code diagnostics: Open
+0x001FBA08 code diagnostics: Mkdir
+0x001FBA40 code diagnostics: Close
+0x001FBB00 code diagnostics: Seek
+0x001FBC90 code diagnostics: Read
+0x001FBDA8 code diagnostics: Write
+0x001FBF20 code diagnostics: Sync
+0x001FC040 code diagnostics: GetInfo
+0x001FC230 code diagnostics: GetDir
+0x001FC410 code diagnostics: Chdir
+0x001FC620 code diagnostics: Delete
+0x001FC740 code diagnostics: Flush
+0x001FC800 code diagnostics: SetFileInfo
+0x001FC9D0 code diagnostics: Rename
+0x003D4200 code options page: kOptionsTask
+0x006E9A34 data options page: kState
+0x0089A48A data options page: kPadPressed
+0x00A48FA0 data options page: kWidgets
+0x00A490FC data options page: kTexts
+0x00A490A8 data options page: kNodes
+0x00A49160 data options page: kHelpText
+0x0053F490 data options page: kStringTable
+0x00235D40 code options page: kTextColour
+0x003D5FA0 code options page: kRedraw
+0x0036D410 code options page: kLanguage
+0x003ACA20 code options page: kCursorSound
+0x0026CEA0 code options page: kSound
+0x0053F640 data options page: kHelpTable
+0x0053F6E8 data options page: kAutoBattleHelp
+0x00A49188 data options page: kAutoBattleValue
+0x006E9218 data options page: kMainState
+0x006E52F0 data options page: boot gp
+0x00228200 code options page: kSpriteRect
+0x0023CB10 code options page: kTextureHandle
+0x00228720 code options page: kShowSprite
+0x00228180 code options page: kFreeSprite
+0x00263DA0 code options page: kDetachSprite
+0x006E2560 data options page: kValueBoxName
+0x003D3CF0 code options page: kApplyOptions
+0x003D6194 code options page: kRedrawApplyReturn
+0x0030D480 code options page: kSoundUpdate
+0x003D4120 code options page: guest binding
+0x003D6550 code options page: guest binding
+0x003D6540 code options page: guest binding
+0x00A49178 data options page: guest binding
+0x00A4917C data options page: guest binding
+0x00A49180 data options page: guest binding
+0x0026C990 code options page: guest binding
+0x0026C9E0 code options page: guest binding
+0x0026CA30 code options page: guest binding
+0x00A51600 data overlays: overlay load
+0x00AE4080 data overlays: overlay limit (ELF heap section)
+0x006DD2F4 data overlays: overlay base diagnostic
+0x001F7DB0 code overrides: kSceSifStopModule
+0x001F7FB8 code overrides: kSceSifUnloadModule
+0x001F7608 code overrides: kSceSifFreeIopHeap
+0x00202968 code overrides: kSceMpegIsEnd
+0x00207870 code overrides: kPad2LinkDriver
+0x002078C8 code overrides: kPad2GetSide
+0x00207930 code overrides: kPad2GetSideForProfile
+0x006FA200 data overrides: kPad2SocketTable
+0x002318A0 code overrides: kSetFrameInterval
+0x00229CC0 code overrides: kVBlankCount
+0x00176128 code overrides: kAnimAddTime
+0x001764A8 code overrides: kAnimAddTimeEnd
+0x0021F720 code overrides: kAnimTailAddTime
+0x002318C0 code overrides: kFrameTimeGetter
+0x00923196 data overrides: guest binding
+0x001B8660 code overrides: kFrustumTest
+0x003D4080 code overrides: kOptionGetter
+0x00A49170 data overrides: kOptionValues
+0x002ED120 code overrides: kMovieVolumeReturn
+0x00229BD0 code overrides: kSleepTicks
+0x0023D808 code overrides: kMainLoopTopReturn
+0x00433CA0 code overrides: guest binding
+0x00433D50 code overrides: guest binding
+0x00433DF8 code overrides: guest binding
+0x00493E70 data savestate: kEventName
+0x0025B5A0 code text: kSetScript
+0x00252190 code text: guest binding
+0x0024ED70 code text: guest binding
+0x0024E660 code text: guest binding
+0x00250B00 code text: guest binding
+0x00250480 code text: guest binding
+0x00234740 code text: guest binding
+0x0024DBE4 code text: guest binding
+0x00258294 code text: guest binding
+0x002522CC code text: guest binding
+0x0024E824 code text: guest binding
+0x002524D4 code text: guest binding
+0x002529C8 code text: guest binding
+0x0089AA80 data text: kVm
+0x0025B700 code text: guest binding
+0x0024DBA0 code text: guest binding
+0x002523D0 code text: guest binding
+0x00252920 code text: guest binding
+0x00269DB0 code text: guest binding
+0x0089A6D1 data turbo: kDebugMode
+0x0089A6D8 data turbo: kDebugSub
+0x002EF350 code ee-mpeg-nodata: Nodata callback
+0x00004C20 gp battle_hint: overlay name template
+0x00004C24 gp battle_hint: overlay name template count
+0x000028B4 gp battle_hint: window trace
+0x000028B8 gp battle_hint: window trace
+0x000048B4 gp options_page: reset request
+0x00004748 gp options_page: options row count
+0x0000474C gp options_page: options cursor
+0x0000439C gp options_page: sound manager
+0x00003EB8 gp overrides: frame interval
+0x00003BE8 gp overrides: swap interval
+-0x77F8 gp overrides: pad repeat
+0x00003E7C gp overrides: VBlank count
+0x00003EC8 gp overrides: frame time
+0x00004274 gp ee-mpeg-nodata: video ring size
+0x00004278 gp ee-mpeg-nodata: video ring write
+0x00004280 gp ee-mpeg-nodata: video ring read

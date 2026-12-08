@@ -332,7 +332,8 @@ function(suikoden_patch_iop_cd_buffer iop_root)
         "${iop_root}/src/emulator"
         "${iop_root}/src/emulator/imports"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}"
-        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime") # disc-voices.h reads switches (runtime/suikoden5_switch.h)
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime" # disc-voices.h reads switches (runtime/suikoden5_switch.h)
+        "${CMAKE_BINARY_DIR}") # and the disc (runtime/suikoden5_disc.h, its generated suikoden5_disc_map.inc)
     # The switch reader (runtime/suikoden5_switch.h, DEVLOG "Switch registry") in every C++ file of
     # ps2_iop: the build-copy patches insert code that reads switches into many upstream files.
     get_filename_component(switch_header "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_switch.h" ABSOLUTE)

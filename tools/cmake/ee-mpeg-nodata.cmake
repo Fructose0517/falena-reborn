@@ -225,7 +225,7 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
     # HD movies (runtime/suikoden5_movie_hd.cpp): every decoded picture is fingerprinted and
     # numbered; a decoder reset restarts the count.
     suikoden_replace_once(mpeg "#include \"MPEG.h\"\n"
-        "#include \"MPEG.h\"\n#include <cstdint>\nvoid suikodenMovieHdDecoded(const void *decoder, const uint8_t *rgba, int w, int h);\nvoid suikodenMovieHdReset(const void *decoder);\nvoid suikodenMpegPictureServed();\n")
+        "#include \"MPEG.h\"\n#include \"suikoden5_disc.h\"\n#include <cstdint>\nvoid suikodenMovieHdDecoded(const void *decoder, const uint8_t *rgba, int w, int h);\nvoid suikodenMovieHdReset(const void *decoder);\nvoid suikodenMpegPictureServed();\n")
     suikoden_replace_once(mpeg
         "            void reset()\n            {\n                if (m_swsCtx)\n"
         "            void reset()\n            {\n                suikodenMovieHdReset(this);\n                if (m_swsCtx)\n")
@@ -289,7 +289,7 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
                 }
             }
         }
-        if (nodataFunc != 0x002EF350u || !runtime->hasFunction(nodataFunc))
+        if (nodataFunc != s5disc::A(0x002EF350u) || !runtime->hasFunction(nodataFunc))
             return;
         if (remaining == ~0u)
         {
@@ -300,8 +300,8 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
                 return value;
             };
             const uint32_t gp = getRegU32(ctx, 28);
-            const int32_t size = read32(gp + 0x4274u);
-            int32_t level = read32(gp + 0x4278u) - read32(gp + 0x4280u);
+            const int32_t size = read32(gp + s5disc::G(0x4274u));
+            int32_t level = read32(gp + s5disc::G(0x4278u)) - read32(gp + s5disc::G(0x4280u));
             if (level < 0)
                 level += size;
             if (size <= 0 || level < 0 || level > size)

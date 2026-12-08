@@ -26,6 +26,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from discs import US, read_manifest  # noqa: E402
 from overlay_seeds import hilo_targets  # noqa: E402
 
 
@@ -44,11 +45,17 @@ def branch_target(word: int, pc: int):
     return None
 
 
-def find_split_groups(ranges_csv: Path, elf: Path, overlay_dir: Path, merge_framed: bool = False):
+def find_split_groups(ranges_csv: Path, elf: Path, overlay_dir: Path, merge_framed: bool = False,
+                      *, overlay_slot: int | None = None):
     """Return (rows, ranges, groups, blocked_edges, edge_count); groups are lists of range indices."""
     with open(ranges_csv, newline="") as f:
         rows = list(csv.DictReader(f))
     ranges = sorted((int(r["Start"], 16), int(r["End"], 16)) for r in rows)
+    if overlay_slot is not None:
+        # The EU boot export keeps overlay aliases for parity with the US list.
+        # Their instructions only exist in the ROMs, so do not scan boot ELF bytes
+        # for their branch targets. write_merged keeps the untouched rows.
+        ranges = [(start, end) for start, end in ranges if end <= overlay_slot]
     starts = [s for s, _ in ranges]
     start_set = set(starts)
 
@@ -141,8 +148,9 @@ def write_merged(rows, ranges, groups, out: Path) -> None:
             writer.writerow([r["Name"], f"0x{s:08X}", f"0x{e:08X}", e - s])
 
 
-def merge_split_functions(ranges_csv: Path, out: Path, elf: Path, overlay_dir: Path) -> int:
-    rows, ranges, groups, _, _ = find_split_groups(ranges_csv, elf, overlay_dir)
+def merge_split_functions(ranges_csv: Path, out: Path, elf: Path, overlay_dir: Path,
+                          *, overlay_slot: int | None = None) -> int:
+    rows, ranges, groups, _, _ = find_split_groups(ranges_csv, elf, overlay_dir, overlay_slot=overlay_slot)
     write_merged(rows, ranges, groups, out)
     return len(groups)
 
@@ -156,9 +164,13 @@ def main() -> None:
     parser.add_argument("--merge-framed", action="store_true")
     args = parser.parse_args()
     private = args.ranges.resolve().parent.parent
-    elf = args.elf or private / "game" / "SLUS_212.91"
+    manifest = private / "game/disc-manifest.json"
+    disc = read_manifest(manifest)[0] if args.elf is None and manifest.is_file() else US
+    elf = args.elf or private / "game" / disc.boot
     overlays = args.overlays or private / "overlays"
-    rows, ranges, groups, blocked, edges = find_split_groups(args.ranges, elf, overlays, args.merge_framed)
+    slot = disc.overlay_load if disc.serial != US.serial else None
+    rows, ranges, groups, blocked, edges = find_split_groups(args.ranges, elf, overlays, args.merge_framed,
+                                                             overlay_slot=slot)
     print(f"cross-range branches: {edges}; mergeable groups: {len(groups)}; "
           f"branches into called functions (left alone): {len(blocked)}", file=sys.stderr)
     for members in groups:

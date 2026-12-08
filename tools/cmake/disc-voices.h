@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include "suikoden5_switch.h" // runtime/ (DEVLOG "Switch registry")
+#include "suikoden5_disc.h"   // runtime/ (DEVLOG "European disc (SLES-54087)")
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -88,6 +89,10 @@ namespace suikoden
     {
         static DiscVoices voices;
         static const bool loaded = [](DiscVoices &v) {
+            // The archive, its tables and the movie list hold US disc sectors; they are built once per
+            // PC and shared by every install, so a European build leaves the voices alone.
+            if constexpr (!s5disc::kUs)
+                return true;
             const char *language = suikodenSwitch(suikoden_switch::VOICES);
             const bool japanese = language && std::strcmp(language, "ja") == 0;
             std::filesystem::path archive;

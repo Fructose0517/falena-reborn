@@ -214,11 +214,25 @@ if ($Stage -eq "Tools") {
     $options += "-DPS2X_BUILD_RUNTIME=OFF"
     $targets = @("ps2_analyzer", "ps2_recomp")
 } else {
+    $python = Join-Path $shared ".tools\python\python.exe"
+    if (-not (Test-Path $python)) { $python = "python" }
+    # The prepared disc (tools/discs.py). Read here, not through Python: the WSL workflow prepares
+    # with Linux Python and builds on a Windows host that may have no Python packages. Preparations
+    # before the EU disc have no "boot" and store the US boot name as the serial.
+    $manifest = Join-Path $shared "private\game\disc-manifest.json"
+    if (-not (Test-Path -LiteralPath $manifest)) { throw "No prepared disc: run tools\project.py prepare first." }
+    $prepared = Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json
+    $known = @{ "SLUS_212.91" = "SLUS-21291"; "SLES_540.87" = "SLES-54087" }
+    $boot = if ($prepared.PSObject.Properties["boot"]) { $prepared.boot } else { "SLUS_212.91" }
+    if (-not $known.ContainsKey($boot)) { throw "Unsupported prepared disc: $boot" }
+    $serial = $known[$boot]
     $options += @(
         "-DPS2X_BUILD_RECOMP=OFF", "-DPS2X_BUILD_ANALYZER=OFF",
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$(Join-Path $PSScriptRoot 'cmake\runtime-integration.cmake')",
         "-DSUIKODEN_GENERATED_DIR=$GeneratedDir",
-        "-DSUIKODEN_ELF=$(Join-Path $shared 'private\game\SLUS_212.91')",
+        "-DSUIKODEN_ELF=$(Join-Path $shared "private\game\$boot")",
+        "-DSUIKODEN_DISC=$serial",
+        "-DSUIKODEN_PYTHON=$python",
         "-DSUIKODEN_REVISION=$revision",
         "-DPS2X_ENABLE_AGRESSIVE_LOGS=OFF",
         "-DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8",

@@ -9,7 +9,16 @@
 # files in the build directory, so upstream changes to those files fail the
 # configure instead of being silently overwritten (the same rule as
 # suikoden_replace_once).
-option(SUIKODEN_VU1_JIT "Use the transformers-armada-recomp VU1 fast engine and JIT" ON)
+option(SUIKODEN_VU1_JIT "Use the transformers-armada-recomp VU1 fast engine" ON)
+# The fast engine's native-code JIT emits x86-64 machine code (xbyak), so it is off on ARM (Apple
+# silicon, aarch64): there the engine runs its pre-decoded pair interpreter (PS2X_VU1_JIT=0), which
+# is still much faster than the lean engine (SUIKODEN_VU1_JIT=OFF).
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64|ARM64)$")
+    set(suikoden_vu1_native_jit_default 0)
+else()
+    set(suikoden_vu1_native_jit_default 1)
+endif()
+set(SUIKODEN_VU1_NATIVE_JIT ${suikoden_vu1_native_jit_default} CACHE STRING "1: x86-64 JIT in the VU1 fast engine, 0: pair interpreter only")
 
 function(suikoden_apply_vu1_jit runtime_root)
     set(patch "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../third_party/transformers-armada-recomp/vu1-jit.patch")
@@ -70,7 +79,13 @@ function(suikoden_apply_vu1_jit runtime_root)
     target_include_directories(ps2_runtime BEFORE PUBLIC "${work}/ps2xRuntime/include")
     target_include_directories(ps2_runtime PRIVATE "${suikoden_xbyak_SOURCE_DIR}" "${vu}")
     set_source_files_properties("${vu}/ps2_vu1_core.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
-        "${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_DEFINITIONS "PS2X_VU1_JIT=1")
+        "${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_DEFINITIONS "PS2X_VU1_JIT=${SUIKODEN_VU1_NATIVE_JIT}")
+    if(APPLE)
+        # The pair interpreter is the game thread's hot loop on Apple silicon (no JIT): -O3 and the
+        # M1 baseline (all Apple silicon Macs) over the build's -O2.
+        set_source_files_properties("${vu}/ps2_vu1_fast.cpp" "${vu}/ps2_vu1_upper.cpp" "${vu}/ps2_vu1_lower.cpp"
+            "${vu}/ps2_vu1_core.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "-O3;-mcpu=apple-m1;-ffp-contract=off")
+    endif()
     if(MSVC)
         set_source_files_properties("${vu}/ps2_vu1_fast.cpp" TARGET_DIRECTORY ps2_runtime PROPERTIES COMPILE_OPTIONS "/bigobj")
     endif()

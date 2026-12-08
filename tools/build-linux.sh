@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Linux counterpart of tools/build-windows.ps1: builds the recompiler tools (--stage tools) or the
-# game (--stage runtime, the default) from external/PS2Recomp with GCC or Clang and Ninja.
+# Linux and macOS counterpart of tools/build-windows.ps1: builds the recompiler tools (--stage tools)
+# or the game (--stage runtime, the default) from external/PS2Recomp with GCC or Clang and Ninja.
 #
 #   tools/build-linux.sh --stage tools
 #   tools/build-linux.sh [--jobs N] [--dev] [--lto] [--build-root DIR]
@@ -15,12 +15,17 @@
 #                          read from the generated-ovl folder beside it), e.g. an A/B copy made by
 #                          tools/codegen_locals.py; use it with its own --build-root
 #
-# The game is written to <build-root>/linux-runtime/ps2xRuntime/FalenaReborn.
+# The game is written to <build-root>/<platform>-runtime/ps2xRuntime/FalenaReborn (platform: linux
+# or macos).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+case "$(uname -s)" in
+    Darwin) platform=macos; platform_name="macOS $(uname -m)" ;;
+    *) platform=linux; platform_name="Linux $(uname -m)" ;;
+esac
 stage=runtime
-jobs="$(nproc 2>/dev/null || echo 2)"
+jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 2)"
 dev=OFF
 lto=OFF
 build_root="$root/build"
@@ -54,7 +59,7 @@ for tool in cmake ninja; do
     command -v "$tool" >/dev/null || { echo "$tool was not found; install it first." >&2; exit 1; }
 done
 
-build="$build_root/linux-$stage"
+build="$build_root/$platform-$stage"
 options=(
     -S "$source" -B "$build" -G Ninja
     -DCMAKE_BUILD_TYPE=RelWithDebInfo
@@ -68,11 +73,16 @@ if [[ "$stage" == tools ]]; then
     targets=(ps2_analyzer ps2_recomp)
 else
     revision="$(tr -d '[:space:]' < "$root/ps2recomp-revision.txt")"
+    manifest="$root/private/game/disc-manifest.json"
+    boot="$("$python" "$root/tools/discs.py" --manifest "$manifest" --field boot)"
+    serial="$("$python" "$root/tools/discs.py" --manifest "$manifest" --field serial)"
     options+=(
         -DPS2X_BUILD_RECOMP=OFF -DPS2X_BUILD_ANALYZER=OFF
         "-DCMAKE_PROJECT_PS2RetroX_INCLUDE=$root/tools/cmake/runtime-integration.cmake"
         "-DSUIKODEN_GENERATED_DIR=$generated"
-        "-DSUIKODEN_ELF=$root/private/game/SLUS_212.91"
+        "-DSUIKODEN_ELF=$root/private/game/$boot"
+        "-DSUIKODEN_DISC=$serial"
+        "-DSUIKODEN_PYTHON=$python"
         "-DSUIKODEN_REVISION=$revision"
         -DPS2X_ENABLE_AGRESSIVE_LOGS=OFF
         -DPS2X_RUNNER_UNITY_BUILD_BATCH_SIZE=8
@@ -89,5 +99,5 @@ else
 fi
 cmake "${options[@]}"
 cmake --build "$build" --target "${targets[@]}" --parallel "$jobs"
-echo "Built $stage for Linux x64. A successful build does not establish game compatibility."
+echo "Built $stage for $platform_name. A successful build does not establish game compatibility."
 echo "Build directory: $build"

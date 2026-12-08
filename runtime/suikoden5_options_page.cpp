@@ -7,12 +7,13 @@
 // (0x234EA0), each row's label carrying the option's value too (the game's font has one advance
 // for every glyph, so spaces align the values), the game's value texts are emptied and the
 // volume bars detached. While the page is shown the original 0x3D4200 is not run; the page reads
-// the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
+// the game's pad word itself. Triangle or L2 go back (L1/R1 change tabs, and go back past the ends), and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
 // which writes settings.ini and applies live changes on the window thread. After the options:
 // "Back", "Return to title" (user request 2026-12-03, see g_titleConfirmed) and "Quit game"
 // (contributor request 2026-12-02: a way to the quit dialog from a controller), which asks like
 // the window's X button (runtime/suikoden5_resume.cpp).
+#include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
@@ -32,6 +33,7 @@
 int suikodenSettingIndex(const char *name); // runtime/suikoden5_menu.cpp
 int suikodenSettingCount();
 const char *suikodenSettingName(int i);
+const char *suikodenSettingSection(int i);
 bool suikodenSettingOnPage(int i);
 std::string suikodenSettingLabel(int i);
 std::string suikodenSettingValueLabel(int i);
@@ -44,23 +46,23 @@ std::atomic<bool> g_suikodenTitleAsk{false};  // opens the "Return to title" dia
 
 namespace
 {
-    constexpr uint32_t kOptionsTask = 0x003D4200u;
-    constexpr uint32_t kState = 0x006E9A34u;      // 2 = the list
-    constexpr uint32_t kPadPressed = 0x0089A48Au; // halfword, pressed this frame, PS2 layout
-    constexpr uint32_t kWidgets = 0x00A48FA0u;    // the screen's widget table
-    constexpr uint32_t kTexts = kWidgets + 0x15Cu; // 29 text objects
-    constexpr uint32_t kNodes = 0x00A490A8u;      // layout nodes (index = the layout table's parent)
-    constexpr uint32_t kHelpText = 0x00A49160u;   // the help line's text object
-    constexpr uint32_t kStringTable = 0x0053F490u; // 29 string pointers per language (0x74 bytes)
+    constexpr uint32_t kOptionsTask = s5disc::A(0x003D4200u);
+    constexpr uint32_t kState = s5disc::A(0x006E9A34u);      // 2 = the list
+    constexpr uint32_t kPadPressed = s5disc::A(0x0089A48Au); // halfword, pressed this frame, PS2 layout
+    constexpr uint32_t kWidgets = s5disc::A(0x00A48FA0u);    // the screen's widget table
+    constexpr uint32_t kTexts = s5disc::A(0x00A490FCu);      // 29 text objects
+    constexpr uint32_t kNodes = s5disc::A(0x00A490A8u);      // layout nodes (index = the layout table's parent)
+    constexpr uint32_t kHelpText = s5disc::A(0x00A49160u);   // the help line's text object
+    constexpr uint32_t kStringTable = s5disc::A(0x0053F490u); // 29 string pointers per language (0x74 bytes)
 
     // Game functions.
-    constexpr uint32_t kSetText = 0x00234EA0u;    // (text object, char *)
-    constexpr uint32_t kClearText = 0x00235AE0u;  // (text object), before a new text
-    constexpr uint32_t kTextColour = 0x00235D40u; // (text object, 0xAABBGGRR)
-    constexpr uint32_t kRedraw = 0x003D5FA0u;     // the list's redraw after a cursor move
-    constexpr uint32_t kLanguage = 0x0036D410u;
-    constexpr uint32_t kCursorSound = 0x003ACA20u; // (0)
-    constexpr uint32_t kSound = 0x0026CEA0u;       // (id): 0x15 confirm, 0x16 cancel
+    constexpr uint32_t kSetText = s5disc::A(0x00234EA0u);    // (text object, char *)
+    constexpr uint32_t kClearText = s5disc::A(0x00235AE0u);  // (text object), before a new text
+    constexpr uint32_t kTextColour = s5disc::A(0x00235D40u); // (text object, 0xAABBGGRR)
+    constexpr uint32_t kRedraw = s5disc::A(0x003D5FA0u);     // the list's redraw after a cursor move
+    constexpr uint32_t kLanguage = s5disc::A(0x0036D410u);
+    constexpr uint32_t kCursorSound = s5disc::A(0x003ACA20u); // (0)
+    constexpr uint32_t kSound = s5disc::A(0x0026CEA0u);       // (id): 0x15 confirm, 0x16 cancel
 
     constexpr uint16_t kUp = 0x0010u, kRight = 0x0020u, kDown = 0x0040u, kLeft = 0x0080u;
     constexpr uint16_t kL2 = 0x0100u, kL1 = 0x0400u, kR1 = 0x0800u, kTriangle = 0x1000u, kCircle = 0x2000u, kCross = 0x4000u;
@@ -70,25 +72,47 @@ namespace
     constexpr std::array<int, 14> kValues{2, 3, 4, 5, 7, 8, 13, 14, 16, 17, 18, 20, 21, 22};
     constexpr float kLabelWidth = 270.0f; // the game's width for the row labels
     constexpr float kPageWidth = 640.0f;  // label + value on our page (right-aligned text)
-    constexpr uint32_t kHelpTable = 0x0053F640u;     // help strings, 10 per language
-    constexpr uint32_t kAutoBattleHelp = 0x0053F6E8u; // row 6's help, 3 per language, by its value
-    constexpr uint32_t kAutoBattleValue = 0x00A49188u;
+    constexpr uint32_t kHelpTable = s5disc::A(0x0053F640u);     // help strings, 10 per language
+    constexpr uint32_t kAutoBattleHelp = s5disc::A(0x0053F6E8u); // row 6's help, 3 per language, by its value
+    constexpr uint32_t kAutoBattleValue = s5disc::A(0x00A49188u);
 
-    // The options on the page, top to bottom: the settings model's entries in registry order
-    // (runtime/switches.json, DEVLOG "Switch registry"), without those whose required switch is off
-    // (Auto-save without SUIKODEN_RESUME=1). Entries: the options, then "Back" and "Quit game". More than the
-    // screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the entry on
-    // the first row).
-    const std::vector<const char *> &settingsList()
+    // The page's tabs (ROADMAP QoL 16, DEVLOG "PC Settings in tabs"): one per registry group
+    // (Gameplay, Display, Graphics, Sound, Accessibility), in registry order (runtime/switches.json,
+    // DEVLOG "Switch registry"), each with its options top to bottom, without those whose required
+    // switch is off (Auto-save without SUIKODEN_RESUME=1) or kept off the page (the volumes). A tab
+    // with no option left is not shown. L1/R1 go through the tabs; past either end they go back to
+    // the game's Options screen.
+    struct Tab
     {
-        static const std::vector<const char *> list = [] {
-            std::vector<const char *> out;
+        std::string name;
+        std::vector<const char *> options;
+    };
+    const std::vector<Tab> &tabs()
+    {
+        static const std::vector<Tab> list = [] {
+            std::vector<Tab> out;
             for (int i = 0; i < suikodenSettingCount(); ++i)
-                if (suikodenSettingOnPage(i))
-                    out.push_back(suikodenSettingName(i));
+            {
+                if (!suikodenSettingOnPage(i))
+                    continue;
+                const std::string section = suikodenSettingSection(i);
+                auto tab = std::find_if(out.begin(), out.end(), [&](const Tab &t) { return t.name == section; });
+                if (tab == out.end())
+                    tab = out.insert(out.end(), Tab{section, {}});
+                tab->options.push_back(suikodenSettingName(i));
+            }
             return out;
         }();
         return list;
+    }
+    int g_tab = 0; // the tab shown
+    // Entries of the tab shown: its options, then "Back", "Return to title" and "Quit game". More
+    // than the screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the
+    // entry on the first row).
+    const std::vector<const char *> &settingsList()
+    {
+        static const std::vector<const char *> none;
+        return tabs().empty() ? none : tabs()[size_t(std::clamp(g_tab, 0, int(tabs().size()) - 1))].options;
     }
     int entryCount()
     {
@@ -114,14 +138,14 @@ namespace
     // shows black, and the logos and the opening are skipped: when the main loop comes back to
     // state 4 it goes to 6, the title (suikodenTitleAtLoopTop; DEVLOG "Return to title: a dialog,
     // straight to the title screen").
-    constexpr uint32_t kMainState = 0x6E9218u;   // gp+0x3F28
-    constexpr uint32_t kResetRequest = 0x48B4u;  // gp offset
+    constexpr uint32_t kMainState = s5disc::A(0x6E9218u);   // gp+0x3F28
+    constexpr uint32_t kResetRequest = s5disc::G(0x48B4u);  // gp offset
     std::atomic<bool> g_titleConfirmed{false}; // the window's dialog answered "Return to title"
     std::atomic<bool> g_titleJump{false};      // the next state 4 (logos) becomes 6 (the title)
     std::atomic<int64_t> g_titleCoverSince{0}; // steady_clock ticks: the window shows black (0: no)
     std::atomic<int64_t> g_titleCoverEnd{0};   // ticks the black ends at (0: not yet known)
     std::atomic<int64_t> g_titleSince{0}; // steady_clock ticks of the request (0: none)
-    constexpr uint32_t kResetFlag = 0x6E52F0u + kResetRequest; // gp is 0x6E52F0 (set at 0x1001C0)
+    constexpr uint32_t kResetFlag = s5disc::A(0x6E52F0u) + kResetRequest; // gp is 0x6E52F0 (set at 0x1001C0)
 
     PS2Runtime::RecompiledFunction g_original = nullptr;
 
@@ -203,7 +227,7 @@ namespace
                 std::fprintf(stderr, "[OPTIONS] no function at %08X\n", address);
                 return 0;
             }
-            constexpr uint32_t kReturn = 0x00100008u; // a marker; never executed
+            constexpr uint32_t kReturn = s5disc::A(0x00100008u); // a marker; never executed
             R5900Context c = *ctx;
             SET_GPR_U32(&c, 4, a0);
             SET_GPR_U32(&c, 5, a1);
@@ -261,7 +285,7 @@ namespace
 
     int rowCount(Guest &g)
     {
-        return read32(g.rdram, getRegU32(g.ctx, 28) + 0x4748u) != 0u ? 9 : 10;
+        return read32(g.rdram, getRegU32(g.ctx, 28) + s5disc::G(0x4748u)) != 0u ? 9 : 10;
     }
 
     // One row's text. The game right-aligns row labels in their text object, so every row has the
@@ -327,7 +351,7 @@ namespace
                    !playing(rdram) ? "Only during play." :
                    "Back to the title screen (asks first).";
         }
-        help += "   L1/R1: back"; // the box fits ~50 characters
+        help += "   L1/R1: tabs"; // the box fits ~50 characters
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
@@ -339,7 +363,7 @@ namespace
         const uint32_t helpString = guestString(g, help);
         write32(rdram, helpSlot, helpString);
         write32(rdram, autoSlot, helpString);
-        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, uint32_t(markerRow));
+        write32(rdram, getRegU32(g.ctx, 28) + s5disc::G(0x474Cu), uint32_t(markerRow));
         g.call(kRedraw);
         write32(rdram, helpSlot, savedHelp);
         write32(rdram, autoSlot, savedAuto);
@@ -352,7 +376,7 @@ namespace
         for (int row = 0; row < rows; ++row)
             if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
                 writeFloat(rdram, labelNode, g_page.top + row == g_page.cursor ? -50.0f + kShift : -50.0f);
-        setText(g, text(rdram, 0), "PC Settings");
+        setText(g, text(rdram, 0), tabs().empty() ? std::string("PC Settings") : "PC " + tabs()[size_t(g_tab)].name);
         for (int row = 0; row < rows; ++row)
         {
             const uint32_t obj = text(rdram, kLabels[size_t(row)]);
@@ -388,7 +412,7 @@ namespace
     // both are given a size of 0 (0x228200: sprite, u, v, width, height) after every redraw (the
     // redraw sets the fill's width from the volume); leaving the page restores the tracks
     // (0, 0, 188, 18, as the screen builds them) and the redraw the fills.
-    constexpr uint32_t kSpriteRect = 0x00228200u;
+    constexpr uint32_t kSpriteRect = s5disc::A(0x00228200u);
     void bars(Guest &g, bool show)
     {
         for (int k = 0; k < 3; ++k)
@@ -407,9 +431,9 @@ namespace
     // texture rectangle; +0x6C its x on the node) on that row's label node, at the value column
     // (300 to the right of the label node), and frees it on leaving (user report: the voice
     // filter row had no box).
-    constexpr uint32_t kNewSprite = 0x002280C0u, kTextureHandle = 0x0023CB10u, kShowSprite = 0x00228720u;
-    constexpr uint32_t kFreeSprite = 0x00228180u, kAttachSprite = 0x00263D50u, kDetachSprite = 0x00263DA0u;
-    constexpr uint32_t kValueBoxName = 0x006E2560u;
+    constexpr uint32_t kNewSprite = s5disc::A(0x002280C0u), kTextureHandle = s5disc::A(0x0023CB10u), kShowSprite = s5disc::A(0x00228720u);
+    constexpr uint32_t kFreeSprite = s5disc::A(0x00228180u), kAttachSprite = s5disc::A(0x00263D50u), kDetachSprite = s5disc::A(0x00263DA0u);
+    constexpr uint32_t kValueBoxName = s5disc::A(0x006E2560u);
     // Rows 8 and 9 (the game's "Start game" row: with the list scrolling it can show an option).
     void rowBox(Guest &g, int which, bool create)
     {
@@ -482,14 +506,28 @@ namespace
             writeFloat(rdram, valueNode, x + kAway);
             g_movedBoxes.emplace_back(valueNode, x);
         }
+        // Rows below the last entry (a short tab, DEVLOG "PC Settings in tabs"): the label's frame
+        // goes too, by its label node (1 + 2 * row; 17 and 19 for rows 8 and 9).
+        for (int row = 0; row < rows; ++row)
+        {
+            if (g_page.top + row < entryCount())
+                continue;
+            const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19));
+            if (!labelNode)
+                continue;
+            const float x = readFloat(rdram, labelNode);
+            writeFloat(rdram, labelNode, x + kAway);
+            g_movedBoxes.emplace_back(labelNode, x);
+        }
     }
 
     void enterPage(Guest &g)
     {
         g_page.shown = true;
-        g_page.savedCursor = read32(g.rdram, getRegU32(g.ctx, 28) + 0x474Cu);
+        g_page.savedCursor = read32(g.rdram, getRegU32(g.ctx, 28) + s5disc::G(0x474Cu));
         g_page.cursor = 0;
         g_page.top = 0;
+        g_tab = 0;
         bars(g, false);
         row8Box(g, true);
         // The game's last row ("Start game", node 19) sits lower than the others; on our page it
@@ -548,7 +586,7 @@ namespace
                 writeFloat(rdram, last + 4u, g_page.savedRowY);
             g_page.rowMoved = false;
         }
-        write32(rdram, getRegU32(g.ctx, 28) + 0x474Cu, g_page.savedCursor);
+        write32(rdram, getRegU32(g.ctx, 28) + s5disc::G(0x474Cu), g_page.savedCursor);
         g.call(kSound, 0x16u);
         g.call(kRedraw); // the game's own colours, help line and values
         tagTitle(g);
@@ -630,9 +668,25 @@ namespace
             return;
         }
         const uint16_t pressed = read16(g.rdram, kPadPressed);
-        if (pressed & (kL1 | kR1 | kTriangle | kL2))
+        if (pressed & (kTriangle | kL2))
         {
             leavePage(g);
+            return;
+        }
+        if (pressed & (kL1 | kR1))
+        {
+            // The next or previous tab; past the first or last, the game's Options screen.
+            const int tab = g_tab + ((pressed & kR1) ? 1 : -1);
+            if (tab < 0 || tab >= int(tabs().size()))
+            {
+                leavePage(g);
+                return;
+            }
+            g_tab = tab;
+            g_page.cursor = 0;
+            g_page.top = 0;
+            g.call(kCursorSound, 0u);
+            drawPage(g);
             return;
         }
         const int rows = rowCount(g);
@@ -706,19 +760,19 @@ namespace
     // sprites of the screen, made the same way from the same texture handle, show. Made again
     // once the screen reaches its list, they show; once per screen (a new screen makes new ones).
     uint32_t g_highlightMade = 0; // the highlight sprite made last (a new screen has another)
-    bool newScreen(Guest &g) { const uint32_t a = read32(g.rdram, 0x00A49074u); return a && a != g_highlightMade; }
+    bool newScreen(Guest &g) { const uint32_t a = read32(g.rdram, s5disc::A(0x00A49074u)); return a && a != g_highlightMade; }
     // The cursor is kept from the last Options screen: after the new game's screen it was on
     // "Start game" (row 9), which the in-game screen (9 rows) does not have, and the highlight stood
     // on an empty row (opt-fix). Such a cursor starts on the first row.
     void clampCursor(Guest &g)
     {
-        const uint32_t cursorAt = getRegU32(g.ctx, 28) + 0x474Cu;
+        const uint32_t cursorAt = getRegU32(g.ctx, 28) + s5disc::G(0x474Cu);
         if (read32(g.rdram, cursorAt) >= uint32_t(rowCount(g)))
             write32(g.rdram, cursorAt, 0u); // tagTitle's redraw follows (a new screen is untagged)
     }
     void refreshHighlight(Guest &g)
     {
-        constexpr uint32_t kChoiceA = 0x00A49074u, kChoiceB = 0x00A49078u, kChoiceName = 0x006E2578u;
+        constexpr uint32_t kChoiceA = s5disc::A(0x00A49074u), kChoiceB = s5disc::A(0x00A49078u), kChoiceName = s5disc::A(0x006E2578u);
         const uint32_t oldA = read32(g.rdram, kChoiceA), oldB = read32(g.rdram, kChoiceB);
         if (!oldA || !oldB || oldA == g_highlightMade)
             return;
@@ -810,12 +864,12 @@ void suikodenGameVolumeSettingAdopt(int which, int level);
 
 namespace
 {
-    constexpr uint32_t kApplyOptions = 0x003D3CF0u;
-    constexpr uint32_t kRedrawApplyReturn = 0x003D6194u; // 0x3D5FA0's jal 0x3D3CF0
-    constexpr uint32_t kSoundUpdate = 0x0030D480u;
-    constexpr std::array<uint32_t, 3> kApplyCallers{0x003D4120u, 0x003D6550u, 0x003D6540u};
-    constexpr uint32_t kLevelAddress[3] = {0x00A49178u, 0x00A4917Cu, 0x00A49180u};
-    constexpr uint32_t kLevelSetter[3] = {0x0026C990u, 0x0026C9E0u, 0x0026CA30u};
+    constexpr uint32_t kApplyOptions = s5disc::A(0x003D3CF0u);
+    constexpr uint32_t kRedrawApplyReturn = s5disc::A(0x003D6194u); // 0x3D5FA0's jal 0x3D3CF0
+    constexpr uint32_t kSoundUpdate = s5disc::A(0x0030D480u);
+    constexpr std::array<uint32_t, 3> kApplyCallers{s5disc::A(0x003D4120u), s5disc::A(0x003D6550u), s5disc::A(0x003D6540u)};
+    constexpr uint32_t kLevelAddress[3] = {s5disc::A(0x00A49178u), s5disc::A(0x00A4917Cu), s5disc::A(0x00A49180u)};
+    constexpr uint32_t kLevelSetter[3] = {s5disc::A(0x0026C990u), s5disc::A(0x0026C9E0u), s5disc::A(0x0026CA30u)};
     constexpr int kMaxLevel = 8;
 
     PS2Runtime::RecompiledFunction g_applyOriginal = nullptr;
@@ -854,7 +908,7 @@ namespace
     void soundUpdateOverride(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         // The setters need the sound manager (*(gp + 0x439C)), as 0x30D480 itself does.
-        if (g_volumePush.load(std::memory_order_acquire) && read32(rdram, getRegU32(ctx, 28) + 0x439Cu) != 0u)
+        if (g_volumePush.load(std::memory_order_acquire) && read32(rdram, getRegU32(ctx, 28) + s5disc::G(0x439Cu)) != 0u)
         {
             g_volumePush.store(false, std::memory_order_release);
             Guest g{rdram, ctx, runtime};

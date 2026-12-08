@@ -1,13 +1,13 @@
 # Falena Reborn
 
-**Suikoden V, rebuilt as a native Windows and Linux game from your own disc.**
+**Suikoden V, rebuilt as a native Windows, Linux and macOS game from your own disc.**
 
 <p align="center">
   <a href="https://recomplauncher.com/game/falena-reborn"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></a>
 </p>
 
-Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release,
-SLUS-21291). The game's MIPS code is translated to C++ and compiled for Windows or Linux x64 on your PC.
+Falena Reborn is a static recompilation of the PlayStation 2 game *Suikoden V* (US release
+SLUS-21291 or European release SLES-54087). The game's MIPS code is translated to C++ and compiled for Windows or Linux x64 on your PC.
 It runs with a Vulkan renderer, widescreen, HD textures, 60 fps and settings that the original
 never had.
 
@@ -52,7 +52,7 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   read the line.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
 - **Text-to-speech** (preview): dialogue lines that have no voice clip can be read aloud with a Windows
-  voice (PC Settings > Read dialogue aloud).
+  voice (PC Settings > Accessibility > Read dialogue aloud).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
 - **Screen shading**: the capital's maps (the palace, Sol-Falena) shade the screen with a light from
@@ -81,8 +81,9 @@ pack.*
 - Windows 10 or 11, 64-bit, or a 64-bit Linux desktop (X11 or Wayland; see [On Linux](#on-linux)).
 - A graphics card with Vulkan support (the setup checks that it has what the renderer needs).
 - About 16 GB of free disk space, and an internet connection during setup.
-- Your Suikoden V disc image: **US release only (SLUS-21291)**. Other regions are refused because
-  the code addresses differ.
+- Your Suikoden V disc image: **US (SLUS-21291) or European (SLES-54087) release**. Other regions
+  are refused because the code addresses differ. On the European disc, choose NTSC (60Hz) on the
+  game's TV mode screen; PAL (50Hz) is not tested yet.
 
 | | Minimum (30 fps, the default) | Recommended (60 fps mode) |
 | --- | --- | --- |
@@ -156,6 +157,24 @@ that does nothing on Linux has no gamepad mapping: put its line from
 reach the game. The Linux
 build is newer and less tested than the Windows one: please report what you find.
 
+### On macOS (Apple silicon, experimental)
+
+The Linux build scripts also run on an arm64 Mac. The game's x86 SSE code goes through
+[sse2neon](https://github.com/DLTcollab/sse2neon), the VU1 x86-64 JIT is off, so the VU1 fast engine runs
+as a pre-decoded interpreter, and the GPU renderer reaches the GPU through MoltenVK. Install the tools, then
+from a clone:
+
+```bash
+brew install cmake ninja pkgconf python ffmpeg molten-vk vulkan-loader
+./setup.sh --iso "path/to/Suikoden V (USA).iso"
+./play.sh
+```
+
+Settings, HD textures and voices live in `~/Library/Application Support/Falena-Reborn`, game logs in
+`logs/`. Not available on macOS: the read-aloud preview, the JIT, and the GPU-memory picture sharing
+(macOS OpenGL has no external memory, so each picture goes through host memory).
+Tested on an M3 Max (macOS, MoltenVK): the game builds, boots and runs through the GPU renderer. Later chapters and performance are untested: please report what you find.
+
 ## Playing
 
 | Keyboard | PS2 button |
@@ -183,7 +202,7 @@ on the PS2: progress since your last save is lost when you quit or return to the
 dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
-**Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings), dialogue the game does not voice
+**Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings > Accessibility), dialogue the game does not voice
 is read with an English Windows voice, the speaker's name first when it changes. *Unvoiced scenes*
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
 between voiced ones in cutscenes. Voiced lines are left to the game's voices, and so are lines shown
@@ -191,14 +210,21 @@ over a movie (the boat scene: its voices are in the movie's soundtrack); the nex
 starting, stops the one being read. Windows in another language may need an English voice
 added: Settings > Time & language > Speech > Add voices, English.
 
-**Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-button prompts, auto-advance text (Off, Normal or Fast: a dialogue box goes on by itself after its
-voice clip, or after time to read it), pause in background (on by default: the game and its sound
-stop while another window is active), window mode and size, aspect ratio, upscaling, frame-rate counter, variable refresh, a graphics preset
-(Original, Enhanced or Smooth, the setup window's presets: it sets aspect ratio, rendering resolution,
-HD textures and frame rate together, and shows Custom when you change one of them yourself),
-rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
-(protanopia, deuteranopia, tritanopia), screen shading, frame rate, frame interpolation, the voice language, reading unvoiced dialogue aloud and the speech speed.
+**Settings:** open the game's Options screen and press **R1** for *PC Settings*. It has five tabs;
+L1 and R1 go from one to the next, and past the first or the last back to the game's Options
+screen (Triangle goes back too):
+- **Gameplay:** battle speed, button prompts, pause in background (on by default: the game and its
+  sound stop while another window is active).
+- **Display:** window mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter.
+- **Graphics:** a graphics preset (Original, Enhanced or Smooth, the setup window's presets: it sets
+  aspect ratio, rendering resolution, HD textures and frame rate together, and shows Custom when you
+  change one of them yourself), rendering resolution, picture quality, HD textures, screen shading (the capital's light and dark gradients: HD, Original or No dark
+  layer), frame rate, frame interpolation, colours (Original or a more vivid Vibrant).
+- **Sound:** the voice language.
+- **Accessibility:** colour-blind modes (protanopia, deuteranopia, tritanopia), auto-advance text
+  (Off, Normal or Fast: a dialogue box goes on by itself after its voice clip, or after time to read
+  it), reading unvoiced dialogue aloud and the speech speed.
+
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
 brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
@@ -225,13 +251,13 @@ interpolation is not used while it is on. Windows only for now.
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have
 it. This project does not host the pack. You can also unpack any PCSX2 pack for SLUS-21291 into
-`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself.
+`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself. US disc only for now.
 
 **Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
 setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options
 page, or later from the *Japanese voices* card next to Play, without rebuilding). Only its voices
 are used, in dialogue and in movies (about 1.4 GB); the text stays English. *PC Settings > Voices*
-switches the language at the next start.
+switches the language at the next start. US disc only for now.
 
 **Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.

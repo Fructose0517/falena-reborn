@@ -1,0 +1,155 @@
+us,eu,kind,evidence,note
+0x00247664,0x00247BC4,code,unique window,60 fps field walk factor
+0x001B8820,0x001B8820,code,unique window,Widescreen projection store
+0x00256E08,0x002573A8,code,unique window,Widescreen FMV delay slot
+0x002280C0,0x00228210,code,unique window,Widescreen FMV call target
+0x0026515C,0x0026573C,code,unique window,Widescreen mirror camera return address
+0x00265EE8,0x002664C8,code,"unique instruction window (12 words, FP base register renamed)",Widescreen mirror quad
+0x002C17FC,0x002C200C,code,unique window,CRI indirect call
+0x002C1804,0x002C2014,code,unique window,CRI indirect call return address
+0x002388D4,0x00238B64,code,unique window,Fade restart store
+0x001F27A0,0x001F2820,code,unique instruction window (12 words),sceSifInitRpc runtime binding
+0x00265EEC,0x002664CC,code,"unique instruction window (12 words, FP base register renamed)",Widescreen mirror quad matrix base register
+0x00799348,0x007B2C48,data,mapped references (9),Fade restart level
+0x00799358,0x007B2C58,data,mapped references (7),Fade restart step
+0x00100008,0x00100008,code,ELF entry point,audio: ELF entry (also host call return marker)
+0x00263E00,0x002643E0,code,unique window,battle hint: kAttachText
+0x00263D50,0x00264330,code,unique window,battle hint: kAttachSprite
+0x00234EA0,0x00235040,code,reviewed text setter (show-message call and branch bounds),battle hint: kSetText
+0x00AA3A10,0x00AADB90,code,unique window,batle: battle hint: kMenuController
+0x00A58CD0,0x00A62E50,code,unique window,batle: battle hint: kNewWindow
+0x00A59730,0x00A638B0,code,unique window,batle: battle hint: kTemplate
+0x00A59290,0x00A63410,code,unique window,batle: battle hint: kAddSprites
+0x00A598A0,0x00A63A20,code,unique window,batle: battle hint: kSetupFirst
+0x00A5A2A0,0x00A64420,code,unique instruction window (12 words),batle: battle hint: kTextTemplate
+0x00A59580,0x00A63700,code,unique window,batle: battle hint: kAddText
+0x00A5BE60,0x00A65FE0,code,unique window,batle: battle hint: kRowEnabled
+0x00A59020,0x00A631A0,code,unique window,batle: battle hint: kSlide
+0x00AE18A0,0x00AEBA10,data,mapped references (1),batle: battle hint: kRowTextDescriptor
+0x00A5B100,0x00A65280,code,unique window,batle: battle hint: kDestroy
+0x00A5B050,0x00A651D0,code,unique window,batle: battle hint: kUpdate
+0x00A5B420,0x00A655A0,code,unique window,batle: battle hint: kSlideIn
+0x00A5B5D0,0x00A65750,code,unique window,batle: battle hint: kSlideOut
+0x00235AE0,0x00235D10,code,unique window,battle hint: kClearText
+0x00AE1300,0x00AEB480,data,mapped references (1),batle: battle hint: kNameTextDescriptor
+0x00A59720,0x00A638A0,code,unique window,batle: battle hint: kTemplateList
+0x00A59600,0x00A63780,code,unique window,batle: battle hint: kAddTextLeft
+0x001FB8E0,0x001FB960,code,unique instruction window (12 words),diagnostics: Open
+0x001FBA08,0x001FBA88,code,unique window,diagnostics: Mkdir
+0x001FBA40,0x001FBAC0,code,unique instruction window (12 words),diagnostics: Close
+0x001FBB00,0x001FBB80,code,unique instruction window (12 words),diagnostics: Seek
+0x001FBC90,0x001FBD10,code,unique instruction window (12 words),diagnostics: Read
+0x001FBDA8,0x001FBE28,code,unique instruction window (12 words),diagnostics: Write
+0x001FBF20,0x001FBFA0,code,unique instruction window (12 words),diagnostics: Sync
+0x001FC040,0x001FC0C0,code,unique instruction window (12 words),diagnostics: GetInfo
+0x001FC230,0x001FC2B0,code,unique instruction window (12 words),diagnostics: GetDir
+0x001FC410,0x001FC490,code,"unique instruction window (12 words), reviewed bounds",diagnostics: Chdir
+0x001FC620,0x001FC6A0,code,unique instruction window (12 words),diagnostics: Delete
+0x001FC740,0x001FC7C0,code,unique instruction window (12 words),diagnostics: Flush
+0x001FC800,0x001FC880,code,unique instruction window (12 words),diagnostics: SetFileInfo
+0x001FC9D0,0x001FCA50,code,unique instruction window (12 words),diagnostics: Rename
+0x003D4200,0x003D5C40,code,unique window,options page: kOptionsTask
+0x006E9A34,0x0070333C,data,mapped references (14),options page: kState
+0x0089A48A,0x008B3D8A,data,mapped references (337),options page: kPadPressed
+0x00A48FA0,0x00A530A0,data,mapped references (23),options page: kWidgets
+0x00A490FC,0x00A531FC,data,mapped references (3),options page: kTexts
+0x00A490A8,0x00A531A8,data,mapped references (4),options page: kNodes
+0x00A49160,0x00A53260,data,mapped references (2),options page: kHelpText
+0x0053F490,0x00554740,data,mapped references (1),options page: kStringTable
+0x00235D40,0x00235F70,code,unique window,options page: kTextColour
+0x003D5FA0,0x003D79E0,code,unique window,options page: kRedraw
+0x0036D410,0x0036E0E0,code,reviewed language getter (direct call and leaf return),options page: kLanguage
+0x003ACA20,0x003ADB30,code,unique window,options page: kCursorSound
+0x0026CEA0,0x0026D480,code,unique window,options page: kSound
+0x0053F640,0x00555070,data,mapped references (1),options page: kHelpTable
+0x0053F6E8,0x005553C0,data,mapped references (1),options page: kAutoBattleHelp
+0x00A49188,0x00A53288,data,mapped references (1),options page: kAutoBattleValue
+0x006E9218,0x00702B18,data,mapped references (44),options page: kMainState
+0x006E52F0,0x006FE070,data,verified boot gp,options page: boot gp
+0x00228200,0x00228350,code,unique window,options page: kSpriteRect
+0x0023CB10,0x0023CE20,code,unique window,options page: kTextureHandle
+0x00228720,0x00228870,code,unique window,options page: kShowSprite
+0x00228180,0x002282D0,code,unique window,options page: kFreeSprite
+0x00263DA0,0x00264380,code,unique window,options page: kDetachSprite
+0x006E2560,0x006FB888,data,mapped references (3),options page: kValueBoxName
+0x003D3CF0,0x003D5730,code,unique window,options page: kApplyOptions
+0x003D6194,0x003D7BD4,code,unique window,options page: kRedrawApplyReturn
+0x0030D480,0x0030E0D0,code,unique window,options page: kSoundUpdate
+0x003D4120,0x003D5B60,code,unique window,options page: guest binding
+0x003D6550,0x003D7F90,code,unique window,options page: guest binding
+0x003D6540,0x003D7F80,code,unique instruction window (12 words),options page: guest binding
+0x00A49178,0x00A53278,data,mapped references (9),options page: guest binding
+0x00A4917C,0x00A5327C,data,mapped references (8),options page: guest binding
+0x00A49180,0x00A53280,data,mapped references (8),options page: guest binding
+0x0026C990,0x0026CF70,code,unique window,options page: guest binding
+0x0026C9E0,0x0026CFC0,code,unique window,options page: guest binding
+0x0026CA30,0x0026D010,code,unique window,options page: guest binding
+0x00A51600,0x00A5B780,data,verified ELF overlay slot,overlays: overlay load
+0x00AE4080,0x00AEE200,data,ELF overlay segment end / heap start,overlays: overlay limit (ELF heap section)
+0x006DD2F4,0x006F6074,data,mapped references (3),overlays: overlay base diagnostic
+0x001F7DB0,0x001F7E30,code,"unique instruction window (12 words), reviewed bounds",overrides: kSceSifStopModule
+0x001F7FB8,0x001F8038,code,unique instruction window (12 words),overrides: kSceSifUnloadModule
+0x001F7608,0x001F7688,code,reviewed IOP heap free (SDK caller and RPC function 2),overrides: kSceSifFreeIopHeap
+0x00202968,0x002029E8,code,unique window,overrides: kSceMpegIsEnd
+0x00207870,0x002078F0,code,unique window,overrides: kPad2LinkDriver
+0x002078C8,0x00207948,code,unique window,overrides: kPad2GetSide
+0x00207930,0x002079B0,code,unique window,overrides: kPad2GetSideForProfile
+0x006FA200,0x00713B00,data,mapped references (15),overrides: kPad2SocketTable
+0x002318A0,0x00231A40,code,unique window,overrides: kSetFrameInterval
+0x00229CC0,0x00229E10,code,unique instruction window (12 words),overrides: kVBlankCount
+0x00176128,0x00176128,code,unique window,overrides: kAnimAddTime
+0x001764A8,0x001764A8,code,unique instruction window (12 words),overrides: kAnimAddTimeEnd
+0x0021F720,0x0021F7A0,code,"unique instruction window (12 words), reviewed bounds",overrides: kAnimTailAddTime
+0x002318C0,0x00231A60,code,unique window,overrides: kFrameTimeGetter
+0x00923196,0x0092D296,data,mapped references (8),overrides: guest binding
+0x001B8660,0x001B8660,code,unique window,overrides: kFrustumTest
+0x003D4080,0x003D5AC0,code,unique instruction window (12 words),overrides: kOptionGetter
+0x00A49170,0x00A53270,data,mapped references (17),overrides: kOptionValues
+0x002ED120,0x002EDD10,code,unique window,overrides: kMovieVolumeReturn
+0x00229BD0,0x00229D20,code,unique window,overrides: kSleepTicks
+0x0023D808,0x0023DB18,code,unique instruction window (12 words),overrides: kMainLoopTopReturn
+0x00433CA0,0x00435700,code,unique instruction window (12 words),overrides: guest binding
+0x00433D50,0x004357B0,code,unique window,overrides: guest binding
+0x00433DF8,0x00435858,code,unique instruction window (12 words),overrides: guest binding
+0x00493E70,0x00499060,data,mapped references (14),savestate: kEventName
+0x0025B5A0,0x0025BB80,code,unique window,text: kSetScript
+0x00252190,0x002526F0,code,"unique instruction window (12 words), reviewed bounds",text: guest binding
+0x0024ED70,0x0024F2D0,code,unique window,text: guest binding
+0x0024E660,0x0024EBC0,code,unique window,text: guest binding
+0x00250B00,0x00251060,code,unique window,text: guest binding
+0x00250480,0x002509E0,code,unique window,text: guest binding
+0x00234740,0x002348E0,code,unique instruction window (12 words),text: guest binding
+0x0024DBE4,0x0024E144,code,unique window,text: guest binding
+0x00258294,0x00258864,code,unique instruction window (12 words),text: guest binding
+0x002522CC,0x0025282C,code,reviewed speaker setter return (direct call and result check),text: guest binding
+0x0024E824,0x0024ED84,code,unique window,text: guest binding
+0x002524D4,0x00252A34,code,unique instruction window (8 words),text: guest binding
+0x002529C8,0x00252F28,code,unique instruction window (12 words),text: guest binding
+0x0089AA80,0x008B4380,data,mapped references (3),text: kVm
+0x0025B700,0x0025BCE0,code,unique window,text: guest binding
+0x0024DBA0,0x0024E100,code,unique window,text: guest binding
+0x002523D0,0x00252930,code,unique instruction window (12 words),text: guest binding
+0x00252920,0x00252E80,code,unique instruction window (12 words),text: guest binding
+0x00269DB0,0x0026A390,code,unique window,text: guest binding
+0x0089A6D1,0x008B3FD1,data,mapped references (26),turbo: kDebugMode
+0x0089A6D8,0x008B3FD8,data,mapped references (32),turbo: kDebugSub
+0x002EF350,0x002EFF40,code,unique window,ee-mpeg-nodata: Nodata callback
+0x00004C20,0x000057A8,gp,"identical bodies, gp accesses (19)",battle_hint: overlay name template
+0x00004C24,0x000057AC,gp,"identical bodies, gp accesses (8)",battle_hint: overlay name template count
+0x000028B4,0x00003424,gp,"identical bodies, gp accesses (4)",battle_hint: window trace
+0x000028B8,0x00003428,gp,"identical bodies, gp accesses (2)",battle_hint: window trace
+0x000048B4,0x0000543C,gp,"identical bodies, gp accesses (1)",options_page: reset request
+0x00004748,0x000052D0,gp,"identical bodies, gp accesses (5)",options_page: options row count
+0x0000474C,0x000052D4,gp,"identical bodies, gp accesses (17)",options_page: options cursor
+0x0000439C,0x00004F1C,gp,"identical bodies, gp accesses (119)",options_page: sound manager
+0x00003EB8,0x00004A38,gp,"identical bodies, gp accesses (3)",overrides: frame interval
+0x00003BE8,0x00004768,gp,"identical bodies, gp accesses (2)",overrides: swap interval
+-0x77F8,-0x77F8,gp,"identical bodies, gp accesses (1)",overrides: pad repeat
+0x00003E7C,0x000049FC,gp,"identical bodies, gp accesses (3)",overrides: VBlank count
+0x00003EC8,0x00004A48,gp,"identical bodies, gp accesses (2)",overrides: frame time
+0x00004274,0x00004DF4,gp,"identical bodies, gp accesses (8)",ee-mpeg-nodata: video ring size
+0x00004278,0x00004DF8,gp,"identical bodies, gp accesses (7)",ee-mpeg-nodata: video ring write
+0x00004280,0x00004E00,gp,"identical bodies, gp accesses (6)",ee-mpeg-nodata: video ring read
+0x00A49074,0x00A53174,data,derived: the widget table moved as one block (+0xA100 for every entry mapped),options page: "choice" highlight sprite A (not yet checked on the EU disc)
+0x00A49078,0x00A53178,data,derived: the widget table moved as one block (+0xA100 for every entry mapped),options page: "choice" highlight sprite B (not yet checked on the EU disc)
+0x006E2578,0x006FB8A0,data,derived: 0x18 after kValueBoxName (0x006E2560 -> 0x006FB888),options page: "choice" image name (not yet checked on the EU disc)

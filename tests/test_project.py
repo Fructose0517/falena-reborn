@@ -1,5 +1,8 @@
+import contextlib
+from dataclasses import replace
 import hashlib
 import io
+import json
 import shutil
 import struct
 import subprocess
@@ -11,20 +14,29 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import pycdlib
-
 from tools import project
+from tools import discs
+from test_discs import write_iso
 
 
-def test_elf() -> bytes:
+def synthetic_elf(words=None, *, data=None) -> bytes:
+    words = words or {0x100000: 0}
+    segments = [(pc, struct.pack("<I", word), 5, 4) for pc, word in sorted(words.items())]
+    if data:
+        segments += [(start, b"", 6, size) for start, size in data]
     header = b"\x7fELF\x01\x01\x01" + bytes(9)
-    header += struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, 0x100000, 52, 0,
-                          0, 52, 32, 1, 40, 0, 0)
-    return header + struct.pack("<IIIIIIII", 1, 84, 0x100000, 0x100000, 4, 4, 5, 4) + bytes(4)
+    header += struct.pack("<HHIIIIIHHHHHH", 2, 8, 1, segments[0][0], 52, 0,
+                          0, 52, 32, len(segments), 40, 0, 0)
+    payload = b""
+    for pc, code, flags, size in segments:
+        offset = 52 + 32 * len(segments) + len(payload)
+        header += struct.pack("<IIIIIIII", 1, offset, pc, pc, len(code), size, flags, 4)
+        payload += code
+    return header + payload
 
 
-def test_ioprp() -> tuple[bytes, bytes]:
-    module = bytearray(test_elf())
+def synthetic_ioprp() -> tuple[bytes, bytes]:
+    module = bytearray(synthetic_elf())
     struct.pack_into("<H", module, 16, 0xFF80)
     entries = [("RESET", 0), ("ROMDIR", 80), ("EXTINFO", 3), ("CDVDFSV", len(module))]
     directory = b"".join(struct.pack("<10sHI", name.encode(), 0, size)
@@ -236,64 +248,72 @@ class PreparationTests(unittest.TestCase):
         self.assertNotIn("evens", out)
 
     def test_boot_and_unsafe_paths(self):
-        self.assertEqual(project.boot_path(b"BOOT2 = cdrom0:\\SLUS_212.91;1\r\n"),
-                         "/SLUS_212.91;1")
-        for cnf in (b"VER = 1.0", b"BOOT2 = cdrom0:\\SLES_000.00;1",
-                    b"BOOT2 = cdrom0:\\..\\SLUS_212.91;1"):
-            with self.subTest(cnf=cnf), self.assertRaises(ValueError):
-                project.boot_path(cnf)
         for path in ("/../bad", "/C:/bad", "/A\\bad", "//bad", "/NUL.txt", "/BAD."):
             with self.subTest(path=path), self.assertRaises(ValueError):
                 project.disc_relative(path)
 
     def test_elf_validation(self):
-        self.assertEqual(project.elf_info(test_elf())["entry"], "0x00100000")
-        invalid_machine = bytearray(test_elf())
+        self.assertEqual(project.elf_info(synthetic_elf())["entry"], "0x00100000")
+        invalid_machine = bytearray(synthetic_elf())
         struct.pack_into("<H", invalid_machine, 18, 62)
-        invalid_entry = bytearray(test_elf())
+        invalid_entry = bytearray(synthetic_elf())
         struct.pack_into("<I", invalid_entry, 24, 0x200000)
-        for data in (b"not an elf", test_elf()[:-1], invalid_machine, invalid_entry):
+        for data in (b"not an elf", synthetic_elf()[:-1], invalid_machine, invalid_entry):
             with self.subTest(data=data[:24]), self.assertRaises(ValueError):
                 project.elf_info(data)
 
     def test_preparation_extracts_nested_files_and_refuses_overwrite(self):
+        for disc in discs.DISCS:
+            with self.subTest(disc=disc.serial), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source, private = root / "test.iso", root / "private"
+                elf = synthetic_elf()
+                write_iso(source, disc, {f"/{disc.boot};1": elf, "/OVL/TEST.ROM;1": b"synthetic overlay"})
+                with patch.object(project, "PRIVATE", private), self.assertRaisesRegex(ValueError, "SHA-256"):
+                    project.prepare(source)
+                self.assertFalse(private.exists())
+                known = replace(disc, elf_sha256=hashlib.sha256(elf).hexdigest())
+                with patch.object(project, "PRIVATE", private), patch.object(discs, "DISCS", (known,)):
+                    project.prepare(source)
+                    self.assertEqual((private / "game/OVL/TEST.ROM").read_bytes(), b"synthetic overlay")
+                    prepared, manifest = project.prepared_disc()
+                    self.assertEqual(prepared, known)
+                    self.assertEqual((manifest["serial"], manifest["boot"], manifest["elf_sha256"]),
+                                     (disc.serial, disc.boot, known.elf_sha256))
+                    with self.assertRaises(FileExistsError):
+                        project.prepare(source)
+
+    def test_check_disc_is_read_only_on_success_and_digest_mismatch(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            image = pycdlib.PyCdlib()
-            image.new()
-            image.add_directory("/OVL")
-            files = {
-                "/SYSTEM.CNF;1": b"BOOT2 = cdrom0:\\SLUS_212.91;1\r\n",
-                "/SLUS_212.91;1": test_elf(),
-                "/OVL/TEST.ROM;1": b"synthetic overlay",
-            }
-            streams = [io.BytesIO(value) for value in files.values()]
-            for (name, value), stream in zip(files.items(), streams):
-                image.add_fp(stream, len(value), iso_path=name)
-            source = root / "test.iso"
-            image.write(str(source))
-            image.close()
-            private = root / "private"
-            # A disc whose ELF is not the known US release is refused (the address lists fit only it).
-            with patch.object(project, "PRIVATE", private), self.assertRaises(ValueError):
-                project.prepare(source)
-            self.assertFalse((private / "game").exists())
-            synthetic = hashlib.sha256(test_elf()).hexdigest()
-            with patch.object(project, "PRIVATE", private), patch.object(project, "KNOWN_ELF_SHA256", synthetic):
-                project.prepare(source)
-                self.assertEqual((private / "game/OVL/TEST.ROM").read_bytes(),
-                                 b"synthetic overlay")
-                self.assertTrue((private / "game/disc-manifest.json").is_file())
-                with self.assertRaises(FileExistsError):
-                    project.prepare(source)
+            source, private = root / "test.bin", root / "private"
+            disc, elf = discs.EU, synthetic_elf()
+            write_iso(source, disc, {f"/{disc.boot};1": elf})
+            before = source.read_bytes()
+            known = replace(disc, elf_sha256=hashlib.sha256(elf).hexdigest())
+            argv = ["project.py", "check-disc", "--iso", str(source)]
+            with patch.object(project, "PRIVATE", private), patch("sys.argv", argv):
+                stderr = io.StringIO()
+                with contextlib.redirect_stderr(stderr), self.assertRaises(SystemExit) as failure:
+                    project.main()
+                self.assertEqual(failure.exception.code, 1)
+                self.assertIn(f"{disc.serial}: {disc.boot} SHA-256 does not match", stderr.getvalue())
+                stdout = io.StringIO()
+                with patch.object(discs, "DISCS", (known,)), contextlib.redirect_stdout(stdout):
+                    project.main()
+                self.assertIn(f"{disc.serial} v{disc.version} ({disc.boot})", stdout.getvalue())
+                self.assertIn(f"SHA-256 verified ({known.elf_sha256})", stdout.getvalue())
+            self.assertEqual(list(root.iterdir()), [source])
+            self.assertEqual(source.read_bytes(), before)
 
     def test_extract_iop_cdvdfsv_and_refuse_overwrite(self):
-        image, module = test_ioprp()
+        image, module = synthetic_ioprp()
         with tempfile.TemporaryDirectory() as directory:
             private = Path(directory)
             source = private / "game/MODULES/IOPRP300.IMG"
             source.parent.mkdir(parents=True)
             source.write_bytes(image)
+            (private / "game/disc-manifest.json").write_text(json.dumps({"serial": discs.US.boot}))
             with patch.object(project, "PRIVATE", private):
                 project.extract_iop_cdvdfsv()
                 destination = private / "iop/CDVDFSV.IRX"
@@ -304,7 +324,7 @@ class PreparationTests(unittest.TestCase):
                 self.assertEqual(list(destination.parent.iterdir()), [destination])
 
     def test_reject_invalid_iop_reset_images(self):
-        image, _ = test_ioprp()
+        image, _ = synthetic_ioprp()
         missing = bytearray(image)
         missing[48:58] = b"OTHER\0\0\0\0\0"
         duplicate = bytearray(image)
@@ -316,13 +336,9 @@ class PreparationTests(unittest.TestCase):
                 project.cdvdfsv_from_ioprp(invalid)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SjNullMethodFixTest(unittest.TestCase):
     def test_guards_the_call_at_0x2c17fc(self):
-        import project
+        sites = us_sites({0x2C17FC: 0x0040F809, 0x2C1804: 0})
         text = (
             "    {\n"
             "        const uint32_t jumpTarget = GPR_U32(ctx, 2);\n"
@@ -332,11 +348,15 @@ class SjNullMethodFixTest(unittest.TestCase):
             "            return;\n"
             "        }\n"
             "    }\n")
-        out, n = project.fix_sj_null_method(text)
+        out, n = project.fix_sj_null_method(text, sites)
         self.assertEqual(n, 1)
         self.assertIn("if (jumpTarget == 0u)", out)
         self.assertIn("dispatchGuestBranch", out)
-        self.assertEqual(project.fix_sj_null_method(out.replace("jumpTarget, 0x2C17FCu", "jumpTarget, 0x2C1000u"))[1], 0)
+        self.assertEqual(project.fix_sj_null_method(text.replace("jumpTarget, 0x2C17FCu", "jumpTarget, 0x2C1000u"), sites)[1], 0)
+
+
+def us_sites(words):
+    return project.RewriteSites(project.DiscAddresses(discs.US), synthetic_elf(words))
 
 
 class WidescreenFixTest(unittest.TestCase):
@@ -345,17 +365,19 @@ class WidescreenFixTest(unittest.TestCase):
                 "    // 0x1b8820: 0xe4820068  swc1        $f2, 0x68($a0)\n"
                 "    ctx->pc = 0x1b8820u;\n"
                 "    WRITE32(0, 0);\n")
-        out, n = project.fix_widescreen(text)
+        sites = us_sites({0x1B8820: 0xE4820068})
+        out, n = project.fix_widescreen(text, sites, 0x1B8820)
         self.assertEqual(n, 1)
         self.assertIn("if (g_suikodenWidescreen && GPR_U32(ctx, 31) != 0x26515Cu) ctx->f[2] /= 0.75f;", out)
-        self.assertEqual(project.fix_widescreen(out), (out, 0))
+        self.assertEqual(project.fix_widescreen(out, sites, 0x1B8820), (out, 0))
 
     def test_mirror_quad_is_three_quarters_tall_in_widescreen(self):
         text = ("void code_00265D40_0x265d40(uint8_t* rdram, R5900Context* ctx, PS2Runtime *runtime) {\n"
                 "label_265ee8:\n"
                 "    // 0x265ee8: 0xc7a00090  lwc1        $f0, 0x90($sp)\n"
                 "    ctx->pc = 0x265ee8u;\n")
-        out, n = project.fix_widescreen(text)
+        sites = us_sites({0x265EE8: 0xC7A00090, 0x265EEC: (0x39 << 26) | (21 << 21)})
+        out, n = project.fix_widescreen(text, sites, 0x265EE8)
         self.assertEqual(n, 1)
         self.assertIn("label_265ee8:\n    if (g_suikodenWidescreen) {", out)
         self.assertIn("ADD32(GPR_U32(ctx, 21), 16u + 4u * i)", out)
@@ -369,13 +391,13 @@ class GeneratedFixesIdTest(unittest.TestCase):
 
     def test_follows_a_fixer_constant(self):
         before = project.generated_fixes_id()
-        with patch.object(project, "_WIDESCREEN_FOV_NEW", project._WIDESCREEN_FOV_NEW + " "):
+        with patch.object(project, "_WIDESCREEN_MIRROR_QUAD", project._WIDESCREEN_MIRROR_QUAD + " "):
             self.assertNotEqual(project.generated_fixes_id(), before)
         self.assertEqual(project.generated_fixes_id(), before)
 
     def test_follows_a_fixer_pattern(self):
         before = project.generated_fixes_id()
-        with patch.object(project, "_WIDESCREEN_MIRROR_QUAD_SITE", re.compile("changed")):
+        with patch.object(project, "_SQRT_SITE", re.compile("changed")):
             self.assertNotEqual(project.generated_fixes_id(), before)
 
     def test_follows_the_register_locals_pass(self):
@@ -419,6 +441,25 @@ class GeneratedFixesIdTest(unittest.TestCase):
                     path.write_bytes(before)
                 self.assertEqual(project.generated_fixes_id(), base)
 
+    def test_eu_inputs_do_not_invalidate_us(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            eu_lists = root / discs.EU.address_lists
+            eu_lists.mkdir(parents=True)
+            with patch.object(project, "ROOT", root):
+                us = project.generated_fixes_id(discs.US)
+                eu = project.generated_fixes_id(discs.EU)
+                for name in ("address-map.csv", "instruction-ranges.csv"):
+                    path = eu_lists / name
+                    path.write_bytes(b"new addresses\n")
+                    self.assertNotEqual(project.generated_fixes_id(discs.EU), eu)
+                    self.assertEqual(project.generated_fixes_id(discs.US), us)
+                    path.unlink()
+                (root / "address-lists/another-us-list.csv").write_bytes(b"new addresses\n")
+                self.assertNotEqual(project.generated_fixes_id(discs.US), us)
+                self.assertEqual(project.generated_fixes_id(discs.EU), eu)
+
+
 class RegisterLocalsInTreeTest(unittest.TestCase):
     """fix_generated_tree runs the register-locals pass last (DEVLOG "Game thread: register locals")."""
     SOURCE = ('#include "ps2_runtime_macros.h"\n#include "ps2_runtime.h"\n\n'
@@ -447,3 +488,7 @@ class RegisterLocalsInTreeTest(unittest.TestCase):
         self.assertEqual(totals[project.REGISTER_LOCALS], 0)
         self.assertNotIn("suikoden5_cg.h", out)
         self.assertIn("SET_GPR_S32(ctx, 4,", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

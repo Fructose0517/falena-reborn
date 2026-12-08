@@ -35,6 +35,19 @@ if(EXISTS "${SUIKODEN_PGS_ROOT}/gs/gs_interface.hpp" AND EXISTS "${SUIKODEN_PGS_
             suikoden_pgs_clang_cl_warnings("${SUIKODEN_PGS_ROOT}")
         endif()
         suikoden_patch_parallel_gs_hd()
+        if(APPLE)
+            # macOS has no clock_nanosleep/TIMER_ABSTIME: Granite's sleep_until_nsecs sleeps the
+            # remaining time with nanosleep instead, from a copy of timer.cpp in the build directory.
+            file(READ "${SUIKODEN_PGS_ROOT}/Granite/util/timer.cpp" timer_cpp)
+            suikoden_replace_once(timer_cpp
+                "	constexpr auto timebase = CLOCK_MONOTONIC;\n	struct timespec ts = {};\n	ts.tv_sec = timepoint / 1000000000ll;\n	ts.tv_nsec = timepoint % 1000000000ll;\n	// Linux does not support clock_nanosleep with MONOTONIC_RAW :(\n	int ret;\n	while ((ret = clock_nanosleep(timebase, TIMER_ABSTIME, &ts, nullptr)) == EINTR) {}\n"
+                "	int64_t remaining = timepoint - get_current_time_nsecs();\n	while (remaining > 0)\n	{\n		struct timespec ts = {};\n		ts.tv_sec = remaining / 1000000000ll;\n		ts.tv_nsec = remaining % 1000000000ll;\n		if (nanosleep(&ts, nullptr) != 0 && errno != EINTR)\n			break;\n		remaining = timepoint - get_current_time_nsecs();\n	}\n")
+            set(timer_out "${CMAKE_BINARY_DIR}/suikoden_granite_timer.cpp")
+            file(WRITE "${timer_out}" "${timer_cpp}")
+            get_target_property(util_sources granite-util SOURCES)
+            list(TRANSFORM util_sources REPLACE "(^|.*/)timer\\.cpp$" "${timer_out}")
+            set_property(TARGET granite-util PROPERTY SOURCES "${util_sources}")
+        endif()
     endfunction()
 
     # paraLLEl-GS and Granite add -Wall -Wextra for any Clang. clang-cl reads -Wall as MSVC's /Wall,

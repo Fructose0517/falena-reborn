@@ -194,12 +194,22 @@ public static class Cli
             return 2;
         if (iso == null || !File.Exists(iso))
             return 3;
+        // The image must be the disc this folder was prepared for: a US build reading the European
+        // disc (or the reverse) would run the wrong code against the disc's files.
+        var check = IsoCheck.Check(iso);
+        if (!check.Ok || check.Disc is null ||
+            !check.Disc.Boot.Equals(Path.GetFileName(Paths.BootElf), StringComparison.OrdinalIgnoreCase))
+        {
+            Say(check.Ok ? $"This folder was prepared for another release than {check.Disc?.Serial}. Set it up again with this disc, or use a separate folder."
+                         : $"{check.Headline}: {check.Detail}");
+            return 3;
+        }
         var info = new ProcessStartInfo(Paths.GameExe)
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             WorkingDirectory = Path.GetDirectoryName(Paths.GameExe)!,
         };
-        info.ArgumentList.Add(Path.Combine(Paths.Root, @"private\game\SLUS_212.91"));
+        info.ArgumentList.Add(Paths.BootElf);
         // As tools/play.ps1: the runtime reads the disc through the image and the disc's CD service.
         info.Environment["SUIKODEN_DISC_IMAGE"] = iso;
         info.Environment["SUIKODEN_EXPERIMENTAL_CDVD"] = "1";

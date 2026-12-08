@@ -9,13 +9,6 @@
     "readme": "battle speed",
     "launcher": {"id": "battlespeed", "help": "Also changed in battle with L2."}
   }},
-  {"name": "SUIKODEN_AUTOSAVE", "tier": "player", "about": "Auto-save after scene changes; only with the experimental quick resume (DEVLOG \"Auto-save\").", "setting": {
-    "group": "Gameplay",
-    "label": "Auto-save",
-    "choices": [["On", ""], ["Off", "0"]],
-    "live": "AutoSave",
-    "requires": "SUIKODEN_RESUME"
-  }},
   {"name": "SUIKODEN_BUTTON_PROMPTS", "tier": "player", "about": "Button icons drawn by the port (battle hint).", "setting": {
     "group": "Gameplay",
     "label": "Button prompts",
@@ -23,14 +16,6 @@
     "live": "Prompts",
     "readme": "button prompts",
     "launcher": {"id": "prompts"}
-  }},
-  {"name": "SUIKODEN_AUTO_ADVANCE", "tier": "player", "about": "Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG \"Auto-advance text\").", "setting": {
-    "group": "Gameplay",
-    "label": "Auto-advance text",
-    "choices": [["Off", ""], ["Normal", "1"], ["Fast", "fast"]],
-    "live": "AutoAdvance",
-    "readme": "auto-advance text",
-    "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
   }},
   {"name": "SUIKODEN_PAUSE_IN_BACKGROUND", "tier": "player", "about": "The game (sound included) pauses while its window is in the background, once it has had the focus; tools/probe.sh sets 0 (DEVLOG \"Pause in background\").", "setting": {
     "group": "Gameplay",
@@ -40,6 +25,13 @@
     "readme": "pause in background",
     "launcher": {"id": "pause_background", "help": "Pauses the game while another window is active."}
   }},
+  {"name": "SUIKODEN_AUTOSAVE", "tier": "player", "about": "Auto-save after scene changes; only with the experimental quick resume (DEVLOG \"Auto-save\").", "setting": {
+    "group": "Gameplay",
+    "label": "Auto-save",
+    "choices": [["On", ""], ["Off", "0"]],
+    "live": "AutoSave",
+    "requires": "SUIKODEN_RESUME"
+  }},
   {"name": "SUIKODEN_FULLSCREEN", "tier": "player", "about": "Borderless full screen.", "setting": {
     "group": "Display",
     "label": "Window mode",
@@ -48,7 +40,6 @@
     "readme": "window mode",
     "launcher": {"id": "window"}
   }},
-  {"name": "SUIKODEN_TITLE_AUTO", "tier": "debug", "about": "SUIKODEN_TITLE_AUTO=keep|title answers the Return to title dialog after 1.5 s and writes title-dialog.png into SUIKODEN_VRAM_DUMP_DIR, and the window 1 s into the black that follows as title-cover.png (probes). (runtime/suikoden5_resume.cpp)"},
   {"name": "SUIKODEN_WINDOW_SIZE", "tier": "player", "about": "Window size at start.", "setting": {
     "group": "Display",
     "label": "Window size",
@@ -72,6 +63,14 @@
     "live": "Upscale",
     "readme": "upscaling",
     "launcher": {"id": "upscale", "help": "How the picture is enlarged to the window."}
+  }},
+  {"name": "SUIKODEN_VRR", "tier": "player", "about": "Variable refresh for G-SYNC / FreeSync screens: the window swaps without vsync, once per game picture, so the screen refreshes with the game (DEVLOG \"Variable refresh\"); frame interpolation is off with it. Windows (runtime/suikoden5_profiler.cpp).", "setting": {
+    "group": "Display",
+    "label": "Variable refresh",
+    "choices": [["Off", ""], ["On", "1"]],
+    "live": "Restart",
+    "readme": "variable refresh",
+    "launcher": {"id": "vrr", "advanced": true, "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it."}
   }},
   {"name": "SUIKODEN_SHOW_FPS", "tier": "player", "about": "Frame-rate counter at the top right (F3 toggles it in development builds).", "setting": {
     "group": "Display",
@@ -114,22 +113,6 @@
     "readme": "HD textures",
     "launcher": {"id": "hd", "help": "Uses the HD texture pack when it was installed during setup."}
   }},
-  {"name": "SUIKODEN_COLOURS", "tier": "player", "about": "Colour grading (DEVLOG \"Vibrant colours\").", "setting": {
-    "group": "Graphics",
-    "label": "Colours",
-    "choices": [["Original", ""], ["Vibrant", "vibrant"]],
-    "live": "Colours",
-    "readme": "colours",
-    "launcher": {"id": "colours"}
-  }},
-  {"name": "SUIKODEN_COLOUR_BLIND", "tier": "player", "about": "Daltonisation for colour-blind players (DEVLOG \"Quality of life and accessibility\").", "setting": {
-    "group": "Graphics",
-    "label": "Colour blindness",
-    "choices": [["Off", ""], ["Protanopia", "protan"], ["Deuteranopia", "deutan"], ["Tritanopia", "tritan"]],
-    "live": "ColourBlind",
-    "readme": "colour-blind modes",
-    "launcher": {"id": "colourblind"}
-  }},
   {"name": "SUIKODEN_SCREEN_SHADING", "tier": "player", "about": "The light and dark gradients the capital's maps draw over the screen: original keeps the game's own gradients with HD textures on (the pack's have a hard edge), 0 leaves the dark one out (DEVLOG \"Screen shading\").", "setting": {
     "group": "Graphics",
     "label": "Screen shading",
@@ -153,6 +136,14 @@
     "live": "Interpolation",
     "readme": "frame interpolation",
     "launcher": {"id": "interp", "advanced": true, "help": "Experimental. Draws extra pictures between the game's frames on high refresh rate screens. Known glitches: faint lines on some scenery. Turn it off if you see them."}
+  }},
+  {"name": "SUIKODEN_COLOURS", "tier": "player", "about": "Colour grading (DEVLOG \"Vibrant colours\").", "setting": {
+    "group": "Graphics",
+    "label": "Colours",
+    "choices": [["Original", ""], ["Vibrant", "vibrant"]],
+    "live": "Colours",
+    "readme": "colours",
+    "launcher": {"id": "colours"}
   }},
   {"name": "SUIKODEN_MUSIC_VOLUME", "tier": "player", "about": "The game's own BGM Volume bar (Options screen), 0-8, game default 6; in the launcher and the F1 menu, not on the PC Settings page, which sits next to the bars. Kept in settings.ini and applied over the level a memory card brings; moving the bar changes it too (DEVLOG \"Music, effects and voice volumes in PC Settings\").", "setting": {
     "group": "Sound",
@@ -189,8 +180,24 @@
     "readme": "voice language",
     "launcher": {"id": "voices", "help": "Japanese needs your Japanese disc picked during setup."}
   }},
+  {"name": "SUIKODEN_COLOUR_BLIND", "tier": "player", "about": "Daltonisation for colour-blind players (DEVLOG \"Quality of life and accessibility\").", "setting": {
+    "group": "Accessibility",
+    "label": "Colour blindness",
+    "choices": [["Off", ""], ["Protanopia", "protan"], ["Deuteranopia", "deutan"], ["Tritanopia", "tritan"]],
+    "live": "ColourBlind",
+    "readme": "colour-blind modes",
+    "launcher": {"id": "colourblind"}
+  }},
+  {"name": "SUIKODEN_AUTO_ADVANCE", "tier": "player", "about": "Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG \"Auto-advance text\").", "setting": {
+    "group": "Accessibility",
+    "label": "Auto-advance text",
+    "choices": [["Off", ""], ["Normal", "1"], ["Fast", "fast"]],
+    "live": "AutoAdvance",
+    "readme": "auto-advance text",
+    "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
+  }},
   {"name": "SUIKODEN_SPEECH", "tier": "player", "about": "1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG \"Text-to-speech\").", "setting": {
-    "group": "Sound",
+    "group": "Accessibility",
     "label": "Read dialogue aloud",
     "choices": [["Off", ""], ["Unvoiced scenes", "1"], ["Every unvoiced line", "all"]],
     "live": "Speech",
@@ -198,13 +205,14 @@
     "launcher": {"id": "speech", "help": "Lines without a voice clip are read with an English Windows voice; \"Unvoiced scenes\" leaves voiced cutscenes alone."}
   }},
   {"name": "SUIKODEN_SPEECH_RATE", "tier": "player", "about": "Speed of the dialogue read aloud: slow, fast or faster (DEVLOG \"Text-to-speech\").", "setting": {
-    "group": "Sound",
+    "group": "Accessibility",
     "label": "Speech speed",
     "choices": [["Slow", "slow"], ["Normal", ""], ["Fast", "fast"], ["Faster", "faster"]],
     "live": "SpeechRate",
     "readme": "speech speed",
     "requires": "SUIKODEN_SPEECH"
   }},
+  {"name": "SUIKODEN_TITLE_AUTO", "tier": "debug", "about": "SUIKODEN_TITLE_AUTO=keep|title answers the Return to title dialog after 1.5 s and writes title-dialog.png into SUIKODEN_VRAM_DUMP_DIR, and the window 1 s into the black that follows as title-cover.png (probes). (runtime/suikoden5_resume.cpp)"},
   {"name": "SUIKODEN_ASPECT", "tier": "experimental", "about": "square: square pixels instead of 4:3 (the old window shape)."},
   {"name": "SUIKODEN_AUDIO", "tier": "experimental", "about": "0: no sound device (the game runs silent)."},
   {"name": "SUIKODEN_AUDIO_DECLICK", "tier": "debug", "about": "0: no short fade at host audio stops and starts (runtime/suikoden5_audio.cpp)."},
@@ -390,14 +398,6 @@
   {"name": "SUIKODEN_VOICES_FILE", "tier": "debug", "about": "Japanese voice archive to use instead of <data>/voices/ja/GEN5_ADX.AFS (tools/cmake/disc-voices.h)."},
   {"name": "SUIKODEN_VRAM_DUMP_AT", "tier": "debug", "about": "SUIKODEN_VRAM_DUMP_AT=\"80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp)"},
   {"name": "SUIKODEN_VRAM_DUMP_DIR", "tier": "debug", "about": "SUIKODEN_VRAM_DUMP_DIR=<dir> SUIKODEN_VRAM_DUMP_AT=\"80,120 writes each display framebuffer (PSMCT32, from DISPFB1/2) as a 24-bit BMP of its RGB and a grayscale BMP of its alpha at those seconds after start. (runtime/suikoden5_diagnostics.cpp)"},
-  {"name": "SUIKODEN_VRR", "tier": "player", "about": "Variable refresh for G-SYNC / FreeSync screens: the window swaps without vsync, once per game picture, so the screen refreshes with the game (DEVLOG \"Variable refresh\"); frame interpolation is off with it. Windows (runtime/suikoden5_profiler.cpp).", "setting": {
-    "group": "Display",
-    "label": "Variable refresh",
-    "choices": [["Off", ""], ["On", "1"]],
-    "live": "Restart",
-    "readme": "variable refresh",
-    "launcher": {"id": "vrr", "advanced": true, "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it."}
-  }},
   {"name": "SUIKODEN_VU1_BLOCKS", "tier": "debug", "about": "SUIKODEN_VU1_BLOCKS=0 runs pair by pair. (tools/cmake/vu1-lean.cmake)"},
   {"name": "SUIKODEN_VU1_CORPUS_AT", "tier": "debug", "about": "SUIKODEN_VU1_CORPUS_AT=\"SECONDS,COUNT\", emulated seconds (tools/cmake/runtime-integration.cmake)"},
   {"name": "SUIKODEN_VU1_ENGINE", "tier": "debug", "about": "SUIKODEN_VU1_ENGINE=lean-generic keeps execUpper. (tools/cmake/vu1-lean.cmake)"},

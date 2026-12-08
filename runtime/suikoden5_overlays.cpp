@@ -7,6 +7,7 @@
 // lookupFunction (tools/cmake/runtime-integration.cmake) ask this file for addresses the
 // main table does not cover; the table is chosen by the id in guest RAM, so the
 // code that runs is always the code of the overlay currently loaded.
+#include "suikoden5_disc.h"
 #include "ps2_runtime.h"
 
 #include <atomic>
@@ -28,8 +29,8 @@ struct SuikodenOverlayTable
 
 namespace
 {
-    constexpr uint32_t kOverlayLoad = 0x00A51600u;
-    constexpr uint32_t kOverlayLimit = 0x00AE4080u; // main ELF "heap" section
+    constexpr uint32_t kOverlayLoad = s5disc::A(0x00A51600u);
+    constexpr uint32_t kOverlayLimit = s5disc::A(0x00AE4080u); // main ELF "heap" section
     constexpr uint32_t kMagic = 0x336F574Du;        // "MWo3"
 
     std::atomic<uint32_t> g_lastReported{0xFFFFFFFFu};
@@ -61,8 +62,9 @@ PS2Runtime::RecompiledFunction suikodenOverlayFunction(const uint8_t *rdram, uin
             for (uint32_t word : words)
                 std::fprintf(stderr, " %08X", word);
             uint32_t base = 0;
-            std::memcpy(&base, rdram + 0x006DD2F4u, 4);
-            std::fprintf(stderr, "\n[OVERLAY] *(0x006DD2F4)=0x%08X\n", base);
+            constexpr uint32_t kOverlayBaseWord = s5disc::A(0x006DD2F4u);
+            std::memcpy(&base, rdram + kOverlayBaseWord, 4);
+            std::fprintf(stderr, "\n[OVERLAY] *(0x%08X)=0x%08X\n", kOverlayBaseWord, base);
         }
         else
             std::fprintf(stderr, "[OVERLAY] overlay id 0x%02X loaded (first call 0x%08X)\n", id, address);

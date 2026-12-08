@@ -3,10 +3,11 @@
 # counterpart of Play.bat. Settings: the PC Settings page (R1 on the Options screen).
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-exe="$root/build/linux-runtime/ps2xRuntime/FalenaReborn"
-elf="$root/private/game/SLUS_212.91"
+case "$(uname -s)" in Darwin) platform=macos ;; *) platform=linux ;; esac
+exe="$root/build/$platform-runtime/ps2xRuntime/FalenaReborn"
 state="$root/.setup.json"
-if [[ ! -f "$state" || ! -x "$exe" || ! -f "$elf" ]]; then
+manifest="$root/private/game/disc-manifest.json"
+if [[ ! -f "$state" || ! -x "$exe" ]]; then
     echo "The game is not built yet: run ./setup.sh first." >&2
     exit 1
 fi
@@ -15,9 +16,28 @@ if [[ ! -f "$iso" ]]; then
     echo "Your disc image is no longer at $iso. Run ./setup.sh --iso with its new path." >&2
     exit 1
 fi
+# The prepared disc's boot ELF (tools/discs.py; preparations before the EU disc have no "boot" and
+# are US). setup.sh already checked that the image is that disc, so no Python is needed here.
+boot="$(sed -n 's/^ *"boot": *"\([A-Z0-9_.]*\)".*/\1/p' "$manifest" 2>/dev/null | head -n 1)"
+case "$boot" in
+    SLUS_212.91|SLES_540.87) ;;
+    *) boot=SLUS_212.91 ;;
+esac
+elf="$root/private/game/$boot"
+if [[ ! -f "$elf" ]]; then
+    echo "The game is not built yet: run ./setup.sh first." >&2
+    exit 1
+fi
 # The runtime reads the disc through the image, and the disc's own CD service (private/iop).
 export SUIKODEN_DISC_IMAGE="$iso"
 export SUIKODEN_EXPERIMENTAL_CDVD=1
+if [[ $platform == macos ]]; then
+    # The GPU renderer (paraLLEl-GS) loads the Vulkan loader by name; Homebrew's is outside dyld's
+    # default search path. The loader finds MoltenVK through Homebrew's icd.d folder.
+    brew_lib="$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib"
+    export GRANITE_VULKAN_LIBRARY="${GRANITE_VULKAN_LIBRARY:-$brew_lib/libvulkan.1.dylib}"
+    export DYLD_FALLBACK_LIBRARY_PATH="$brew_lib${DYLD_FALLBACK_LIBRARY_PATH:+:$DYLD_FALLBACK_LIBRARY_PATH}"
+fi
 # The game's output goes to logs/play-<date>.out / .err; the 10 newest runs are kept.
 logs="$root/logs"
 mkdir -p "$logs"
