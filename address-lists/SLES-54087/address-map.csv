@@ -150,6 +150,6 @@ us,eu,kind,evidence,note
 0x00004274,0x00004DF4,gp,"identical bodies, gp accesses (8)",ee-mpeg-nodata: video ring size
 0x00004278,0x00004DF8,gp,"identical bodies, gp accesses (7)",ee-mpeg-nodata: video ring write
 0x00004280,0x00004E00,gp,"identical bodies, gp accesses (6)",ee-mpeg-nodata: video ring read
-0x00A49074,0x00A53174,data,derived: the widget table moved as one block (+0xA100 for every entry mapped),options page: "choice" highlight sprite A (not yet checked on the EU disc)
-0x00A49078,0x00A53178,data,derived: the widget table moved as one block (+0xA100 for every entry mapped),options page: "choice" highlight sprite B (not yet checked on the EU disc)
-0x006E2578,0x006FB8A0,data,derived: 0x18 after kValueBoxName (0x006E2560 -> 0x006FB888),options page: "choice" image name (not yet checked on the EU disc)
+0x00A49074,0x00A53174,data,derived: the widget table moved as one block (+0xA100 for every entry mapped); +0xD4 in the table on US and on another EU build,options page: "choice" highlight sprite A
+0x00A49078,0x00A53178,data,derived: the widget table moved as one block (+0xA100 for every entry mapped); +0xD8 in the table on US and on another EU build,options page: "choice" highlight sprite B
+0x006E2578,0x006FB8A0,data,derived: 0x18 after kValueBoxName (0x006E2560 -> 0x006FB888); "choice" 0x18 after "waku02" on US and on another EU build,options page: "choice" image name

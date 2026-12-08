@@ -12887,3 +12887,21 @@ there on user request after the first version).
   Options screen, intact), `optpage-tabs-rows-3924` (no empty frames on Sound and Accessibility;
   the game's screen after leaving has all its rows and bars). The title screen's 10-row variant was
   not run.
+
+## European address map: the "choice" rows checked on a second EU build (2026-12-08)
+
+The merge of `main` (European disc support) gave the Options highlight fix three addresses the EU map
+did not have; they were derived and marked unchecked (`address-lists/SLES-54087/address-map.csv`):
+the two highlight sprite slots `0xA49074`/`0xA49078` -> `0xA53174`/`0xA53178` (every widget-table
+entry mapped moved by +0xA100) and the image name `0x6E2578` -> `0x6FB8A0` (0x18 after
+kValueBoxName, `0x6E2560` -> `0x6FB888`).
+
+The user's EU disc (`private/disc`) is version 1.00 (`SYSTEM.CNF` VER 1.00; boot ELF SHA-256
+`588f7dce...`), not the supported 1.01 (`622504e6...`), so it cannot confirm the map's absolute
+addresses (the mapped widget table has no references in it). It confirms the layout the derivation
+rests on: there "waku02" is at `0x6FAF10` and "choice" at `0x6FAF28`, 0x18 apart as on the US disc
+(`0x6E2560`, `0x6E2578`); and the widget table is at `0xA526A0`, the only address with the US
+reference pattern (22 references, 1 at +0x15C, 4 at +0x1D8), with 4 references at +0xD4 and +0xD8
+each, as the US slots have. The rows' evidence now says so (a lui/offset reference count over both
+boot ELFs, the files read straight from the ISO 9660 directory: pycdlib refused the EU image, "Expected
+at least 2 UDF Anchors").
