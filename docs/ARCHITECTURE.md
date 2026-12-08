@@ -91,7 +91,10 @@ goes there with a `launcher` block (`"page": false` keeps one off the PC Setting
 game's own Options screen already has it: the music, effects and voice volumes). The music, effects and voice volumes are the game's own Options
 values, synchronised both ways by hooks in `runtime/suikoden5_options_page.cpp`. A `"live": "Preset"`
 setting (Graphics preset) writes other settings: its `presets` map each choice to their values, and
-its own value follows them, Custom when they match none (DEVLOG "Graphics preset"). Below the
+its own value follows them, Custom when they match none (DEVLOG "Graphics preset"). The PC Settings
+page is in tabs, one per registry `group` in registry order (Gameplay, Display, Graphics, Sound,
+Accessibility; L1/R1 change tab, DEVLOG "PC Settings in tabs"); keep each group's entries together
+in `switches.json`, since the F1 menu draws a header at every change of group. Below each tab's
 options the page has Back, *Return to title* (sets the game's unused reset request, gp+0x48B4; a
 pad hook, `suikodenTitleFilter`, closes the menus with Triangle until the main loop takes it; it
 asks in a window dialog like the quit dialog (`runtime/suikoden5_resume.cpp`), the window shows

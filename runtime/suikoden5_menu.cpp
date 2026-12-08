@@ -686,6 +686,13 @@ const char *suikodenSettingName(int i)
     ensureItems();
     return i >= 0 && size_t(i) < g_items.size() ? g_items[size_t(i)].name : "";
 }
+// The option's group in the registry (Gameplay, Display...): a tab of the PC Settings page.
+const char *suikodenSettingSection(int i)
+{
+    std::lock_guard<std::recursive_mutex> lock(g_modelMutex);
+    ensureItems();
+    return i >= 0 && size_t(i) < g_items.size() ? g_items[size_t(i)].section : "";
+}
 // Whether the PC Settings page lists the option: always, or only when the switch it requires is "1"
 // (Auto-save needs the experimental quick resume, SUIKODEN_RESUME=1); never for the music, effects
 // and voice volumes, which are the bars on the game's own Options screen ("page": false).
