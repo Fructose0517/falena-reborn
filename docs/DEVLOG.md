@@ -12667,3 +12667,36 @@ saves replayed with every in-between picture kept (`itest-sk-*-3859..3863`, 418 
 walk in four directions), ranked by the share of pixels over 60 levels darker than the real frame;
 the worst (0.55%, `user-eye-hall-flicker` frame 220; 0.51%, `user-eye3-hall` frame 296) show only
 the characters' in-between poses and sub-pixel edges along the carpet and stairs. No code change.
+
+## Frame interpolation: canal water in layers (2026-12-08)
+
+Open since "the hall's pillars and their reflections": in Sol-Falena a water patch out of step
+(`itest-sf-wind` frame 708, 6.8%). The walk from `bridge-now` no longer reaches frame 708 (the frame
+counter restarts at a map change near frame 484), but testing the in-between frames (start 201, 202,
+203 instead of 200; `itest-water-o20*`) found the same fault: thin horizontal stripes across the left
+canal (`o202` frame 598, 2.97%; frames 582-610 1.78%).
+
+The canal water is drawn in layers over the same geometry. One layer scrolls and, with the water rule,
+is drawn as B has it; another (texture 0x2BE0) keeps its texture coordinates (279 of 300 sampled
+vertices exact), so it is not "scrolling" and was blended toward A: the two copies of the surface
+half a frame apart, alternating in stripes (and in a patch where one quad of a layer was
+blended). A first try sampled every texture once water was in the frame (a texture is sampled only
+when it has unmatched or rejected pieces), with the condition that a texture found so must scroll by
+one shared shift (deck pieces re-cut near the camera passed the test alone): it found nothing at
+the stripes (`waterfix3`, a temporary log), since the still layer does not scroll at all.
+
+Fix (`runtime/suikoden5_interp.cpp`, water rule): pieces drawn over the same surface follow it. The
+vertex positions of the pieces drawn as B has them are collected; any other piece with at least 3
+vertices, 4 in 5 of them on those positions, is drawn as B has it too (`layered` in `[INTERPLOG]`).
+
+Walks from `bridge-now` (mean PSNR / artefact share / worst three):
+- start 201: 38.68 dB / 0.045% / 1.02 (581, a sub-pixel shift of the whole deck, not water), 0.37, 0.19
+  (was 1.02, 0.56, 0.19);
+- start 202: 38.52 / 0.052% / 1.68 (278: one small water quad at the top and deck pieces re-cut near
+  the camera), 0.58, 0.56 (was 2.97, 1.78, 1.78);
+- start 203: 38.60 / 0.046% / 1.10, 0.37, 0.34 (was 1.29, 1.19, 1.10).
+
+Series (`itest-*-w1`): hall saves 37.79 / 0.078% (repeat 26.25: more motion than earlier runs),
+42.20 / 0.045%, 40.25 / 0.070%; Lordlake 46.88 / 0.0042%, user save 43.33 / 0.0073%; Sol-Falena
+38.41 / 0.052% / 0.15%. The play counts of this series (9 and 33 in-between pictures per 2 s) are not
+comparable: another game was running at the time; to measure again, with the smoke test.

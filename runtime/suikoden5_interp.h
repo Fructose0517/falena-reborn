@@ -15,6 +15,7 @@ struct SuikodenInterpStats
     uint32_t fromB = 0;   // packets of scrolling layers (water) drawn as frame B has them
     uint32_t repaired = 0; // matched packets given another partner of the same signature (by position)
     uint32_t unpaired = 0; // look-alike packets left without a partner: they moved far from the scene
+    uint32_t layered = 0;  // packets drawn as B has them because they lie on a scrolling layer's surface
     uint32_t voted = 0;    // vertices of texture-coordinate-paired packets moved to their shared point
     uint32_t followed = 0; // packets drawn as B has them moved with their neighbours
     uint32_t snapped = 0; // unblended packets moved onto their blended neighbours' shared vertices

@@ -1685,8 +1685,54 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             for (uint32_t slot = 0; slot < texCounts.size(); ++slot)
                 if (scrolling(slot))
                     fromB[slot] = 1;
+            static std::vector<uint8_t> takeB;
+            takeB.assign(B.packets.size(), 0);
             for (size_t j = 0; j < B.packets.size(); ++j)
                 if (texSlot[j] != ~0u && fromB[texSlot[j]])
+                    takeB[j] = 1;
+            // Pieces drawn over the same surface follow it: the canal water is drawn in layers over
+            // the same geometry, and a layer whose texture coordinates stay put (0x2BE0: 279 of 300
+            // sampled vertices exact) is not scrolling, so it was blended toward A over a layer drawn
+            // as B has it: thin stripes across the water (itest-water-o202 frame 598, 2.97%), and a
+            // patch out of step (itest-sf-wind frame 708, 6.8%). A piece with at least 3 vertices,
+            // 4 in 5 of them on the positions of the pieces drawn as B has it, is drawn so too.
+            static std::vector<uint64_t> spots;
+            spots.clear();
+            auto spotKey = [](int32_t x, int32_t y) { return (uint64_t(uint32_t(x)) << 32) | uint32_t(y); };
+            for (size_t j = 0; j < B.packets.size(); ++j)
+                if (takeB[j] && B.packets[j].vertices)
+                {
+                    const uint8_t *d = B.bytes.data() + B.packets[j].offset;
+                    forEachVertex(d, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                        int32_t x, y;
+                        int64_t z;
+                        xyzOf(d + off, reg, x, y, z);
+                        spots.push_back(spotKey(x, y));
+                    });
+                }
+            std::sort(spots.begin(), spots.end());
+            spots.erase(std::unique(spots.begin(), spots.end()), spots.end());
+            for (size_t j = 0; j < B.packets.size() && !spots.empty(); ++j)
+            {
+                if (takeB[j] || !B.packets[j].vertices)
+                    continue;
+                const uint8_t *d = B.bytes.data() + B.packets[j].offset;
+                uint32_t n = 0, on = 0;
+                forEachVertex(d, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t x, y;
+                    int64_t z;
+                    xyzOf(d + off, reg, x, y, z);
+                    ++n;
+                    on += std::binary_search(spots.begin(), spots.end(), spotKey(x, y)) ? 1u : 0u;
+                });
+                if (n >= 3u && on * 5u >= n * 4u)
+                {
+                    takeB[j] = 1;
+                    ++s.layered;
+                }
+            }
+            for (size_t j = 0; j < B.packets.size(); ++j)
+                if (takeB[j])
                 {
                     if (action[j] == 1)
                         --s.blended;
@@ -2426,8 +2472,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 at = long(j);
                 break;
             }
-        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u repaired %u unpaired %u voted %u followed %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
-                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.repaired, s.unpaired, s.voted, s.followed, s.riskArea, s.riskScenery, s.movingArea,
+        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u (layered %u) repaired %u unpaired %u voted %u followed %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
+                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.layered, s.repaired, s.unpaired, s.voted, s.followed, s.riskArea, s.riskScenery, s.movingArea,
                      s.riskSkipped ? " skipped" : "", s.still ? " still" : "", at, match.empty() ? -1 : match.back());
     }
     const bool had = g_havePrev;
