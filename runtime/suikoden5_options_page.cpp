@@ -157,6 +157,7 @@ namespace
         int top = 0;    // entry shown on the first row
         uint32_t savedCursor = 0;
         bool rowMoved = false; // the game's "Start game" row moved up to the list's spacing
+        bool recolour = false; // redraw the game's list once more on the next frame (leavePage)
         float savedRowY = 0.0f;
         uint32_t strings = 0; // guest buffer for our texts
         uint32_t nextString = 0;
@@ -291,7 +292,8 @@ namespace
     // same length: the label, a gap, then the value right-aligned in a fixed width. The label then ends
     // where the game's labels end (x 210 from the label node) and the value starts at x 270, inside
     // the row's value box, whatever their lengths.
-    std::string rowText(Guest &g, uint32_t obj, int entry)
+    // shift: pixels the label moves right inside the text (the selected row, see drawPage).
+    std::string rowText(Guest &g, uint32_t obj, int entry, float shift = 0.0f)
     {
         std::string label = "Back", value;
         if (entry < int(settingsList().size()))
@@ -312,9 +314,13 @@ namespace
         // Padded on the left: the game drops trailing spaces before right-aligning (optpage-1497).
         if (int(value.size()) < valueWidth)
             value.insert(0, size_t(valueWidth - int(value.size())), ' ');
-        return label + std::string(size_t(gap), ' ') + value;
+        const int fewer = std::min(gap - 1, int(shift / float(advance) + 0.5f));
+        return label + std::string(size_t(gap - fewer), ' ') + value;
     }
 
+    // The value boxes the page builds on rows 8 and 9 (see rowBox).
+    std::array<std::array<uint32_t, 3>, 2> g_rowBoxes{};
+    constexpr float kRowBoxX[3] = {300.0f, 320.0f, 620.0f}; // the three pieces' x on the label node
     void bars(Guest &g, bool show);
     void rowBox(Guest &g, int which, bool create);
     void extraBoxes(Guest &g, int rows, bool hide);
@@ -361,11 +367,15 @@ namespace
         g.call(kRedraw);
         write32(rdram, helpSlot, savedHelp);
         write32(rdram, autoSlot, savedAuto);
-        // Labels stay where unselected labels are (the game moves the selected one right): the
-        // values are in the label texts and would move with it.
+        // The selected row's label box moves 30 px right, as on the game's screen (its label node
+        // at x -20, the others at -50; user report 2026-12-07). Our value is in the label's text,
+        // right-aligned in the text's width: the selected row's text is 30 px narrower, so the
+        // value stays in its box, and its gap 30 px shorter (3 characters of the 10 px font), so
+        // the label moves with its box.
+        constexpr float kShift = 30.0f;
         for (int row = 0; row < rows; ++row)
             if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
-                writeFloat(rdram, labelNode, -50.0f);
+                writeFloat(rdram, labelNode, g_page.top + row == g_page.cursor ? -50.0f + kShift : -50.0f);
         setText(g, text(rdram, 0), tabs().empty() ? std::string("PC Settings") : "PC " + tabs()[size_t(g_tab)].name);
         for (int row = 0; row < rows; ++row)
         {
@@ -374,8 +384,9 @@ namespace
                 continue;
             const int entry = g_page.top + row;
             const bool back = entry >= int(settingsList().size());
-            writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth);
-            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry));
+            const float shift = entry == g_page.cursor && !back ? kShift : 0.0f;
+            writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth - shift);
+            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry, shift));
             g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
         }
         for (const int v : kValues)
@@ -385,6 +396,14 @@ namespace
         rowBox(g, 0, g_page.top + 8 < int(settingsList().size()));
         if (rows == 10)
             rowBox(g, 1, g_page.top + 9 < int(settingsList().size()));
+        // Those boxes hang from the label node: on the selected row they go back by the shift.
+        for (int which = 0; which < 2; ++which)
+        {
+            const float back = g_page.top + 8 + which == g_page.cursor ? kShift : 0.0f;
+            for (size_t i = 0; i < 3; ++i)
+                if (const uint32_t sprite = g_rowBoxes[which][i])
+                    writeFloat(rdram, sprite + 0x6Cu, kRowBoxX[i] - back);
+        }
         extraBoxes(g, rows, true);
     }
 
@@ -416,7 +435,6 @@ namespace
     constexpr uint32_t kFreeSprite = s5disc::A(0x00228180u), kAttachSprite = s5disc::A(0x00263D50u), kDetachSprite = s5disc::A(0x00263DA0u);
     constexpr uint32_t kValueBoxName = s5disc::A(0x006E2560u);
     // Rows 8 and 9 (the game's "Start game" row: with the list scrolling it can show an option).
-    std::array<std::array<uint32_t, 3>, 2> g_rowBoxes{};
     void rowBox(Guest &g, int which, bool create)
     {
         std::array<uint32_t, 3> &box = g_rowBoxes[size_t(which)];
@@ -437,7 +455,7 @@ namespace
             return;
         }
         struct Piece { float width; uint32_t u, w; float x; };
-        constexpr Piece pieces[3] = {{20.0f, 0x00u, 0x14u, 300.0f}, {300.0f, 0x14u, 0x32u, 320.0f}, {20.0f, 0x6Cu, 0x14u, 620.0f}};
+        constexpr Piece pieces[3] = {{20.0f, 0x00u, 0x14u, kRowBoxX[0]}, {300.0f, 0x14u, 0x32u, kRowBoxX[1]}, {20.0f, 0x6Cu, 0x14u, kRowBoxX[2]}};
         for (size_t i = 0; i < 3; ++i)
         {
             const uint32_t texture = g.call(kTextureHandle, 0u);
@@ -572,6 +590,10 @@ namespace
         g.call(kSound, 0x16u);
         g.call(kRedraw); // the game's own colours, help line and values
         tagTitle(g);
+        // The value texts were set again just above, and a text set comes out white whatever colour
+        // the redraw gives it in the same frame: every value showed white until the cursor moved
+        // (user report, optpage-1497, white-check). The redraw on the next frame dims them.
+        g_page.recolour = true;
     }
 
     // The hint on the game's own page: while the screen is open its help strings (10 rows, 3 Auto
@@ -731,6 +753,53 @@ namespace
             drawPage(g);
     }
 
+    // The selected row's gold highlight: two sprites of the image "choice" (0xA49074, 0xA49078;
+    // 0x3D47C0 makes them, the list's redraw 0x3D5FA0 moves them to the cursor row). The first
+    // time the Options screen opens after the game starts, they show nothing (user 2026-12-07,
+    // "only the 1st time the menu is opened after launching"; opt-field-*, opt-cursor): the other
+    // sprites of the screen, made the same way from the same texture handle, show. Made again
+    // once the screen reaches its list, they show; once per screen (a new screen makes new ones).
+    uint32_t g_highlightMade = 0; // the highlight sprite made last (a new screen has another)
+    bool newScreen(Guest &g) { const uint32_t a = read32(g.rdram, s5disc::A(0x00A49074u)); return a && a != g_highlightMade; }
+    // The cursor is kept from the last Options screen: after the new game's screen it was on
+    // "Start game" (row 9), which the in-game screen (9 rows) does not have, and the highlight stood
+    // on an empty row (opt-fix). Such a cursor starts on the first row.
+    void clampCursor(Guest &g)
+    {
+        const uint32_t cursorAt = getRegU32(g.ctx, 28) + s5disc::G(0x474Cu);
+        if (read32(g.rdram, cursorAt) >= uint32_t(rowCount(g)))
+            write32(g.rdram, cursorAt, 0u); // tagTitle's redraw follows (a new screen is untagged)
+    }
+    void refreshHighlight(Guest &g)
+    {
+        constexpr uint32_t kChoiceA = s5disc::A(0x00A49074u), kChoiceB = s5disc::A(0x00A49078u), kChoiceName = s5disc::A(0x006E2578u);
+        const uint32_t oldA = read32(g.rdram, kChoiceA), oldB = read32(g.rdram, kChoiceB);
+        if (!oldA || !oldB || oldA == g_highlightMade)
+            return;
+        for (uint32_t i = 0; i < 0x15u; ++i)
+            if (const uint32_t n = read32(g.rdram, kWidgets + (0x42u + i) * 4u))
+            {
+                g.call(kDetachSprite, n, oldA);
+                g.call(kDetachSprite, n, oldB);
+            }
+        const uint32_t texture = g.call(kTextureHandle, 0u);
+        const uint32_t a = g.callF(kNewSprite, 250.0f, 32.0f, texture, kChoiceName, 0u, 2u);
+        g.call(kShowSprite, a, 1u);
+        g.call(kSpriteRect, a, 0u, 0u, 0x2Cu, 0x20u);
+        const uint32_t b = g.callF(kNewSprite, 20.0f, 32.0f, texture, kChoiceName, 0u, 2u);
+        g.call(kShowSprite, b, 1u);
+        g.call(kSpriteRect, b, 0x2Cu, 0u, 0x14u, 0x20u);
+        writeFloat(g.rdram, b + 0x6Cu, 250.0f);
+        write32(g.rdram, kChoiceA, a);
+        write32(g.rdram, kChoiceB, b);
+        g.call(kFreeSprite, oldA);
+        g.call(kFreeSprite, oldB);
+        g.call(kRedraw);
+        g_highlightMade = a;
+        if (logOn())
+            std::fprintf(stderr, "[OPTIONS] highlight made again (%08x %08x -> %08x %08x)\n", oldA, oldB, a, b);
+    }
+
     void optionsTask(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
     {
         Guest g{rdram, ctx, runtime};
@@ -761,8 +830,21 @@ namespace
             return;
         }
         g_original(rdram, ctx, runtime);
+        if (g_page.recolour)
+        {
+            g_page.recolour = false;
+            if (read32(rdram, kState) == 2u)
+                g.call(kRedraw);
+        }
+        // The game shows the first help line asked for in a frame (drawPage), so the cursor is put
+        // right before the hint is added, and the highlight made again after.
+        const bool fresh = read32(rdram, kState) == 2u && newScreen(g);
+        if (fresh)
+            clampCursor(g);
         if (read32(rdram, kState) == 2u && !g_page.tagged)
             tagTitle(g);
+        if (fresh)
+            refreshHighlight(g);
     }
 }
 

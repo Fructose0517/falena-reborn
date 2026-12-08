@@ -12354,6 +12354,388 @@ settings.ini's FPS60 line kept (setup rewrites the file with its options). Setup
 `suikoden_ps2_runtime.cpp`, regenerated at every configure as before). The clean-PC and v0.4
 update tests listed above as not yet tried are done.
 
+## Frame interpolation in towns (2026-12-07, user report)
+
+The user still saw artefacts with geometry interpolation (thin lines or cracks, wobble, flicker; in
+towns and in menus and dialogue). Before changing the pairing (survey 2, item 3), the walks were
+measured. `SUIKODEN_INTERP_LOG=1` now also prints each frame's risk values, and `[INTERPRISK]`
+lines name the packets that make a frame risky (scenery over a tenth of the screen).
+
+**Towns had almost no in-between pictures.** The area risk rule ("Frame interpolation: bridge
+cracks and catching up": skip a frame when re-cut scenery covers over 50% of the screen, then 30
+more) fired nearly always:
+
+| Walk (60 fps mode, geometry) | re-cut scenery, median / p90 | frames over 50% | in-between pictures |
+|---|---|---|---|
+| Lordlake, `lordlake-story` left/down/right (`itest-ll-log-3602`) | 479% / 756% | 1733 of 2096 | none in 2025 frames |
+| Sol-Falena canal, `bridge-now` up (`itest-sf-log`) | 897% / 1352% | 899 of 899 | none |
+
+(The rule's November measurement, Lordlake street at 0%, was another place.) The risky packets
+are the near ground: strips of 46-48 vertices (textures 0x2be0-0x2ce0 in Lordlake) whose vertex
+count changes as the game re-cuts them against the screen each frame, so their signature changes,
+they go unmatched and are paired by texture coordinate. So the user saw plain 60 fps in towns with
+in-between pictures switching on for scattered frames.
+
+**Were those guesses bad?** `SUIKODEN_INTERP_RISK_MAX=100000`, test series (`SUIKODEN_INTERP_TEST`,
+frames N and N+2 blended at the midpoint against the real N+1):
+- Lordlake (`itest-ll-norisk-3611`, 59 tests): 52.74 dB against 37.58 for a repeated frame,
+  artefact share 0.007%; the worst picture is clean but for one faint vertical line.
+- Sol-Falena (`itest-sf-norisk`, 27 tests): 36.62 dB against 24.64, artefact share 0.65%. At full
+  resolution the deck shows no cracks; most of the share is the in-between picture's cobblestones
+  being slightly sharper than the test's reference.
+- The user, with the limit lifted in Sol-Falena (`eye-norisk-sf-3618`): ~120 pictures/s while
+  moving, the ground fine, but **the water shows black lines and black triangles** when moving.
+
+**Change 1, water from frame B** (`SUIKODEN_INTERP_WATER`, 0 off). Water scrolls its texture: its
+re-cut pieces paired by texture coordinate with other points of the surface while its matched
+pieces were blended, so pieces of two moments lay side by side. A scrolling texture (fewer than 80%
+of its sampled vertices keep their exact (u, v)) with any guessed piece is now drawn entirely as B
+has it, together with every other scrolling texture of the frame (the water's two layers would
+otherwise alternate in stripes); about 55 packets per frame in Sol-Falena. Those packets no longer
+count as risk. Sol-Falena (`itest-sf-water-test-3630`, 28 tests): 39.19 dB (from 36.62), artefact
+share 0.045% (from 0.65%); the worst picture's water is clean.
+
+**Change 2, a cut/load gate instead of the area rule.** With the water out, re-cut scenery still
+covered 492% of the screen in Sol-Falena, all of it ground the user saw as fine, so the area can no
+longer decide. The area rule stays available with `SUIKODEN_INTERP_RISK_MAX`; by default a frame is
+skipped (with the same 30-frame hold) only when:
+- fewer than `SUIKODEN_INTERP_MIN_MATCHED` percent (default 60) of its packets found a partner
+  (walking: 88% at the least, 95% or more in 99% of frames, both walks); or
+- over 30% of at least 20 matched vertex packets were rejected by `blendable()` (a camera cut in
+  the same place: same objects, jumping vertices; walking at most 5%, typically 1-2%; the palace
+  hall cutscene 0%).
+In the smoke battle replay with interpolation (`itest-battle-cut`, 3179 frames) the gate fired on
+exactly the two transitions (58.6% matched with 72% rejected; 6% matched); the old rule fired on 375
+frames of the battle ground.
+
+Not measured cleanly: in-between pictures per second with both changes. The runs after the first
+eye test ran with the PC apparently locked (LockApp running; a control run of the earlier
+configuration dropped from 120 to 4-9 pictures per 2 s, and the smoke test, which does not use
+interpolation, read 21.9 flips/s on the street against 29.9 in the morning: `smoke-*-3634..3638`).
+Unit tests pass (85).
+
+**Checked** (both changes, default settings but `SUIKODEN_VRR=0`): the user in Sol-Falena
+(`eye-water-sf-3639`): "Water looks fine now, no black lines"; the session drew one in-between
+picture per frame while walking (120 per 2 s, none skipped, interpolation thread ~60% busy; the
+window asked for one at this cost). Smoke test passed on a responsive PC (`smoke-*-3640..3644`).
+Open: Lordlake by eye; menu and dialogue flicker (not looked at yet).
+
+### Frame interpolation in towns, second round (2026-12-07, user eye tests)
+
+The user played both changes from Lordlake (`eye-lordlake-3645`, `eye-fixes-3669`, quick saves kept as
+`private/states/user-eye-*.state` and `user-eye2-*.state`): Lordlake fine but for some white and black
+lines; no flicker in menus; "much flickering and artifacts" in the palace hall. Four causes, four
+changes (each with a debug switch):
+
+1. **The cut gate fired on still frames** (the hall's flicker). Its rejected share was taken over the
+   packets that changed: nearly still hall frames with ~34 jumping effect packets were "100%
+   rejected" and held interpolation off for 30 frames at a time. Replaying the user's recorded input
+   (`replay-hall-3648`, `SUIKODEN_HOST_PACE=0`): 656 of 821 hall frames gated. Now at least 20
+   rejected and over 30% of the matched packets (the hall ~5%; the battle transition 44%):
+   `replay-hall2-3649`, only the 87 frames of the hold after entering the hall.
+2. **Look-alike packets paired in drawing order** (`SUIKODEN_INTERP_REPAIR`). The pillars' soft
+   shadows (identical quads) blended halfway between two pillars: dark blobs in neither frame
+   (`itest-hall-one`). Matched packets of one signature (groups of 2-32, same size) are re-paired by
+   the smallest mean vertex distance, applied when it at least halves the group's total distance.
+   That test: 31.65 -> 42.43 dB, artefact share 1.44% -> 0.05%.
+3. **Repeating textures cracked** (`SUIKODEN_INTERP_VOTE`; rule-of-rose-recomp's per-vertex vote).
+   Pieces paired by texture coordinate chose partners each on its own, and a repeating texture (the
+   hall carpet) offers several: a shared corner went to two places, a jagged black crack. Every vertex
+   of such a piece that is one point in B is put at one point: a blended piece's vertex there, else
+   the most common choice. And pieces drawn as B has them (unmatched, not pairable, or rejected)
+   follow their neighbours: with two or more vertices within 2 px of a moved vertex, the whole piece
+   moves by their mean displacement (the Lordlake stair top beside moved ground: a dark line).
+4. **The water rule caught a stair texture**: a re-cut piece changes its texture coordinates by more
+   where it is cut. Scrolling now also needs at most 20% of the sampled vertices moved by more than 3
+   keys (water: at most one per frame, two between the test's frames N and N+2).
+
+Test series (`SUIKODEN_INTERP_TEST`, mean PSNR / artefact share; "before" is the first round):
+
+| Walk | before | now |
+|---|---|---|
+| Palace hall, user save (`itest-hall5` / `itest-hall-f`) | 35.97 dB / 0.154% | 38.71 dB / 0.064% |
+| Lordlake, `lordlake-story` | 52.74 / 0.007% | 53.21 / 0.0025% |
+| Lordlake, user lines save | 46.66 / 0.0070% | 47.44 / 0.0051% |
+| Sol-Falena canal | 39.19 / 0.045% | 38.47 / 0.090% (worst picture clean by eye) |
+
+The Lordlake crack (`itest-ll2`, frame 256) is closed (36.56 -> 38.29 dB). Still open: in the second
+hall save (`user-eye2-hall`, frame 148, 3.3%) whole pillars are paired by texture coordinate with
+another pillar's (one texture for every pillar) and pillars cut at the screen edge blend into spikes;
+it is the same with all four changes off (3.64%). Smoke test passed (`smoke-*-3694..3698`), unit tests
+pass.
+
+PC Settings: the user asked for the selected row to move right as on the game's own Options screen.
+Tried and reverted: the game's redraw does move the selected label node (by its own offset), but our
+rows hold label and value in one text, so either nothing moved (box narrowed by as much) or the value
+moved with it (`optpage-shift-*`). Needs the label and the value in separate text objects.
+
+### Frame interpolation in towns, third round: the hall stopped interpolating (2026-12-07)
+
+The user, palace hall by eye: "still a mess"; their video (`Enregistrement 2026-12-07 161240`) shows
+the window's "Shown" counter at 60 for most of the walk (78-100 now and then): the interpolation
+stops. Session log (`eye-hall-video`): 94-119 of 120 frames per 2 s "behind" (the thread had not
+finished the frame before), pairing 7-9 ms where the first round had 4.3.
+
+1. **The vote and follow steps of the second round cost 3-5 ms per frame there**: every vertex of
+   every blended packet was collected and sorted once per in-between picture. Now planned once per
+   frame from B alone, only the vertices that take part (paired vertices, blended ones sharing their
+   key, follower pieces and the blended or paired vertices within 2 px of them), and applied per
+   picture. Hall walk from the user's save (`itest-hallplay-*`): pairing 4.9 ms against 3.7 with
+   the steps off.
+2. **Even with the steps off the hall fell behind** (44 in-between pictures per 2 s, ~65 frames
+   behind): the second instance draws every real frame too, at x16 since "Interpolation: in-between
+   pictures as sharp as the frames", and the hall (reflective floor, ~2,500 packets) does not fit.
+   `SUIKODEN_INTERP_SS=4`: 99 per 2 s, 9 behind. So the quality adapts (`interpAdaptSs`,
+   `runtime/suikoden5_pgs.cpp`; only when the real frames are x16 and `SUIKODEN_INTERP_SS` is not
+   set): x4 when the thread was behind for over a fifth of the last 60 frames, back to x16 after 4 s
+   without falling behind (8, 16... up to 64 s if it falls behind again at once), switched on the
+   interpolation thread between frames with `set_super_sampling_rate`, as the parallel-gs replayer
+   does live. Hall walk: one switch to x4, 94 in-between pictures per 2 s (`itest-hallplay-adapt`);
+   Lordlake walk: x4 and back twice around the load, 105 per 2 s.
+
+Test series across a switch (`itest-*-ad`): hall 41.24 dB / 0.058% (133 tests), Lordlake 51.02 /
+0.005%, Sol-Falena 38.27 / 0.15% (its worst, 2.8%, is the water drawn as B has it against the middle
+frame: one scroll step apart, no fault); no artefact at the switch. Smoke test passed
+(`smoke-*-3718..3722`), unit tests pass.
+
+Menu (user): the gold highlight of the selected row is missing only the first time the Options
+screen is opened after starting the game (from the field menu: `opt-fieldmenu2`, `opt-field-*`, with
+any settings; the new-game Options screen of `pre-boat` shows it). Not looked into yet.
+
+### Frame interpolation: the hall's pillars and their reflections (2026-12-08)
+
+With interpolation running in the hall ("works in the hall now, glitches are still there too"), the
+remaining glitch of the second hall save (`user-eye2-hall` frame 148, 3.3%): whole pillars drawn
+halfway between a pillar and its reflection, with spikes. The floor reflects every pillar with
+look-alike packets (same signature), and when the game added or dropped one, the drawing-order
+alignment slid by one: a pillar blended with a reflection (`itest-h148-tint2`: the wrong pillars are
+blended packets, not guessed ones).
+
+- **Winding in the signature** (`describe`): the first triangle over 8 square pixels, its winding
+  taken as for a strip (every second triangle reversed). A mirrored copy winds the other way, so a
+  reflection no longer matches a pillar. Frame 148: 26.85 -> 34.70 dB, 3.33% -> 0.12%, the pillars
+  in place (`itest-h148-wind`).
+- **Re-pairing also takes A's unpaired look-alikes** as candidates (when a look-alike comes into or
+  leaves view, the right partner is the one left without one); groups of 1-32, up to 48
+  candidates, same size, still only on a clear gain.
+
+Series (`itest-*-wind`, mean PSNR / artefact share): hall saves 40.69 / 0.053%, 39.88 / 0.088% (was
+37.84 / 0.27%), 40.24 / 0.068%; Lordlake 51.09 / 0.004%, user save 43.85 / 0.008%; Sol-Falena 38.21 /
+0.14%. Left: a spike near a pillar cut at the screen edge (`hall2` frame 104), and in Sol-Falena
+frame 708 a water layer not taken as scrolling. Play counts were not comparable this time (another
+application at full CPU: the same build 41-70 in-between pictures per 2 s in the hall). Pairing
+~5 ms in the hall. Smoke test passed (`smoke-*-3738..3742`), unit tests pass.
+
+### Frame interpolation: shadows that jump between pillars (2026-12-08, user video)
+
+The user, after the pillar fix: "hall still has issues", then a video (`Enregistrement 2026-12-08
+114911`, quick saves kept as `private/states/user-eye4-q1.state` and `user-eye4-blobs.state`). A scan
+of the video for frames that differ from both neighbours found two glitches: dark soft blobs on the
+floor beside the carpet for one picture (4 s and 18.3 s, the quick save at the second), and the dark
+area under the gallery drawn too far, with a hard line along the carpet's edge (10.2 s).
+
+- **Blobs**: the pillars' floor shadows (look-alikes, one signature) again paired with the shadow
+  of another pillar. Re-pairing needs a spare partner, and when one shadow leaves view at the top
+  while another enters at the bottom there is none: the pair spans two pillars (`[INTERPUNPAIR]`
+  with `SUIKODEN_INTERP_LOG=1`: pieces "moving" 30-120 px with the scene still). New check after
+  re-pairing: a look-alike (its signature twice or more in A or B) whose centre moves further from
+  the scene's median motion than max(24 px, 3x that motion) loses its partner and is drawn as the
+  real frame has it. The replay from the quick save showed the blob with the old rule
+  (`itest-blobs3off` frame 96, artefact share 0.60%) and not with the check.
+- **Dark area**: re-pairing also swapped the gallery's large soft-shadow strips (2704 bytes): a
+  piece's centre was taken from its first 16 vertices, which says little for a strip the game cuts
+  anew, so two strips "moved" ±28 px with the scene still (`itest-blobs3` frame 8, 38.0 -> 31.2 dB).
+  The centre is now the mean of all vertices. A first try instead limited re-pairing to small pieces
+  (at most 512 bytes): the pillar shadow groups include pieces of 1456-2896 bytes, and the blobs and
+  a pillar halfway came back (`itest-hall2-r6` frame 104, 3.37%; `[INTERPREPAIR]` lists the re-paired
+  pieces).
+
+`SUIKODEN_INTERP_REPAIR=1` gives the rule before this change (first 16 vertices, no check), for
+comparison.
+
+Series (mean PSNR / artefact share / worst picture; runs differ in timing, so the "repeat" baseline
+is given where it moved): hall saves 40.77 / 0.049% / 0.22% (was 40.69 / 0.053% / 0.22%), 39.80 /
+0.076% / 1.34% (was 39.88 / 0.088% / 3.00%), 39.15 / 0.088% / 0.92% (repeat 28.60, was 30.22);
+the quick save of the video 37.19 / 0.098% / 0.28% (old rule 37.23 / 0.098% / 0.60%); Lordlake
+50.08 / 0.0047%, user save 44.13 / 0.0076%; Sol-Falena 38.46 / 0.054% / 0.15% (was 38.21 / 0.14% /
+6.8%). Pairing 3.5 ms in Lordlake (was 3.1: every vertex for the centre), 5.7 ms in the hall.
+Smoke test passed (`smoke-*-3789..3793`), unit tests pass. The user walked the hall from the quick save
+(`probe-3794`): "Looks fine now".
+
+## Options screen: the highlight on the first opening (2026-12-08, user report)
+
+The user: on the in-game Options screen (Select menu > Options) the selected row is not highlighted
+and its label does not move right as on the game's own screen; "only the 1st time the menu is
+opened after launching the game" (video `Enregistrement 2026-12-07 111829`). Every probe starts
+the game afresh, so every probe opened it a first time: no gold bar with any settings, 30 or 60 fps,
+HD textures off, 4:3 (`opt-field-*`); the new-game Options screen of `pre-boat` (a save made on the
+screen) shows it.
+
+- The highlight is two sprites of the image named "choice" (`0xA49074`, `0xA49078`), made by the
+  screen's build (0x3D47C0, `0x2280C0` with the name at 0x6E2578) and moved to the cursor row by the
+  list's redraw (0x3D5FA0, which also puts the selected label at x -20 instead of -50: the shift).
+  They exist on the first opening (non-zero, `opt-twice2` EE watch) but show nothing, while the
+  screen's other sprites, made the same way from the same texture handle ("bg02" and others), show.
+  Why "choice" is not ready the first time was not traced.
+- Fix (`runtime/suikoden5_options_page.cpp`, `refreshHighlight`): when a new screen reaches its
+  list, the two sprites are made again as the build makes them, the old ones freed, and the redraw
+  places them: the gold bar and the label shift on the first opening, on the game's list and on
+  PC Settings (`opt-fix4`).
+- With the highlight visible, a second quirk showed: the cursor is kept from the last Options
+  screen, so after the new game's screen it stood on "Start game" (row 9), which the in-game screen
+  (9 rows) does not have: the bar stood on an empty row and the help read "Begin the game."
+  (`opt-cursor`, `opt-fix`). Such a cursor now starts on the first row.
+- The game shows the first help line asked for in a frame, so the order is: the cursor, then the
+  "R1: PC Settings" hint (its redraw), then the highlight.
+
+Not changed: back from PC Settings every value text is white, the unselected ones too (already so
+in November, `optpage-1497`). Smoke test passed (`smoke-*-3750..3754`), unit tests pass.
+
+## PC Settings: the selected row moves right (2026-12-08, user request)
+
+The user: the selected row should move right as on the game's own Options screen. The game puts the
+selected row's label node at x -20 instead of -50 (the redraw 0x3D5FA0), which moves the label box
+and its text 30 px. Our page kept every label node at -50, because each option's value is in the
+label's own text (right-aligned to the text's width) and would have moved too. Now the selected
+row's node is at -20 as in the game; its text is 30 px narrower, so the value stays in its box, and
+the gap before the value 3 characters shorter (the font's advance is 10 px), so the label moves
+with its box (`opt-shift-3796`: an option row, "Quit game", and the game's screen after L1).
+The page's own value boxes on the last two rows hang from the label node too: on the selected row
+they are placed 30 px further left so they stay in line (`shade-row`).
+
+## Screen shading (2026-12-08, user request)
+
+The user: "the darkening layer at the bottom half of the screen", in the palace hall the floor darker
+below an arc (a screenshot with the line drawn); "maybe add an option to disable it". Not the
+rendering resolution the (native 1x: the same mean brightness, `dark-ss1-3799`).
+
+A log of camera-wide draws (the interpolation's packet list, then a filter giving one texture
+alpha 0, `drop-*`) found three in the hall:
+- texture 0x3E00, alpha 0x18: the floor reflection;
+- texture 0x2FC0, ALPHA 0x48 (Cs*As + Cd), colour 0x80 0x80 0x80, alpha 0x40, 12 vertices over the
+  whole screen: a light from the top, whose lower edge is the user's arc;
+- texture 0x2FE0, ALPHA 0x42 (Cd - Cs*As), colour 0x80 0x64 0x55 (warm), alpha 0x40: a shade from the
+  bottom (without it the lower right of the hall goes from grey level 82 to 102).
+
+Where they are (one second of each save, counted per second at 60 or 30 fps): the palace hall and the
+palace front 2 light and 1 shade layers per frame, a Sol-Falena bridge 1 and 1; Lordlake, the field
+near it, the title's Options screen and a battle none. So the capital's maps, inside and out.
+
+First version: a setting *Bottom shading* (On, Off): with Off, a textured draw that covers the screen (600 x 400 pixels or more) with the
+subtractive blend 0x42 gets alpha 0 on its way to paraLLEl-GS (`bottomShade` in
+`runtime/suikoden5_pgs.cpp`; GS state across transfers: PRIM and ALPHA_1/2). Fades are untextured
+and stay. The light layer is kept: without it the upper half would lose its light, a larger change
+to the look. The CPU rasteriser (fallback) still draws the shade. Hall with Off: the lower floor
+lighter, the stairs and water on the right lit (`shade-on/off-*`).
+
+The user then: "It's drawn differently when not enabling HD. How come?" The first comparison
+(`dark-hd1/0-*`, then `hdcmp-*`) had loaded no HD pack in either run: `SUIKODEN_HD_TEXTURES=1` is
+not the On value (the empty default is), so both were HD off. With the pack really on (`hd2-on`, 29
+files loaded) and the shade isolated (shade on minus off, `lay-hd*-sh*`), the shade differs: the
+game's 64x64 PSMT8 gradient comes out in coarse steps and reaches higher, the pack's is smooth and
+lower with a ragged top. `SUIKODEN_HD_TRACE=1` names the files, the same two in the hall, the palace
+front and the Sol-Falena bridge (`hdtr-bridge`): `feb6b27d1ada0237` (the light) and
+`422b0212ba62bb91` (the shade), both 256x256 RGBA, white with the gradient in the alpha. The
+light's alpha drops sharply along a curve: that is the user's arc.
+
+The setting became *Screen shading* (`SUIKODEN_SCREEN_SHADING`, Graphics, live): HD (default, as
+before), Original (`original`: `suikodenPgsReplacement` refuses those two pack files, so the game's
+gradients are drawn while every other texture stays HD), No dark layer (`0`, the alpha-0 rule
+above).
+
+The user tried both in the hall (`probe-3850`): "Both look good".
+
+## Options screen: values white after PC Settings (2026-12-08)
+
+The user had not noticed the issue listed as open since November ("back from PC Settings every
+value text is white", `optpage-1497`) and asked for a new check. It holds, briefly: after L1 every
+choice of every row was white (`white-check`: "Fast", "Mono", "Off"...), until the first cursor move
+dimmed the unselected ones again. The cursor handler (0x3D5D90) calls only the cursor sound and the
+list's redraw (0x3D5FA0), the same redraw `leavePage` already calls; but `leavePage` sets the value
+texts again just before, and a text set in a frame comes out white whatever colour the redraw gives
+it in that frame. `leavePage` now asks for one more redraw on the next frame (`g_page.recolour`,
+done in `optionsTask` after the game's own task): the values are dimmed as on opening, with the
+right help line (`white-fix`).
+
+## Frame interpolation: the pillar spike at the screen edge (2026-12-08)
+
+Listed as open since "the hall's pillars and their reflections" (`itest-hall2-wind` frame 104): a dark
+sliver near a pillar cut at the screen edge. Looked at again in that picture, the slivers (lower left
+and near the top) are pillar floor shadows stretched between two places, the same pairing as the
+blobs (DEVLOG "shadows that jump between pillars"). With that change no spike is left: the five hall
+saves replayed with every in-between picture kept (`itest-sk-*-3859..3863`, 418 pictures, the same
+walk in four directions), ranked by the share of pixels over 60 levels darker than the real frame;
+the worst (0.55%, `user-eye-hall-flicker` frame 220; 0.51%, `user-eye3-hall` frame 296) show only
+the characters' in-between poses and sub-pixel edges along the carpet and stairs. No code change.
+
+## Frame interpolation: canal water in layers (2026-12-08)
+
+Open since "the hall's pillars and their reflections": in Sol-Falena a water patch out of step
+(`itest-sf-wind` frame 708, 6.8%). The walk from `bridge-now` no longer reaches frame 708 (the frame
+counter restarts at a map change near frame 484), but testing the in-between frames (start 201, 202,
+203 instead of 200; `itest-water-o20*`) found the same fault: thin horizontal stripes across the left
+canal (`o202` frame 598, 2.97%; frames 582-610 1.78%).
+
+The canal water is drawn in layers over the same geometry. One layer scrolls and, with the water rule,
+is drawn as B has it; another (texture 0x2BE0) keeps its texture coordinates (279 of 300 sampled
+vertices exact), so it is not "scrolling" and was blended toward A: the two copies of the surface
+half a frame apart, alternating in stripes (and in a patch where one quad of a layer was
+blended). A first try sampled every texture once water was in the frame (a texture is sampled only
+when it has unmatched or rejected pieces), with the condition that a texture found so must scroll by
+one shared shift (deck pieces re-cut near the camera passed the test alone): it found nothing at
+the stripes (`waterfix3`, a temporary log), since the still layer does not scroll at all.
+
+Fix (`runtime/suikoden5_interp.cpp`, water rule): pieces drawn over the same surface follow it. The
+vertex positions of the pieces drawn as B has them are collected; any other piece with at least 3
+vertices, 4 in 5 of them on those positions, is drawn as B has it too (`layered` in `[INTERPLOG]`).
+
+Walks from `bridge-now` (mean PSNR / artefact share / worst three):
+- start 201: 38.68 dB / 0.045% / 1.02 (581, a sub-pixel shift of the whole deck, not water), 0.37, 0.19
+  (was 1.02, 0.56, 0.19);
+- start 202: 38.52 / 0.052% / 1.68 (278: one small water quad at the top and deck pieces re-cut near
+  the camera), 0.58, 0.56 (was 2.97, 1.78, 1.78);
+- start 203: 38.60 / 0.046% / 1.10, 0.37, 0.34 (was 1.29, 1.19, 1.10).
+
+Series (`itest-*-w1`): hall saves 37.79 / 0.078% (repeat 26.25: more motion than earlier runs),
+42.20 / 0.045%, 40.25 / 0.070%; Lordlake 46.88 / 0.0042%, user save 43.33 / 0.0073%; Sol-Falena
+38.41 / 0.052% / 0.15%. The play counts of this series (9 and 33 in-between pictures per 2 s) are not
+comparable: another game was running at the time. Measured again with the PC free
+(`itest-*-p1..p3off`, the same build with the new rule skipped by a temporary switch, then on, then
+off): Lordlake 80 in-between pictures per 2 s, 3.5 ms pairing, as before; the rule costs about
+0.5 ms of pairing in water scenes (hall 5.7-5.8 -> 6.4 ms, the bridge 5.3-5.4 -> 5.9 ms), and the
+picture counts swing between identical runs (hall without the rule 2, then 64; with it 66; the
+bridge 74 and 79 without, 107 with), so no loss shows there. Smoke test passed
+(`smoke-*-3894..3898`), unit tests pass.
+
+### Canal water: the flicker (2026-12-08, user eye test)
+
+The user walked the bridge with the layer rule and saved where it went wrong
+(`private/states/user-eye5-water.state`, "walk up from the save"): "water flickers". The
+comparison test and a dump of the shown pictures (`e5-show-3905`, 117 in-between pictures, none
+with pixels outside the range of the real frames around them) found nothing, since each picture on
+its own was right. The flicker is between pictures: `[INTERPLOG]` per frame (`e5-log`) showed the
+pieces drawn as B has them swinging between 30 and 48 from one frame to the next. The scrolling test
+is made afresh every frame on a sample that depends on which pieces matched, so a water layer was
+taken as scrolling in one frame (drawn as B has it) and not in the next (blended): the layer jumped
+back and forth.
+
+Fix: a texture found clearly scrolling (under half its sampled vertices exact and at most 1 in 10
+far: the bridge's water layers 3340, 3380, 31A0, 31E0 12-35% exact, none far) at least 3 times,
+each within 60 frames of the one before, stays scrolling until 60 frames after the last find, and
+keeps the rule on. First tries: holding every find cost Lordlake 0.0042% -> 0.014% (scenery there
+passes the plain test now and then, 67-79% exact, `itest-llhold2`), and 3 finds without the
+clearness test still held eight Lordlake textures. Now the bridge (`e5-log4`) holds its four water
+layers and the count moves smoothly (30-50 with the view), Lordlake holds only 0x3FC0 (the texture
+the game renders the character shadows into).
+
+Series (`itest-*-w3`): hall saves 39.75 / 0.059%, 42.24 / 0.050%, 39.24 / 0.088%; Lordlake 51.72 /
+0.0040%, user save 43.57 / 0.0077%; Sol-Falena 38.18 / 0.048% / 0.15%; the bridge walk from frame
+202 38.15 / 0.042%, worst 0.58% (2.97% before the layer rule). Play: hall 99 in-between pictures and
+12 frames without per 2 s, pairing 5.9 ms; Lordlake 110 and 3, 3.5 ms. Smoke test passed, unit
+tests pass.
+
+The user walked the bridge again from the save (`probe-3940`): "Water looks fine now".
+
 ## macOS (Apple silicon) build
 
 `setup.sh`, `play.sh` and `tools/build-linux.sh` also run on an arm64 Mac (macOS 26, M3 Max, Apple

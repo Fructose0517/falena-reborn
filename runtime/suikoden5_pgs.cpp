@@ -403,8 +403,103 @@ namespace
         return on;
     }
 
+    // Screen shading (SUIKODEN_SCREEN_SHADING, user request 2026-12-08; DEVLOG "Screen shading"):
+    // the capital's maps (the palace inside and out, Sol-Falena) draw two camera-wide layers over
+    // the scene, a light from the top drawn additively (ALPHA 0x48: Cs*As + Cd) and a shade from the
+    // bottom drawn subtractively (ALPHA 0x42: Cd - Cs*As), both textured gradients (the palace hall:
+    // textures 0x2FC0 and 0x2FE0, alpha 0x40, drop-2FE0-*). Not in Lordlake, on the world map or in
+    // battle (survey-*). The HD pack redraws both gradients (kHdShadingFiles), with a hard edge in
+    // the light's alpha: the arc the user saw. Modes: 0 as drawn (the pack's gradients with HD
+    // textures on), 1 "original" (the game's own gradients, see suikodenPgsReplacement), 2 "0" (no
+    // shade: a textured draw that covers the screen, 600 x 400 pixels or more, with the subtractive
+    // blend gets alpha 0, Cd - Cs*0 leaving the picture as it is; fades are untextured and stay).
+    std::atomic<int> g_screenShading{[] {
+        const char *v = suikodenSwitch(suikoden_switch::SCREEN_SHADING);
+        return v && std::strcmp(v, "original") == 0 ? 1 : v && v[0] == '0' ? 2 : 0;
+    }()};
+    void bottomShade(const void *&data, size_t size)
+    {
+        if (g_screenShading.load(std::memory_order_relaxed) != 2)
+            return;
+        // GS state across transfers (one GS worker thread sends them in order).
+        static uint64_t alpha[2] = {0, 0}, prim = 0;
+        static thread_local std::vector<uint8_t> copy;
+        const uint8_t *in = static_cast<const uint8_t *>(data);
+        bool copied = false;
+        size_t off = 0;
+        while (off + 16 <= size)
+        {
+            uint64_t lo, hi;
+            std::memcpy(&lo, in + off, 8);
+            std::memcpy(&hi, in + off + 8, 8);
+            off += 16;
+            const uint32_t nloop = uint32_t(lo & 0x7FFFu), flg = uint32_t((lo >> 58) & 3u);
+            uint32_t nreg = uint32_t((lo >> 60) & 0xFu);
+            if (nreg == 0)
+                nreg = 16;
+            const size_t bytes = flg == 0 ? size_t(nloop) * nreg * 16 : flg == 1 ? ((size_t(nloop) * nreg + 1) / 2) * 16 : size_t(nloop) * 16;
+            if (off + bytes > size)
+                break;
+            if (flg == 0)
+            {
+                if ((lo >> 46) & 1u)
+                    prim = (lo >> 47) & 0x7FFu;
+                int32_t x0 = INT32_MAX, y0 = INT32_MAX, x1 = INT32_MIN, y1 = INT32_MIN;
+                bool colours = false;
+                for (uint32_t i = 0; i < nloop * nreg; ++i)
+                {
+                    const uint32_t reg = uint32_t((hi >> (4u * (i % nreg))) & 0xFu);
+                    const uint8_t *q = in + off + i * 16u;
+                    uint64_t v;
+                    std::memcpy(&v, q, 8);
+                    if (reg == 0xEu)
+                    {
+                        if (q[8] == 0x00u)
+                            prim = v & 0x7FFu;
+                        else if (q[8] == 0x42u || q[8] == 0x43u)
+                            alpha[q[8] - 0x42u] = v;
+                    }
+                    else if (reg == 0x1u)
+                        colours = true;
+                    else if (reg == 0x4u || reg == 0x5u)
+                    {
+                        const int32_t x = int32_t(v & 0xFFFFu), y = int32_t((v >> 32) & 0xFFFFu);
+                        x0 = std::min(x0, x);
+                        y0 = std::min(y0, y);
+                        x1 = std::max(x1, x);
+                        y1 = std::max(y1, y);
+                    }
+                }
+                const uint32_t type = uint32_t(prim & 7u);
+                const bool textured = (prim >> 4) & 1u, blended = (prim >> 6) & 1u;
+                const uint64_t a = alpha[(prim >> 9) & 1u] & 0xFFu;
+                if (colours && textured && blended && type >= 3u && type <= 6u && a == 0x42u && x1 - x0 >= 600 * 16 && y1 - y0 >= 400 * 16)
+                {
+                    if (!copied)
+                    {
+                        copy.assign(in, in + size);
+                        copied = true;
+                    }
+                    for (uint32_t i = 0; i < nloop * nreg; ++i)
+                        if (((hi >> (4u * (i % nreg))) & 0xFu) == 0x1u)
+                            copy[off + i * 16u + 12u] = 0;
+                }
+            }
+            off += bytes;
+        }
+        if (copied)
+            data = copy.data();
+    }
+}
+
+int suikodenScreenShading() { return g_screenShading.load(std::memory_order_relaxed); }
+void suikodenScreenShadingSet(int mode) { g_screenShading.store(mode >= 0 && mode <= 2 ? mode : 0, std::memory_order_relaxed); }
+
+namespace
+{
     void send(Pgs &p, const void *data, size_t size)
     {
+        bottomShade(data, size);
         if (p.rec)
         {
             const uint8_t head[2] = {uint8_t(ParallelGS::GSDumpPacketType::Transfer), 3};
@@ -829,6 +924,11 @@ namespace
         uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0, statRisky = 0, statStill = 0;
         double statSince = 0.0, statBusy = 0.0;
         double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
+        // Adaptive quality of the in-between pictures (interpAdaptSs below).
+        ParallelGS::GSOptions options2{};
+        bool adaptive = false;         // the real frames are x16 and SUIKODEN_INTERP_SS is not set
+        std::atomic<int> wantSs{0};    // set on the game thread
+        int currentSs = 0;             // the second instance's, on the interpolation thread
     };
     Interp g_interp;
 
@@ -838,6 +938,49 @@ namespace
     double nowSeconds()
     {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    // Adaptive quality of the in-between pictures (user: "the interpolation stops" in the palace
+    // hall, eye-hall-video). The in-between pictures take the real frames' x16
+    // (DEVLOG "Interpolation: in-between pictures as sharp as the frames"), and the second instance
+    // also draws every real frame: in heavy scenes (the hall's reflective floor, ~2,500 packets)
+    // the thread fell behind and drew an in-between picture for ~44 frames in 120; at x4, 99.
+    // So: x16 while the thread keeps up; x4 when it was behind for more than a fifth of the last
+    // 60 frames; back to x16 after 4 s without falling behind, then 8, 16... s more if it falls
+    // behind again at once (at most 64 s), so a heavy scene does not switch back and forth.
+    void interpAdaptSs(size_t backlog)
+    {
+        if (!g_interp.adaptive)
+            return;
+        static int window = 0, behind = 0, cleanWindows = 0, waitWindows = 4;
+        static int lastRaise = -1000; // window count when x16 was last restored
+        static int windows = 0;
+        ++window;
+        if (backlog > 0u)
+            ++behind;
+        if (window < 60)
+            return;
+        ++windows;
+        const int want = g_interp.wantSs.load(std::memory_order_relaxed);
+        if (want == 16 && behind * 5 > window)
+        {
+            g_interp.wantSs.store(4, std::memory_order_relaxed);
+            // Behind again right after going back up: wait longer next time.
+            waitWindows = windows - lastRaise <= 2 ? std::min(waitWindows * 2, 64) : 4;
+            cleanWindows = 0;
+        }
+        else if (want == 4)
+        {
+            cleanWindows = behind == 0 ? cleanWindows + 1 : 0;
+            if (cleanWindows >= waitWindows)
+            {
+                g_interp.wantSs.store(16, std::memory_order_relaxed);
+                lastRaise = windows;
+                cleanWindows = 0;
+            }
+        }
+        window = 0;
+        behind = 0;
     }
 
     void interpPost(InterpJob &&job)
@@ -904,11 +1047,16 @@ namespace
             // ~1.8 ms more each since the window stopped copying pictures. Medium/Low follow it down.
             // SUIKODEN_INTERP_SS=4 (debug) restores the old x4.
             int factor = static_cast<int>(p.options.super_sampling);
-            if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
-                factor = std::atoi(v);
+            const char *ssSwitch = suikodenSwitch(suikoden_switch::INTERP_SS);
+            if (ssSwitch && ssSwitch[0])
+                factor = std::atoi(ssSwitch);
+            g_interp.adaptive = !(ssSwitch && ssSwitch[0]) && factor == 16;
             if (factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16)
                 options2.super_sampling = ParallelGS::SuperSampling(factor);
             g_interp.highResolution = int(options2.super_sampling) >= 4;
+            g_interp.options2 = options2;
+            g_interp.currentSs = int(options2.super_sampling);
+            g_interp.wantSs.store(g_interp.currentSs, std::memory_order_relaxed);
             if (!g_interp.iface2->init(g_interp.device2.get(), options2))
             {
                 std::fprintf(stderr, "[INTERP] second paraLLEl-GS instance failed to start\n");
@@ -1017,6 +1165,20 @@ namespace
 
     void interpFrame(InterpJob &job)
     {
+        // Adaptive quality (interpAdaptSs): the second instance switches between x16 and x4 here,
+        // between frames, as the parallel-gs replayer switches live.
+        if (g_interp.iface2)
+        {
+            const int want = g_interp.wantSs.load(std::memory_order_relaxed);
+            if (want != 0 && want != g_interp.currentSs)
+            {
+                g_interp.iface2->set_super_sampling_rate(ParallelGS::SuperSampling(want), g_interp.options2.ordered_super_sampling,
+                                                        g_interp.options2.super_sampled_textures);
+                std::fprintf(stderr, "[INTERP] in-between pictures at x%d (%s)\n", want,
+                             want < g_interp.currentSs ? "the thread fell behind" : "time to spare again");
+                g_interp.currentSs = want;
+            }
+        }
         const uint64_t testAt = interpTestBase(job.frameId);
         const bool testing = testAt != 0u;
         bool keepPrev = false;
@@ -1330,6 +1492,7 @@ namespace
             interpStop(p);
             return;
         }
+        interpAdaptSs(backlog);
         const bool movieFrame = suikodenInterpHasMovie() && suikodenMpegPlaying(); // read before the frame is taken
         InterpJob job;
         job.kind = InterpJob::Kind::Frame;
@@ -2479,6 +2642,15 @@ Vulkan::ImageHandle suikodenPgsReplacement(const ParallelGS::TextureDescriptor &
     if ((psm == kPsmt8 || psm == kPsmt4) &&
         !hdClutHash(vram, g_suikodenPgsTexCbp, uint32_t(t.CPSM), g_suikodenPgsTexCsm, psm, key.clut))
         return {};
+    // Screen shading "Original": the pack's two shading gradients (the light from the top, the shade
+    // from the bottom; the capital's maps, every scene checked: hdtr-bridge, hdtrace-front,
+    // lay-hdon-shon) are not used.
+    static constexpr uint64_t kHdShadingFiles[2] = {0xfeb6b27d1ada0237ull, 0x422b0212ba62bb91ull};
+    if (g_screenShading.load(std::memory_order_relaxed) == 1 && (key.tex == kHdShadingFiles[0] || key.tex == kHdShadingFiles[1]))
+    {
+        markReplacedTex(desc.tex0.bits, false);
+        return {};
+    }
     ++g_hd.hashed;
     // Images belong to the device of the instance asking (the interpolation thread has its own).
     const bool second = t_hdVram != nullptr && g_interp.device2;

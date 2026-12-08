@@ -14,6 +14,7 @@
 {"Graphics", "Rendering resolution", "SUIKODEN_PGS_4X", {{"2560 x 1792 (4x)", ""}, {"1280 x 896 (2x)", "0"}}, Live::Restart, nullptr, true},
 {"Graphics", "Picture quality", "SUIKODEN_PGS_SS", {{"High (x16)", ""}, {"Medium (x4)", "4"}, {"Low (x1)", "1"}}, Live::Restart, nullptr, true},
 {"Graphics", "HD textures", "SUIKODEN_HD_TEXTURES", {{"On", ""}, {"Off", "0"}}, Live::Restart, nullptr, true},
+{"Graphics", "Screen shading", "SUIKODEN_SCREEN_SHADING", {{"HD", ""}, {"Original", "original"}, {"No dark layer", "0"}}, Live::ScreenShading, nullptr, true},
 {"Graphics", "Frame rate", "SUIKODEN_FPS60", {{"30 fps (original)", ""}, {"60 fps", "1"}}, Live::Restart, nullptr, true},
 {"Graphics", "Frame interpolation", "SUIKODEN_FRAMEGEN", {{"Off", ""}, {"On (experimental)", "geometry"}}, Live::Interpolation, nullptr, true},
 {"Graphics", "Colours", "SUIKODEN_COLOURS", {{"Original", ""}, {"Vibrant", "vibrant"}}, Live::Colours, nullptr, true},

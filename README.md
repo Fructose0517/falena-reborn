@@ -55,6 +55,9 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   voice (PC Settings > Accessibility > Read dialogue aloud).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
+- **Screen shading**: the capital's maps (the palace, Sol-Falena) shade the screen with a light from
+  the top and a dark gradient from the bottom. With HD textures the pack's versions are used, which
+  have a hard edge; *Original* keeps the game's own, and *No dark layer* leaves the dark one out.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
 - **Controller and keyboard**, with button prompts matching your device.
@@ -215,8 +218,8 @@ screen (Triangle goes back too):
 - **Display:** window mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter.
 - **Graphics:** a graphics preset (Original, Enhanced or Smooth, the setup window's presets: it sets
   aspect ratio, rendering resolution, HD textures and frame rate together, and shows Custom when you
-  change one of them yourself), rendering resolution, picture quality, HD textures, frame rate,
-  frame interpolation, colours (Original or a more vivid Vibrant).
+  change one of them yourself), rendering resolution, picture quality, HD textures, screen shading (the capital's light and dark gradients: HD, Original or No dark
+  layer), frame rate, frame interpolation, colours (Original or a more vivid Vibrant).
 - **Sound:** the voice language.
 - **Accessibility:** colour-blind modes (protanopia, deuteranopia, tritanopia), auto-advance text
   (Off, Normal or Fast: a dialogue box goes on by itself after its voice clip, or after time to read
@@ -228,8 +231,9 @@ brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.
 
 **Frame interpolation (experimental):** on screens faster than 60 Hz it draws extra pictures
 between the game's frames, made from the game's own drawing. It is off by default. It can show
-glitches the PS2 never had, such as faint lines on some scenery (the bridge water at the screen
-edge). Its extra pictures are drawn at the same picture quality as the game's frames, so thin grass
+glitches the PS2 never had, such as faint lines on some scenery. Water moves at the game's own
+rate while the rest is interpolated: its extra pictures there cracked into black lines. In heavy scenes
+(the palace hall) the extra pictures drop to a lower quality so they keep coming. Its extra pictures are drawn at the same picture quality as the game's frames, so thin grass
 no longer blinks at High; on a 240 Hz screen that costs some extra pictures in light scenes. Turn
 it off in *PC Settings* if something looks wrong, and tell us where.
 
