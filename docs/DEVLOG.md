@@ -12905,3 +12905,35 @@ reference pattern (22 references, 1 at +0x15C, 4 at +0x1D8), with 4 references a
 each, as the US slots have. The rows' evidence now says so (a lui/offset reference count over both
 boot ELFs, the files read straight from the ISO 9660 directory: pycdlib refused the EU image, "Expected
 at least 2 UDF Anchors").
+
+## European disc: version 1.00 against 1.01 (2026-12-08)
+
+The user added Redump's "Europe" image (`Suikoden V (Europe) (En,Fr,De,Es,It).iso`, 4,517,363,712
+bytes; `SYSTEM.CNF` VER 1.01; boot ELF SHA-256 `622504e6...`, the supported one) next to their own
+EU disc (VER 1.00, 4,496,560,128 bytes, boot ELF `588f7dce...`). Both have the serial SLES-54087;
+pycdlib cannot open the 1.00 image ("Expected at least 2 UDF Anchors", the US and 1.01 images
+open), so the files were read from the ISO 9660 directories directly.
+
+- **The three "choice" rows of the EU map** (added for the Options highlight) are now checked on
+  1.01 itself: "choice" at `0x6FB8A0`; 4 lui/offset references to `0xA53174` and to `0xA53178`, as
+  to the US addresses. The rows' evidence says so.
+- **Disc files**: 47 of 67 identical (movies, sound...). Different: the boot ELF (+2,560 bytes,
+  10,413,364 -> 10,415,924), all 17 overlays (a few bytes each; compressed, and they point into the
+  ELF), `SYSTEM.CNF` and `DATA.PAK` (-198,656 bytes).
+- **Inside `DATA.PAK`** (itself an ISO 9660 image from 0x1800): 1,245 of 7,738 files differ, all
+  `.ROM`; 1,231 of them hold the five-language message tables (the event files of every map, the
+  battle commons). Strings changed (counted per file, so repeated lines count again): English 0,
+  French 4,504, Italian 3,858, Spanish 2,631, German 160. Revised wording ("Faléna a toujours été" ->
+  "est redevenu"), spacing ("le[Hameau" -> "le [Hameau", "Prince !  Merci" -> one space), names
+  ("Lucretia" -> "Lucrezia" in Italian), and lines that did not match the scene (German: a
+  merchant's lines about Galleon replaced by the right ones).
+- **Program**: 67 of 15,660 functions differ (44 KB; a function of 1.01's instruction ranges, with
+  jump targets and immediates masked, not found in 1.00). About 20 are the text engine around
+  `0x22B000-0x237000` (US addresses; the text set, clear and colour calls of the PC Settings page
+  are there), others the memory card screen (its load/save strings in the five languages), menu
+  sliders and choices (`slider01`, `s_choice03`), the play time display (`%d:%02d:%02d`), a voice or
+  face loader (`face_pc108.rom`). So 1.01 is a localisation update: European text, and the code that
+  lays it out.
+
+1.00 stays unsupported (setup checks the boot ELF's digest): supporting it would need its own
+address map. The extracted files stayed in the session's scratchpad.
