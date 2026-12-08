@@ -12642,3 +12642,5 @@ The setting became *Screen shading* (`SUIKODEN_SCREEN_SHADING`, Graphics, live):
 before), Original (`original`: `suikodenPgsReplacement` refuses those two pack files, so the game's
 gradients are drawn while every other texture stays HD), No dark layer (`0`, the alpha-0 rule
 above).
+
+The user tried both in the hall (`probe-3850`): "Both look good".
