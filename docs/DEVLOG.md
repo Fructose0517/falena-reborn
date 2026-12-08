@@ -12699,4 +12699,10 @@ Walks from `bridge-now` (mean PSNR / artefact share / worst three):
 Series (`itest-*-w1`): hall saves 37.79 / 0.078% (repeat 26.25: more motion than earlier runs),
 42.20 / 0.045%, 40.25 / 0.070%; Lordlake 46.88 / 0.0042%, user save 43.33 / 0.0073%; Sol-Falena
 38.41 / 0.052% / 0.15%. The play counts of this series (9 and 33 in-between pictures per 2 s) are not
-comparable: another game was running at the time; to measure again, with the smoke test.
+comparable: another game was running at the time. Measured again with the PC free
+(`itest-*-p1..p3off`, the same build with the new rule skipped by a temporary switch, then on, then
+off): Lordlake 80 in-between pictures per 2 s, 3.5 ms pairing, as before; the rule costs about
+0.5 ms of pairing in water scenes (hall 5.7-5.8 -> 6.4 ms, the bridge 5.3-5.4 -> 5.9 ms), and the
+picture counts swing between identical runs (hall without the rule 2, then 64; with it 66; the
+bridge 74 and 79 without, 107 with), so no loss shows there. Smoke test passed
+(`smoke-*-3894..3898`), unit tests pass.
