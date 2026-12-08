@@ -52,7 +52,7 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   read the line.
 - **Dialogue log** of the last 1,000 lines, with speakers (press L or R3).
 - **Text-to-speech** (preview): dialogue lines that have no voice clip can be read aloud with a Windows
-  voice (PC Settings > Read dialogue aloud).
+  voice (PC Settings > Accessibility > Read dialogue aloud).
 - **Colour options**: a more vivid Vibrant mode and colour-blind modes (protanopia, deuteranopia,
   tritanopia).
 - **PC Settings** page inside the game's own Options screen (press R1 there).
@@ -199,7 +199,7 @@ on the PS2: progress since your last save is lost when you quit or return to the
 dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/Down or the mouse
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
-**Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings), dialogue the game does not voice
+**Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings > Accessibility), dialogue the game does not voice
 is read with an English Windows voice, the speaker's name first when it changes. *Unvoiced scenes*
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
 between voiced ones in cutscenes. Voiced lines are left to the game's voices, and so are lines shown
@@ -207,14 +207,21 @@ over a movie (the boat scene: its voices are in the movie's soundtrack); the nex
 starting, stops the one being read. Windows in another language may need an English voice
 added: Settings > Time & language > Speech > Add voices, English.
 
-**Settings:** open the game's Options screen and press **R1** for *PC Settings*: battle speed,
-button prompts, auto-advance text (Off, Normal or Fast: a dialogue box goes on by itself after its
-voice clip, or after time to read it), pause in background (on by default: the game and its sound
-stop while another window is active), window mode and size, aspect ratio, upscaling, frame-rate counter, variable refresh, a graphics preset
-(Original, Enhanced or Smooth, the setup window's presets: it sets aspect ratio, rendering resolution,
-HD textures and frame rate together, and shows Custom when you change one of them yourself),
-rendering resolution, picture quality, HD textures, colours (Original or a more vivid Vibrant), colour-blind modes
-(protanopia, deuteranopia, tritanopia), frame rate, frame interpolation, the voice language, reading unvoiced dialogue aloud and the speech speed.
+**Settings:** open the game's Options screen and press **R1** for *PC Settings*. It has five tabs;
+L1 and R1 go from one to the next, and past the first or the last back to the game's Options
+screen (Triangle goes back too):
+- **Gameplay:** battle speed, button prompts, pause in background (on by default: the game and its
+  sound stop while another window is active).
+- **Display:** window mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter.
+- **Graphics:** a graphics preset (Original, Enhanced or Smooth, the setup window's presets: it sets
+  aspect ratio, rendering resolution, HD textures and frame rate together, and shows Custom when you
+  change one of them yourself), rendering resolution, picture quality, HD textures, frame rate,
+  frame interpolation, colours (Original or a more vivid Vibrant).
+- **Sound:** the voice language.
+- **Accessibility:** colour-blind modes (protanopia, deuteranopia, tritanopia), auto-advance text
+  (Off, Normal or Fast: a dialogue box goes on by itself after its voice clip, or after time to read
+  it), reading unvoiced dialogue aloud and the speech speed.
+
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card
 brings. Everything is saved in `%LOCALAPPDATA%\Falena-Reborn\settings.ini`.

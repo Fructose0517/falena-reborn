@@ -7,7 +7,7 @@
 // (0x234EA0), each row's label carrying the option's value too (the game's font has one advance
 // for every glyph, so spaces align the values), the game's value texts are emptied and the
 // volume bars detached. While the page is shown the original 0x3D4200 is not run; the page reads
-// the game's pad word itself. L1, R1, Triangle or L2 go back, and every original text, the bars
+// the game's pad word itself. Triangle or L2 go back (L1/R1 change tabs, and go back past the ends), and every original text, the bars
 // and the cursor are put back. Values come from the settings model in runtime/suikoden5_menu.cpp,
 // which writes settings.ini and applies live changes on the window thread. After the options:
 // "Back", "Return to title" (user request 2026-12-03, see g_titleConfirmed) and "Quit game"
@@ -33,6 +33,7 @@
 int suikodenSettingIndex(const char *name); // runtime/suikoden5_menu.cpp
 int suikodenSettingCount();
 const char *suikodenSettingName(int i);
+const char *suikodenSettingSection(int i);
 bool suikodenSettingOnPage(int i);
 std::string suikodenSettingLabel(int i);
 std::string suikodenSettingValueLabel(int i);
@@ -75,21 +76,43 @@ namespace
     constexpr uint32_t kAutoBattleHelp = s5disc::A(0x0053F6E8u); // row 6's help, 3 per language, by its value
     constexpr uint32_t kAutoBattleValue = s5disc::A(0x00A49188u);
 
-    // The options on the page, top to bottom: the settings model's entries in registry order
-    // (runtime/switches.json, DEVLOG "Switch registry"), without those whose required switch is off
-    // (Auto-save without SUIKODEN_RESUME=1). Entries: the options, then "Back" and "Quit game". More than the
-    // screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the entry on
-    // the first row).
-    const std::vector<const char *> &settingsList()
+    // The page's tabs (ROADMAP QoL 16, DEVLOG "PC Settings in tabs"): one per registry group
+    // (Gameplay, Display, Graphics, Sound, Accessibility), in registry order (runtime/switches.json,
+    // DEVLOG "Switch registry"), each with its options top to bottom, without those whose required
+    // switch is off (Auto-save without SUIKODEN_RESUME=1) or kept off the page (the volumes). A tab
+    // with no option left is not shown. L1/R1 go through the tabs; past either end they go back to
+    // the game's Options screen.
+    struct Tab
     {
-        static const std::vector<const char *> list = [] {
-            std::vector<const char *> out;
+        std::string name;
+        std::vector<const char *> options;
+    };
+    const std::vector<Tab> &tabs()
+    {
+        static const std::vector<Tab> list = [] {
+            std::vector<Tab> out;
             for (int i = 0; i < suikodenSettingCount(); ++i)
-                if (suikodenSettingOnPage(i))
-                    out.push_back(suikodenSettingName(i));
+            {
+                if (!suikodenSettingOnPage(i))
+                    continue;
+                const std::string section = suikodenSettingSection(i);
+                auto tab = std::find_if(out.begin(), out.end(), [&](const Tab &t) { return t.name == section; });
+                if (tab == out.end())
+                    tab = out.insert(out.end(), Tab{section, {}});
+                tab->options.push_back(suikodenSettingName(i));
+            }
             return out;
         }();
         return list;
+    }
+    int g_tab = 0; // the tab shown
+    // Entries of the tab shown: its options, then "Back", "Return to title" and "Quit game". More
+    // than the screen's rows (10, or 9 in the in-game variant): the list scrolls (g_page.top = the
+    // entry on the first row).
+    const std::vector<const char *> &settingsList()
+    {
+        static const std::vector<const char *> none;
+        return tabs().empty() ? none : tabs()[size_t(std::clamp(g_tab, 0, int(tabs().size()) - 1))].options;
     }
     int entryCount()
     {
@@ -322,7 +345,7 @@ namespace
                    !playing(rdram) ? "Only during play." :
                    "Back to the title screen (asks first).";
         }
-        help += "   L1/R1: back"; // the box fits ~50 characters
+        help += "   L1/R1: tabs"; // the box fits ~50 characters
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
@@ -343,7 +366,7 @@ namespace
         for (int row = 0; row < rows; ++row)
             if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
                 writeFloat(rdram, labelNode, -50.0f);
-        setText(g, text(rdram, 0), "PC Settings");
+        setText(g, text(rdram, 0), tabs().empty() ? std::string("PC Settings") : "PC " + tabs()[size_t(g_tab)].name);
         for (int row = 0; row < rows; ++row)
         {
             const uint32_t obj = text(rdram, kLabels[size_t(row)]);
@@ -465,6 +488,19 @@ namespace
             writeFloat(rdram, valueNode, x + kAway);
             g_movedBoxes.emplace_back(valueNode, x);
         }
+        // Rows below the last entry (a short tab, DEVLOG "PC Settings in tabs"): the label's frame
+        // goes too, by its label node (1 + 2 * row; 17 and 19 for rows 8 and 9).
+        for (int row = 0; row < rows; ++row)
+        {
+            if (g_page.top + row < entryCount())
+                continue;
+            const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19));
+            if (!labelNode)
+                continue;
+            const float x = readFloat(rdram, labelNode);
+            writeFloat(rdram, labelNode, x + kAway);
+            g_movedBoxes.emplace_back(labelNode, x);
+        }
     }
 
     void enterPage(Guest &g)
@@ -473,6 +509,7 @@ namespace
         g_page.savedCursor = read32(g.rdram, getRegU32(g.ctx, 28) + s5disc::G(0x474Cu));
         g_page.cursor = 0;
         g_page.top = 0;
+        g_tab = 0;
         bars(g, false);
         row8Box(g, true);
         // The game's last row ("Start game", node 19) sits lower than the others; on our page it
@@ -609,9 +646,25 @@ namespace
             return;
         }
         const uint16_t pressed = read16(g.rdram, kPadPressed);
-        if (pressed & (kL1 | kR1 | kTriangle | kL2))
+        if (pressed & (kTriangle | kL2))
         {
             leavePage(g);
+            return;
+        }
+        if (pressed & (kL1 | kR1))
+        {
+            // The next or previous tab; past the first or last, the game's Options screen.
+            const int tab = g_tab + ((pressed & kR1) ? 1 : -1);
+            if (tab < 0 || tab >= int(tabs().size()))
+            {
+                leavePage(g);
+                return;
+            }
+            g_tab = tab;
+            g_page.cursor = 0;
+            g_page.top = 0;
+            g.call(kCursorSound, 0u);
+            drawPage(g);
             return;
         }
         const int rows = rowCount(g);

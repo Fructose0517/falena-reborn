@@ -104,18 +104,6 @@
       "defaults": {"SUIKODEN_BUTTON_PROMPTS": ""}
     },
     {
-      "id": "auto_advance",
-      "label": "Auto-advance text",
-      "group": "Gameplay",
-      "help": "Dialogue goes on by itself after the voice, or after time to read the text.",
-      "choices": [
-        {"label": "Off", "set": {"SUIKODEN_AUTO_ADVANCE": ""}},
-        {"label": "Normal", "set": {"SUIKODEN_AUTO_ADVANCE": "1"}},
-        {"label": "Fast", "set": {"SUIKODEN_AUTO_ADVANCE": "fast"}}
-      ],
-      "defaults": {"SUIKODEN_AUTO_ADVANCE": ""}
-    },
-    {
       "id": "pause_background",
       "label": "Pause in background",
       "group": "Gameplay",
@@ -170,6 +158,15 @@
         {"label": "Bilinear", "set": {"SUIKODEN_UPSCALE": "bilinear"}}
       ],
       "defaults": {"SUIKODEN_UPSCALE": ""}
+    },
+    {
+      "id": "vrr",
+      "label": "Variable refresh",
+      "group": "Display",
+      "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it.",
+      "advanced": true,
+      "choices": [{"label": "Off", "set": {"SUIKODEN_VRR": ""}}, {"label": "On", "set": {"SUIKODEN_VRR": "1"}}],
+      "defaults": {"SUIKODEN_VRR": ""}
     },
     {
       "id": "show_fps",
@@ -256,28 +253,6 @@
       "defaults": {"SUIKODEN_HD_TEXTURES": ""}
     },
     {
-      "id": "colours",
-      "label": "Colours",
-      "group": "Graphics",
-      "choices": [
-        {"label": "Original", "set": {"SUIKODEN_COLOURS": ""}},
-        {"label": "Vibrant", "set": {"SUIKODEN_COLOURS": "vibrant"}}
-      ],
-      "defaults": {"SUIKODEN_COLOURS": ""}
-    },
-    {
-      "id": "colourblind",
-      "label": "Colour blindness",
-      "group": "Graphics",
-      "choices": [
-        {"label": "Off", "set": {"SUIKODEN_COLOUR_BLIND": ""}},
-        {"label": "Protanopia", "set": {"SUIKODEN_COLOUR_BLIND": "protan"}},
-        {"label": "Deuteranopia", "set": {"SUIKODEN_COLOUR_BLIND": "deutan"}},
-        {"label": "Tritanopia", "set": {"SUIKODEN_COLOUR_BLIND": "tritan"}}
-      ],
-      "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
-    },
-    {
       "id": "fps",
       "label": "Frame rate",
       "group": "Graphics",
@@ -299,6 +274,16 @@
         {"label": "On (experimental)", "set": {"SUIKODEN_FRAMEGEN": "geometry"}}
       ],
       "defaults": {"SUIKODEN_FRAMEGEN": ""}
+    },
+    {
+      "id": "colours",
+      "label": "Colours",
+      "group": "Graphics",
+      "choices": [
+        {"label": "Original", "set": {"SUIKODEN_COLOURS": ""}},
+        {"label": "Vibrant", "set": {"SUIKODEN_COLOURS": "vibrant"}}
+      ],
+      "defaults": {"SUIKODEN_COLOURS": ""}
     },
     {
       "id": "musicvol",
@@ -363,9 +348,33 @@
       "defaults": {"SUIKODEN_VOICES": ""}
     },
     {
+      "id": "colourblind",
+      "label": "Colour blindness",
+      "group": "Accessibility",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_COLOUR_BLIND": ""}},
+        {"label": "Protanopia", "set": {"SUIKODEN_COLOUR_BLIND": "protan"}},
+        {"label": "Deuteranopia", "set": {"SUIKODEN_COLOUR_BLIND": "deutan"}},
+        {"label": "Tritanopia", "set": {"SUIKODEN_COLOUR_BLIND": "tritan"}}
+      ],
+      "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
+    },
+    {
+      "id": "auto_advance",
+      "label": "Auto-advance text",
+      "group": "Accessibility",
+      "help": "Dialogue goes on by itself after the voice, or after time to read the text.",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_AUTO_ADVANCE": ""}},
+        {"label": "Normal", "set": {"SUIKODEN_AUTO_ADVANCE": "1"}},
+        {"label": "Fast", "set": {"SUIKODEN_AUTO_ADVANCE": "fast"}}
+      ],
+      "defaults": {"SUIKODEN_AUTO_ADVANCE": ""}
+    },
+    {
       "id": "speech",
       "label": "Read dialogue aloud",
-      "group": "Sound",
+      "group": "Accessibility",
       "help": "Lines without a voice clip are read with an English Windows voice; \"Unvoiced scenes\" leaves voiced cutscenes alone.",
       "choices": [
         {"label": "Off", "set": {"SUIKODEN_SPEECH": ""}},
@@ -373,15 +382,6 @@
         {"label": "Every unvoiced line", "set": {"SUIKODEN_SPEECH": "all"}}
       ],
       "defaults": {"SUIKODEN_SPEECH": ""}
-    },
-    {
-      "id": "vrr",
-      "label": "Variable refresh",
-      "group": "Display",
-      "help": "For G-SYNC or FreeSync screens: the screen refreshes with each game picture, evenly, with less delay. On other screens the picture tears: leave it off. Frame interpolation is not used with it.",
-      "advanced": true,
-      "choices": [{"label": "Off", "set": {"SUIKODEN_VRR": ""}}, {"label": "On", "set": {"SUIKODEN_VRR": "1"}}],
-      "defaults": {"SUIKODEN_VRR": ""}
     }
   ]
 }

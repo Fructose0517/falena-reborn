@@ -12480,3 +12480,28 @@ generated code and captures). Changes since:
   exe, so only the launcher's own steps ran): its developer check has no errors; at setup it shows
   "Matches the verified Europe disc" for the EU image; another game's PS2 disc is refused ("its ID
   is SLES52913"). The build step itself was not run there (Windows program).
+
+## PC Settings in tabs (2026-12-08, user request; ROADMAP QoL 16)
+
+The PC Settings page was one scrolling list of 22 entries on a 9- or 10-row screen. It is now in
+tabs, one per registry group (`"group"` in `runtime/switches.json`), in registry order: Gameplay
+(battle speed, button prompts, pause in background, auto-save), Display (window
+mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter), Graphics (preset,
+rendering resolution, picture quality, HD textures, frame rate, interpolation, colours), Sound
+(voices; the volumes stay off the page), Accessibility (colour blindness, auto-advance text, read
+dialogue aloud, speech speed: moved out of Graphics, Gameplay and Sound; auto-advance text moved
+there on user request after the first version).
+- `runtime/suikoden5_options_page.cpp`: `tabs()` groups the page's options by
+  `suikodenSettingSection()` (new, `runtime/suikoden5_menu.cpp`); the title reads "PC <tab>" ("PC
+  Accessibility" still fits the title box); L1/R1 change tab and, past the first or the last, go
+  back to the game's Options screen; Triangle and L2 go back as before. The help line ends with
+  "L1/R1: tabs". Each tab ends with Back, Return to title and Quit game.
+- A short tab leaves rows of the screen unused: `extraBoxes()` now also moves those rows' label
+  nodes (1 + 2 * row; 17, 19) off the screen, like the value boxes beside the extra entries.
+- The registry keeps each group in one block (Variable refresh came after Sound, which gave the F1
+  menu a second Display header); the launcher's settings follow the same groups and order.
+- Checked (development build, `field-savepoint`, in-game 9-row variant): `optpage-tabs-3921` (every
+  tab, Graphics scrolled to Quit game, R1 past Accessibility and L1 past Gameplay back to the game's
+  Options screen, intact), `optpage-tabs-rows-3924` (no empty frames on Sound and Accessibility;
+  the game's screen after leaving has all its rows and bars). The title screen's 10-row variant was
+  not run.
