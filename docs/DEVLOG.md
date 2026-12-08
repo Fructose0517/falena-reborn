@@ -12559,7 +12559,8 @@ is given where it moved): hall saves 40.77 / 0.049% / 0.22% (was 40.69 / 0.053% 
 the quick save of the video 37.19 / 0.098% / 0.28% (old rule 37.23 / 0.098% / 0.60%); Lordlake
 50.08 / 0.0047%, user save 44.13 / 0.0076%; Sol-Falena 38.46 / 0.054% / 0.15% (was 38.21 / 0.14% /
 6.8%). Pairing 3.5 ms in Lordlake (was 3.1: every vertex for the centre), 5.7 ms in the hall.
-Smoke test passed (`smoke-*-3789..3793`), unit tests pass.
+Smoke test passed (`smoke-*-3789..3793`), unit tests pass. The user walked the hall from the quick save
+(`probe-3794`): "Looks fine now".
 
 ## Options screen: the highlight on the first opening (2026-12-08, user report)
 
