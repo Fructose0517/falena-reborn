@@ -12419,3 +12419,85 @@ Unit tests pass (85).
 picture per frame while walking (120 per 2 s, none skipped, interpolation thread ~60% busy; the
 window asked for one at this cost). Smoke test passed on a responsive PC (`smoke-*-3640..3644`).
 Open: Lordlake by eye; menu and dialogue flicker (not looked at yet).
+
+### Frame interpolation in towns, second round (2026-12-07, user eye tests)
+
+The user played both changes from Lordlake (`eye-lordlake-3645`, `eye-fixes-3669`, quick saves kept as
+`private/states/user-eye-*.state` and `user-eye2-*.state`): Lordlake fine but for some white and black
+lines; no flicker in menus; "much flickering and artifacts" in the palace hall. Four causes, four
+changes (each with a debug switch):
+
+1. **The cut gate fired on still frames** (the hall's flicker). Its rejected share was taken over the
+   packets that changed: nearly still hall frames with ~34 jumping effect packets were "100%
+   rejected" and held interpolation off for 30 frames at a time. Replaying the user's recorded input
+   (`replay-hall-3648`, `SUIKODEN_HOST_PACE=0`): 656 of 821 hall frames gated. Now at least 20
+   rejected and over 30% of the matched packets (the hall ~5%; the battle transition 44%):
+   `replay-hall2-3649`, only the 87 frames of the hold after entering the hall.
+2. **Look-alike packets paired in drawing order** (`SUIKODEN_INTERP_REPAIR`). The pillars' soft
+   shadows (identical quads) blended halfway between two pillars: dark blobs in neither frame
+   (`itest-hall-one`). Matched packets of one signature (groups of 2-32, same size) are re-paired by
+   the smallest mean vertex distance, applied when it at least halves the group's total distance.
+   That test: 31.65 -> 42.43 dB, artefact share 1.44% -> 0.05%.
+3. **Repeating textures cracked** (`SUIKODEN_INTERP_VOTE`; rule-of-rose-recomp's per-vertex vote).
+   Pieces paired by texture coordinate chose partners each on its own, and a repeating texture (the
+   hall carpet) offers several: a shared corner went to two places, a jagged black crack. Every vertex
+   of such a piece that is one point in B is put at one point: a blended piece's vertex there, else
+   the most common choice. And pieces drawn as B has them (unmatched, not pairable, or rejected)
+   follow their neighbours: with two or more vertices within 2 px of a moved vertex, the whole piece
+   moves by their mean displacement (the Lordlake stair top beside moved ground: a dark line).
+4. **The water rule caught a stair texture**: a re-cut piece changes its texture coordinates by more
+   where it is cut. Scrolling now also needs at most 20% of the sampled vertices moved by more than 3
+   keys (water: at most one per frame, two between the test's frames N and N+2).
+
+Test series (`SUIKODEN_INTERP_TEST`, mean PSNR / artefact share; "before" is the first round):
+
+| Walk | before | now |
+|---|---|---|
+| Palace hall, user save (`itest-hall5` / `itest-hall-f`) | 35.97 dB / 0.154% | 38.71 dB / 0.064% |
+| Lordlake, `lordlake-story` | 52.74 / 0.007% | 53.21 / 0.0025% |
+| Lordlake, user lines save | 46.66 / 0.0070% | 47.44 / 0.0051% |
+| Sol-Falena canal | 39.19 / 0.045% | 38.47 / 0.090% (worst picture clean by eye) |
+
+The Lordlake crack (`itest-ll2`, frame 256) is closed (36.56 -> 38.29 dB). Still open: in the second
+hall save (`user-eye2-hall`, frame 148, 3.3%) whole pillars are paired by texture coordinate with
+another pillar's (one texture for every pillar) and pillars cut at the screen edge blend into spikes;
+it is the same with all four changes off (3.64%). Smoke test passed (`smoke-*-3694..3698`), unit tests
+pass.
+
+PC Settings: the user asked for the selected row to move right as on the game's own Options screen.
+Tried and reverted: the game's redraw does move the selected label node (by its own offset), but our
+rows hold label and value in one text, so either nothing moved (box narrowed by as much) or the value
+moved with it (`optpage-shift-*`). Needs the label and the value in separate text objects.
+
+### Frame interpolation in towns, third round: the hall stopped interpolating (2026-12-07)
+
+The user, palace hall by eye: "still a mess"; their video (`Enregistrement 2026-12-07 161240`) shows
+the window's "Shown" counter at 60 for most of the walk (78-100 now and then): the interpolation
+stops. Session log (`eye-hall-video`): 94-119 of 120 frames per 2 s "behind" (the thread had not
+finished the frame before), pairing 7-9 ms where the first round had 4.3.
+
+1. **The vote and follow steps of the second round cost 3-5 ms per frame there**: every vertex of
+   every blended packet was collected and sorted once per in-between picture. Now planned once per
+   frame from B alone, only the vertices that take part (paired vertices, blended ones sharing their
+   key, follower pieces and the blended or paired vertices within 2 px of them), and applied per
+   picture. Hall walk from the user's save (`itest-hallplay-*`): pairing 4.9 ms against 3.7 with
+   the steps off.
+2. **Even with the steps off the hall fell behind** (44 in-between pictures per 2 s, ~65 frames
+   behind): the second instance draws every real frame too, at x16 since "Interpolation: in-between
+   pictures as sharp as the frames", and the hall (reflective floor, ~2,500 packets) does not fit.
+   `SUIKODEN_INTERP_SS=4`: 99 per 2 s, 9 behind. So the quality adapts (`interpAdaptSs`,
+   `runtime/suikoden5_pgs.cpp`; only when the real frames are x16 and `SUIKODEN_INTERP_SS` is not
+   set): x4 when the thread was behind for over a fifth of the last 60 frames, back to x16 after 4 s
+   without falling behind (8, 16... up to 64 s if it falls behind again at once), switched on the
+   interpolation thread between frames with `set_super_sampling_rate`, as the parallel-gs replayer
+   does live. Hall walk: one switch to x4, 94 in-between pictures per 2 s (`itest-hallplay-adapt`);
+   Lordlake walk: x4 and back twice around the load, 105 per 2 s.
+
+Test series across a switch (`itest-*-ad`): hall 41.24 dB / 0.058% (133 tests), Lordlake 51.02 /
+0.005%, Sol-Falena 38.27 / 0.15% (its worst, 2.8%, is the water drawn as B has it against the middle
+frame: one scroll step apart, no fault); no artefact at the switch. Smoke test passed
+(`smoke-*-3718..3722`), unit tests pass.
+
+Menu (user): the gold highlight of the selected row is missing only the first time the Options
+screen is opened after starting the game (from the field menu: `opt-fieldmenu2`, `opt-field-*`, with
+any settings; the new-game Options screen of `pre-boat` shows it). Not looked into yet.

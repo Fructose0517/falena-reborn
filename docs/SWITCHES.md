@@ -66,7 +66,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_EXPERIMENTAL_CDVD` | Disc reads through the image and the disc's CD service (set with DISC_IMAGE). |
 | `SUIKODEN_SETTINGS` | Settings file to read (0: none); tests use a temporary one. |
 
-## Debug (179): developer diagnostics and workarounds
+## Debug (181): developer diagnostics and workarounds
 
 | Switch | About |
 | --- | --- |
@@ -139,6 +139,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_PACING` | SUIKODEN_INTERP_PACING=old: the in-between picture schedule before 2026-12-01 (smoothed frame time instead of the VBlanks each frame covers), for comparison (DEVLOG "Frame interpolation: even pacing below 60 fps"; runtime/suikoden5_framegen.cpp). |
 | `SUIKODEN_INTERP_PARTIAL` | SUIKODEN_INTERP_PARTIAL=1. The clipped vertices kept at B left thin dark slivers in most near-bridge pictures (showdump-b3-partial-1383) (runtime/suikoden5_interp.cpp) |
 | `SUIKODEN_INTERP_REDRAW` | SUIKODEN_INTERP_REDRAW=1: redraw the real frame after the in-between one when frames read the previous picture. (runtime/suikoden5_pgs.cpp) |
+| `SUIKODEN_INTERP_REPAIR` | 0: matched packets keep their drawing-order partners instead of being re-paired by position among packets of the same signature (DEVLOG "Frame interpolation in towns") (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_RISK_HOLD` | Frames skipped after a risky one (hysteresis of SUIKODEN_INTERP_RISK_MAX, default 30) (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_RISK_MAX` | Brings back the area rule (off by default since DEVLOG "Frame interpolation in towns"): when re-cut scenery covers more than this percent of the screen, the frame is copied as is, with no in-between picture (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_SHIFT_Y` | Vertical shift of in-between pictures in PS2 lines (default 0.5; DEVLOG "in-between pictures half a line low") (runtime/suikoden5_framegen.cpp). |
@@ -156,6 +157,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_INTERP_UV_STABLE` | 0: texture-coordinate pairing without the fixed-mapping rule (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_UV_TEX` | 0: texture-coordinate pairing for every texture, not only those drawn mostly by unpaired packets (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_UV_TOL` | SUIKODEN_INTERP_UV_TOL=0 for exact keys. (runtime/suikoden5_interp.cpp) |
+| `SUIKODEN_INTERP_VOTE` | 0: vertices of pieces paired by texture coordinate that are one point in the real frame are left where each piece put them instead of at one shared point (DEVLOG "Frame interpolation in towns") (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_INTERP_WATER` | 0: scrolling layers (water) with a guessed piece are interpolated like the rest instead of drawn as the real frame has them (DEVLOG "Frame interpolation in towns") (runtime/suikoden5_interp.cpp). |
 | `SUIKODEN_IOP_CLOCK` | SUIKODEN_IOP_CLOCK=free: the IOP keeps the cycles it runs outside the EE's batches (synchronous RPCs, overshoot), as before; by default they are paid back so the IOP clock, and the sound's sample rate, stay at 1/8 of the EE's (DEVLOG "Sound drift") (tools/cmake/iop-cd-buffer.cmake). |
 | `SUIKODEN_IOP_DELAY_LATENCY` | SUIKODEN_IOP_DELAY_LATENCY=0 restores that. (tools/cmake/iop-thread-sample.cmake) |

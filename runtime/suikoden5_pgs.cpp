@@ -829,6 +829,11 @@ namespace
         uint64_t statUvVertices = 0, statUvMatched = 0, statRedrawn = 0, statMids = 0, statSkipped = 0, statMidPictures = 0, statRisky = 0, statStill = 0;
         double statSince = 0.0, statBusy = 0.0;
         double timeMatch = 0.0, timeFeed = 0.0, timeScan = 0.0, timeRest = 0.0, timePublish = 0.0;
+        // Adaptive quality of the in-between pictures (interpAdaptSs below).
+        ParallelGS::GSOptions options2{};
+        bool adaptive = false;         // the real frames are x16 and SUIKODEN_INTERP_SS is not set
+        std::atomic<int> wantSs{0};    // set on the game thread
+        int currentSs = 0;             // the second instance's, on the interpolation thread
     };
     Interp g_interp;
 
@@ -838,6 +843,49 @@ namespace
     double nowSeconds()
     {
         return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    // Adaptive quality of the in-between pictures (user: "the interpolation stops" in the palace
+    // hall, eye-hall-video). The in-between pictures take the real frames' x16
+    // (DEVLOG "Interpolation: in-between pictures as sharp as the frames"), and the second instance
+    // also draws every real frame: in heavy scenes (the hall's reflective floor, ~2,500 packets)
+    // the thread fell behind and drew an in-between picture for ~44 frames in 120; at x4, 99.
+    // So: x16 while the thread keeps up; x4 when it was behind for more than a fifth of the last
+    // 60 frames; back to x16 after 4 s without falling behind, then 8, 16... s more if it falls
+    // behind again at once (at most 64 s), so a heavy scene does not switch back and forth.
+    void interpAdaptSs(size_t backlog)
+    {
+        if (!g_interp.adaptive)
+            return;
+        static int window = 0, behind = 0, cleanWindows = 0, waitWindows = 4;
+        static int lastRaise = -1000; // window count when x16 was last restored
+        static int windows = 0;
+        ++window;
+        if (backlog > 0u)
+            ++behind;
+        if (window < 60)
+            return;
+        ++windows;
+        const int want = g_interp.wantSs.load(std::memory_order_relaxed);
+        if (want == 16 && behind * 5 > window)
+        {
+            g_interp.wantSs.store(4, std::memory_order_relaxed);
+            // Behind again right after going back up: wait longer next time.
+            waitWindows = windows - lastRaise <= 2 ? std::min(waitWindows * 2, 64) : 4;
+            cleanWindows = 0;
+        }
+        else if (want == 4)
+        {
+            cleanWindows = behind == 0 ? cleanWindows + 1 : 0;
+            if (cleanWindows >= waitWindows)
+            {
+                g_interp.wantSs.store(16, std::memory_order_relaxed);
+                lastRaise = windows;
+                cleanWindows = 0;
+            }
+        }
+        window = 0;
+        behind = 0;
     }
 
     void interpPost(InterpJob &&job)
@@ -904,11 +952,16 @@ namespace
             // ~1.8 ms more each since the window stopped copying pictures. Medium/Low follow it down.
             // SUIKODEN_INTERP_SS=4 (debug) restores the old x4.
             int factor = static_cast<int>(p.options.super_sampling);
-            if (const char *v = suikodenSwitch(suikoden_switch::INTERP_SS); v && v[0])
-                factor = std::atoi(v);
+            const char *ssSwitch = suikodenSwitch(suikoden_switch::INTERP_SS);
+            if (ssSwitch && ssSwitch[0])
+                factor = std::atoi(ssSwitch);
+            g_interp.adaptive = !(ssSwitch && ssSwitch[0]) && factor == 16;
             if (factor == 1 || factor == 2 || factor == 4 || factor == 8 || factor == 16)
                 options2.super_sampling = ParallelGS::SuperSampling(factor);
             g_interp.highResolution = int(options2.super_sampling) >= 4;
+            g_interp.options2 = options2;
+            g_interp.currentSs = int(options2.super_sampling);
+            g_interp.wantSs.store(g_interp.currentSs, std::memory_order_relaxed);
             if (!g_interp.iface2->init(g_interp.device2.get(), options2))
             {
                 std::fprintf(stderr, "[INTERP] second paraLLEl-GS instance failed to start\n");
@@ -1017,6 +1070,20 @@ namespace
 
     void interpFrame(InterpJob &job)
     {
+        // Adaptive quality (interpAdaptSs): the second instance switches between x16 and x4 here,
+        // between frames, as the parallel-gs replayer switches live.
+        if (g_interp.iface2)
+        {
+            const int want = g_interp.wantSs.load(std::memory_order_relaxed);
+            if (want != 0 && want != g_interp.currentSs)
+            {
+                g_interp.iface2->set_super_sampling_rate(ParallelGS::SuperSampling(want), g_interp.options2.ordered_super_sampling,
+                                                        g_interp.options2.super_sampled_textures);
+                std::fprintf(stderr, "[INTERP] in-between pictures at x%d (%s)\n", want,
+                             want < g_interp.currentSs ? "the thread fell behind" : "time to spare again");
+                g_interp.currentSs = want;
+            }
+        }
         const uint64_t testAt = interpTestBase(job.frameId);
         const bool testing = testAt != 0u;
         bool keepPrev = false;
@@ -1330,6 +1397,7 @@ namespace
             interpStop(p);
             return;
         }
+        interpAdaptSs(backlog);
         const bool movieFrame = suikodenInterpHasMovie() && suikodenMpegPlaying(); // read before the frame is taken
         InterpJob job;
         job.kind = InterpJob::Kind::Frame;

@@ -1123,6 +1123,110 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             if (sub[k] >= 0)
                 match[rb.size() - 1 - k] = int32_t(ra.size() - 1) - sub[k];
     }
+    // Partners by position among look-alikes (SUIKODEN_INTERP_REPAIR, 0 off). The alignment pairs
+    // packets of the same signature in drawing order, so when the game leaves one out or draws
+    // them in another order, a piece pairs with its neighbour of the same kind: in the palace hall
+    // the pillars' soft shadows (identical quads) blended halfway between two pillars and showed
+    // as dark blobs that are in neither frame (user "flickering", itest-hall-one). blendable()
+    // passes them (the quad moves as one, its texture coordinates do not change). So among the
+    // matched packets of each signature (groups of 2-32, same size), partners are reassigned by
+    // the smallest mean vertex distance, nearest pairs first. Only partners change hands: the
+    // set of A's packets used stays the same.
+    static const bool repairOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_REPAIR); return !(v && v[0] == '0'); }();
+    if (repairOn && g_havePrev)
+    {
+        static std::vector<std::pair<uint64_t, uint32_t>> bySig; // (signature, B packet)
+        bySig.clear();
+        for (size_t j = 0; j < B.packets.size(); ++j)
+            if (match[j] >= 0 && B.packets[j].vertices)
+                bySig.emplace_back(B.packets[j].sig, uint32_t(j));
+        std::sort(bySig.begin(), bySig.end());
+        // Mean vertex position of a packet (1/16 px), from its first 16 vertices.
+        auto centre = [&](const Segment &seg, size_t p, double &cx, double &cy) {
+            const uint8_t *d = seg.bytes.data() + seg.packets[p].offset;
+            double sx = 0.0, sy = 0.0;
+            int count = 0;
+            forEachVertex(d, seg.packets[p].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                if (count >= 16)
+                    return;
+                int32_t x, y;
+                int64_t z;
+                xyzOf(d + off, reg, x, y, z);
+                sx += x;
+                sy += y;
+                ++count;
+            });
+            cx = count ? sx / count : 0.0;
+            cy = count ? sy / count : 0.0;
+            return count > 0;
+        };
+        struct Cand
+        {
+            double dist;
+            uint32_t b, a;
+        };
+        static std::vector<Cand> cands;
+        static std::vector<uint32_t> groupB, groupA;
+        for (size_t g0 = 0; g0 < bySig.size();)
+        {
+            size_t g1 = g0 + 1;
+            while (g1 < bySig.size() && bySig[g1].first == bySig[g0].first)
+                ++g1;
+            const size_t n = g1 - g0;
+            if (n >= 2u && n <= 32u)
+            {
+                groupB.clear();
+                groupA.clear();
+                for (size_t k = g0; k < g1; ++k)
+                {
+                    groupB.push_back(bySig[k].second);
+                    groupA.push_back(uint32_t(match[bySig[k].second]));
+                }
+                bool sameSize = true;
+                for (size_t k = 0; k < n; ++k)
+                    sameSize = sameSize && A.packets[groupA[k]].size == B.packets[groupB[k]].size &&
+                               B.packets[groupB[k]].size == B.packets[groupB[0]].size;
+                if (sameSize)
+                {
+                    std::vector<double> bx(n), by(n), ax(n), ay(n);
+                    bool ok = true;
+                    for (size_t k = 0; k < n && ok; ++k)
+                        ok = centre(B, groupB[k], bx[k], by[k]) && centre(A, groupA[k], ax[k], ay[k]);
+                    if (ok)
+                    {
+                        cands.clear();
+                        for (size_t p = 0; p < n; ++p)
+                            for (size_t q = 0; q < n; ++q)
+                                cands.push_back({std::hypot(bx[p] - ax[q], by[p] - ay[q]), uint32_t(p), uint32_t(q)});
+                        std::sort(cands.begin(), cands.end(), [](const Cand &l, const Cand &r) { return l.dist < r.dist; });
+                        std::vector<uint8_t> bDone(n, 0), aDone(n, 0);
+                        std::vector<uint32_t> pick(n, 0);
+                        double before = 0.0, after = 0.0;
+                        for (const Cand &c : cands)
+                        {
+                            if (bDone[c.b] || aDone[c.a])
+                                continue;
+                            bDone[c.b] = aDone[c.a] = 1;
+                            pick[c.b] = c.a;
+                            after += c.dist;
+                        }
+                        for (size_t k = 0; k < n; ++k)
+                            before += std::hypot(bx[k] - ax[k], by[k] - ay[k]);
+                        // Only a clear gain (at least half the group's total distance): a row of
+                        // equal pieces moving fast keeps the drawing-order pairs.
+                        if (after * 2.0 < before)
+                            for (size_t k = 0; k < n; ++k)
+                                if (pick[k] != k)
+                                {
+                                    match[groupB[k]] = int32_t(groupA[pick[k]]);
+                                    ++s.repaired;
+                                }
+                    }
+                }
+            }
+            g0 = g1;
+        }
+    }
     // A's vertices in packets without a partner, by texture coordinate (see uvBlend).
     static std::vector<UvVertex> uvA;
     uvA.clear();
@@ -1157,6 +1261,7 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         bool sampled = false;
         uint32_t uvExact = 0; // sampled vertices whose (u, v) key did not change at all
         uint32_t uvSame = 0, uvMoved = 0; // sampled vertices of matched packets: same (u, v) in A and B or not
+        uint32_t uvFar = 0; // sampled vertices whose (u, v) moved by more than 3 keys (a re-cut, not a scroll)
         // (u, v) shifts B - A of the sampled vertices (keys, 1/256 texture), the most common ones.
         int32_t shiftU[6] = {}, shiftV[6] = {};
         uint32_t shiftN[6] = {};
@@ -1238,6 +1343,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             (std::abs(ua.ku - ub.ku) <= 1 && std::abs(ua.kv - ub.kv) <= 1 ? it->uvSame : it->uvMoved)++;
             if (ua.ku == ub.ku && ua.kv == ub.kv)
                 ++it->uvExact;
+            if (std::abs(ua.ku - ub.ku) > 3 || std::abs(ua.kv - ub.kv) > 3)
+                ++it->uvFar;
             it->addShift(ub.ku - ua.ku, ub.kv - ua.kv);
         });
     };
@@ -1420,10 +1527,16 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     fromB.assign(texCounts.size(), 0);
     if (waterRule && g_havePrev)
     {
+        // Scrolling: fewer than 80% of the sampled vertices keep their exact (u, v), and at most 20%
+        // moved by more than 3 keys (water scrolls by at most one key per frame, texlog-b3-1407;
+        // two between the frames SUIKODEN_INTERP_TEST blends).
+        // A piece the game re-cuts changes its texture coordinates by more where it is cut: in
+        // Lordlake a stair top passed the first test, was drawn as B has it next to moved ground,
+        // and the edge showed as a dark line (user, eye-fixes-3669 save 1).
         auto scrolling = [&](uint32_t slot) {
             const TexCount &c = texCounts[slot];
             const uint32_t total = c.uvSame + c.uvMoved;
-            return c.sampled && total >= 8u && c.uvExact * 5u < total * 4u;
+            return c.sampled && total >= 8u && c.uvExact * 5u < total * 4u && c.uvFar * 5u <= total;
         };
         bool any = false;
         for (size_t j = 0; j < B.packets.size(); ++j)
@@ -1651,13 +1764,15 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         //   partner (walking: 88% at the least, 95% or more in 99% of frames, Lordlake and
         //   Sol-Falena walks); or
         // - a camera cut in the same place: the same objects, so their packets match, but their
-        //   vertices jump and blendable() rejects them. Over 30% of at least 20 matched vertex
-        //   packets rejected (walking: 5% at the most, 1-2% typically; a cutscene 0%).
+        //   vertices jump and blendable() rejects them. At least 20 packets rejected and over 30%
+        //   of the matched ones (walking: 5% at the most; a cutscene 0%; the smoke battle's
+        //   transition 44%). Not a share of the packets that changed: in the palace hall, nearly
+        //   still frames with ~34 jumping effect packets were 100% of those and the gate held
+        //   interpolation off for seconds ("flickering", user, eye-lordlake-3645 / replay-hall).
         static const double minMatched = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_MIN_MATCHED); return v && v[0] ? std::atof(v) : 60.0; }();
-        const uint32_t judged = s.blended + s.rejected;
         const bool cut = g_havePrev && s.packets > 0u &&
                          (100.0 * double(s.matched) / double(s.packets) < minMatched ||
-                          (judged >= 20u && s.rejected * 10u > judged * 3u));
+                          (s.rejected >= 20u && s.rejected * 10u > s.matched * 3u));
         // Hysteresis: the frames after a risky one are skipped too (SUIKODEN_INTERP_RISK_HOLD,
         // default 30): in the bridge panorama a few frames dipped under the limit and got isolated
         // in-between pictures, with their cracks (play-1452: 0-7 per 2 s among ~110 skipped).
@@ -1753,6 +1868,183 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 hashes.emplace_back(h, j);
         }
     }
+    // Vote per shared vertex (SUIKODEN_INTERP_VOTE, 0 off; as rule-of-rose-recomp's hwi_rematch
+    // vote, survey 2 item 3). Pieces paired by texture coordinate choose their partners each on its
+    // own, and a texture that repeats (the palace hall's carpet, tiled ground) offers several: two
+    // pieces that share a corner in B put it in two places, and the gap between them showed as a
+    // jagged black crack (itest-hall-fix 128; the user's "white and black lines" in Lordlake).
+    // Every vertex of a piece paired that way that is one point in B (same position and depth) is
+    // put at one point: a blended piece's vertex there if any (it is paired with certainty), else
+    // the position most of the pieces chose (on a tie, the one that moved least).
+    // Follow: pieces drawn as B has them (unmatched and not paired by texture coordinate, or
+    // rejected) move with their neighbours. In Lordlake a stair top without a partner stayed where
+    // B has it while the ground beside it moved, and the edge showed as a dark line (user,
+    // eye-fixes-3669 save 1). With at least two of its vertices within 2 px (in B) of a vertex of a
+    // blended or paired piece, the whole piece moves by their mean displacement: moved whole, it
+    // keeps its shape (the vertex-by-vertex snap, SUIKODEN_INTERP_SNAP, stretched near pieces into
+    // wedges). Scrolling layers drawn from B stay.
+    // Planned once per frame from B alone (only the vertices that take part), applied per picture:
+    // collecting and sorting every vertex for every picture took 3-5 ms in the palace hall, and the
+    // thread fell behind there (eye-hall-video: pairing 4.3 -> 7-9 ms, in-between pictures for a
+    // few frames in 120).
+    static const bool voteOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_VOTE); return !(v && v[0] == '0'); }();
+    struct VoteRef
+    {
+        uint32_t packet, off, reg;
+        uint8_t blended;
+    };
+    struct FollowSource
+    {
+        uint32_t packet, off, reg;
+        int32_t bx, by;
+        int64_t bz;
+    };
+    struct FollowPlan
+    {
+        uint32_t packet;
+        size_t first, last; // into followSources
+    };
+    static std::vector<VoteRef> voteRefs;
+    static std::vector<std::pair<size_t, size_t>> voteGroups;
+    static std::vector<FollowSource> followSources;
+    static std::vector<FollowPlan> followPlans;
+    voteRefs.clear();
+    voteGroups.clear();
+    followSources.clear();
+    followPlans.clear();
+    if (voteOn && n > 0)
+    {
+        struct KeyRef
+        {
+            uint64_t key;
+            VoteRef ref;
+        };
+        static std::vector<KeyRef> guessed;
+        guessed.clear();
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (action[j] != 2)
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                guessed.push_back({snapKey(x, y, z), {uint32_t(j), off, reg, 0}});
+            });
+        }
+        std::sort(guessed.begin(), guessed.end(), [](const KeyRef &l, const KeyRef &r) { return l.key < r.key; });
+        // Follower pieces' vertices, indexed by the 2 px cells around them.
+        auto cellOf = [](int32_t cx, int32_t cy) { return (uint64_t(uint32_t(cx)) << 32) | uint32_t(cy); };
+        struct FollowVertex
+        {
+            uint32_t packet;
+            int32_t x, y;
+            int64_t best = int64_t(32) * 32 + 1; // within 2 px
+            FollowSource src{};
+        };
+        static std::vector<FollowVertex> fverts;
+        static std::vector<std::pair<uint64_t, uint32_t>> fcells;
+        fverts.clear();
+        fcells.clear();
+        for (size_t j = 0; j < B.packets.size(); ++j)
+        {
+            if (!B.packets[j].vertices || !((action[j] == 0 && match[j] < 0) || action[j] == 3))
+                continue;
+            if (texSlot[j] != ~0u && fromB[texSlot[j]])
+                continue;
+            const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+            forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                int32_t x, y;
+                int64_t z;
+                xyzOf(db + off, reg, x, y, z);
+                const uint32_t idx = uint32_t(fverts.size());
+                fverts.push_back({uint32_t(j), x, y});
+                for (int cy = (y >> 5) - 1; cy <= (y >> 5) + 1; ++cy)
+                    for (int cx = (x >> 5) - 1; cx <= (x >> 5) + 1; ++cx)
+                        fcells.emplace_back(cellOf(cx, cy), idx);
+            });
+        }
+        std::sort(fcells.begin(), fcells.end());
+        // One pass over the blended and paired vertices: blended ones sharing a key with a paired
+        // vertex join its vote; any of them may be a follower vertex's source.
+        static std::vector<KeyRef> blendedShared;
+        blendedShared.clear();
+        if (!guessed.empty() || !fcells.empty())
+            for (size_t j = 0; j < B.packets.size(); ++j)
+            {
+                if (action[j] != 1 && action[j] != 2)
+                    continue;
+                const uint8_t *db = B.bytes.data() + B.packets[j].offset;
+                forEachVertex(db, B.packets[j].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t x, y;
+                    int64_t z;
+                    xyzOf(db + off, reg, x, y, z);
+                    if (action[j] == 1 && !guessed.empty())
+                    {
+                        const uint64_t key = snapKey(x, y, z);
+                        const auto it = std::lower_bound(guessed.begin(), guessed.end(), key,
+                                                         [](const KeyRef &e, uint64_t v) { return e.key < v; });
+                        if (it != guessed.end() && it->key == key)
+                            blendedShared.push_back({key, {uint32_t(j), off, reg, 1}});
+                    }
+                    if (!fcells.empty())
+                    {
+                        const uint64_t c = cellOf(x >> 5, y >> 5);
+                        auto it = std::lower_bound(fcells.begin(), fcells.end(), std::make_pair(c, 0u));
+                        for (; it != fcells.end() && it->first == c; ++it)
+                        {
+                            FollowVertex &fv = fverts[it->second];
+                            if (fv.packet == j)
+                                continue;
+                            const int64_t d = int64_t(fv.x - x) * (fv.x - x) + int64_t(fv.y - y) * (fv.y - y);
+                            if (d < fv.best)
+                            {
+                                fv.best = d;
+                                fv.src = {uint32_t(j), off, reg, x, y, z};
+                            }
+                        }
+                    }
+                });
+            }
+        // Vote groups: the guessed vertices and the blended ones of each key, blended first.
+        std::sort(blendedShared.begin(), blendedShared.end(), [](const KeyRef &l, const KeyRef &r) { return l.key < r.key; });
+        size_t bi = 0;
+        for (size_t g0 = 0; g0 < guessed.size();)
+        {
+            size_t g1 = g0 + 1;
+            while (g1 < guessed.size() && guessed[g1].key == guessed[g0].key)
+                ++g1;
+            while (bi < blendedShared.size() && blendedShared[bi].key < guessed[g0].key)
+                ++bi;
+            const size_t first = voteRefs.size();
+            for (; bi < blendedShared.size() && blendedShared[bi].key == guessed[g0].key; ++bi)
+                voteRefs.push_back(blendedShared[bi].ref);
+            for (size_t i = g0; i < g1; ++i)
+                voteRefs.push_back(guessed[i].ref);
+            if (voteRefs.size() - first >= 2u)
+                voteGroups.emplace_back(first, voteRefs.size());
+            else
+                voteRefs.resize(first);
+            g0 = g1;
+        }
+        // Follow plans: pieces with at least two vertices that found a source.
+        for (size_t i = 0; i < fverts.size();)
+        {
+            size_t e = i + 1;
+            while (e < fverts.size() && fverts[e].packet == fverts[i].packet)
+                ++e;
+            const size_t first = followSources.size();
+            for (size_t v = i; v < e; ++v)
+                if (fverts[v].best <= int64_t(32) * 32)
+                    followSources.push_back(fverts[v].src);
+            if (followSources.size() - first >= 2u)
+                followPlans.push_back({fverts[i].packet, first, followSources.size()});
+            else
+                followSources.resize(first);
+            i = e;
+        }
+    }
     for (int k = 0; k < n; ++k)
     {
         std::vector<uint8_t> &out = outs[k];
@@ -1815,6 +2107,97 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                     }
                     ++vi;
                 });
+            }
+        }
+        // Vote and follow (planned once per frame above): first the shared points, then the
+        // pieces that follow.
+        if (voteOn)
+        {
+            auto posOf = [&](const VoteRef &v, int32_t &x, int32_t &y, int64_t &z) {
+                xyzOf(out.data() + packetAt[v.packet] + v.off, v.reg, x, y, z);
+            };
+            for (const auto &g : voteGroups)
+            {
+                int32_t tx, ty;
+                int64_t tz;
+                if (voteRefs[g.first].blended)
+                    posOf(voteRefs[g.first], tx, ty, tz);
+                else
+                {
+                    // The most common position; on a tie the one nearest B's.
+                    const VoteRef &r0 = voteRefs[g.first];
+                    int32_t bx, by;
+                    int64_t bz;
+                    xyzOf(B.bytes.data() + B.packets[r0.packet].offset + r0.off, r0.reg, bx, by, bz);
+                    size_t best = g.first;
+                    int bestCount = 0;
+                    double bestMove = 1e300;
+                    for (size_t i = g.first; i < g.second; ++i)
+                    {
+                        int32_t xi, yi;
+                        int64_t zi;
+                        posOf(voteRefs[i], xi, yi, zi);
+                        int count = 0;
+                        for (size_t k2 = g.first; k2 < g.second; ++k2)
+                        {
+                            int32_t xk, yk;
+                            int64_t zk;
+                            posOf(voteRefs[k2], xk, yk, zk);
+                            if (std::abs(xk - xi) <= 8 && std::abs(yk - yi) <= 8)
+                                ++count;
+                        }
+                        const double move = std::hypot(double(xi - bx), double(yi - by));
+                        if (count > bestCount || (count == bestCount && move < bestMove))
+                        {
+                            best = i;
+                            bestCount = count;
+                            bestMove = move;
+                        }
+                    }
+                    posOf(voteRefs[best], tx, ty, tz);
+                }
+                for (size_t i = g.first; i < g.second; ++i)
+                    if (!voteRefs[i].blended)
+                    {
+                        int32_t xi, yi;
+                        int64_t zi;
+                        posOf(voteRefs[i], xi, yi, zi);
+                        if (xi != tx || yi != ty || zi != tz)
+                        {
+                            setXyz(out.data() + packetAt[voteRefs[i].packet] + voteRefs[i].off, voteRefs[i].reg, tx, ty, tz);
+                            if (k == 0)
+                                ++s.voted;
+                        }
+                    }
+            }
+            for (const FollowPlan &fp : followPlans)
+            {
+                double sx = 0.0, sy = 0.0, sz = 0.0;
+                for (size_t i = fp.first; i < fp.last; ++i)
+                {
+                    const FollowSource &src = followSources[i];
+                    int32_t x, y;
+                    int64_t z;
+                    xyzOf(out.data() + packetAt[src.packet] + src.off, src.reg, x, y, z);
+                    sx += x - src.bx;
+                    sy += y - src.by;
+                    sz += double(z - src.bz);
+                }
+                const double cnt = double(fp.last - fp.first);
+                const int32_t mx = int32_t(std::lround(sx / cnt)), my = int32_t(std::lround(sy / cnt));
+                const int64_t mz = std::llround(sz / cnt);
+                if (mx == 0 && my == 0 && mz == 0)
+                    continue;
+                uint8_t *dout = out.data() + packetAt[fp.packet];
+                const uint8_t *db = B.bytes.data() + B.packets[fp.packet].offset;
+                forEachVertex(db, B.packets[fp.packet].size, [&](uint32_t, uint32_t off, uint32_t reg) {
+                    int32_t x, y;
+                    int64_t z;
+                    xyzOf(db + off, reg, x, y, z);
+                    setXyz(dout + off, reg, x + mx, y + my, z + mz);
+                });
+                if (k == 0)
+                    ++s.followed;
             }
         }
         // SUIKODEN_INTERP_TINT=1 (diagnosis), in in-between pictures: rejected or partly blended packets
@@ -1910,8 +2293,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 at = long(j);
                 break;
             }
-        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
-                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.riskArea, s.riskScenery, s.movingArea,
+        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u repaired %u voted %u followed %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
+                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.repaired, s.voted, s.followed, s.riskArea, s.riskScenery, s.movingArea,
                      s.riskSkipped ? " skipped" : "", s.still ? " still" : "", at, match.empty() ? -1 : match.back());
     }
     const bool had = g_havePrev;
