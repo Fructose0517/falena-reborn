@@ -12937,3 +12937,22 @@ open), so the files were read from the ISO 9660 directories directly.
 
 1.00 stays unsupported (setup checks the boot ELF's digest): supporting it would need its own
 address map. The extracted files stayed in the session's scratchpad.
+
+## v0.5.0 release checks (2026-12-08)
+
+On main `3a00963` (the European disc, clang-cl, register locals, PC Settings tabs, pause in the
+background, auto-advance text):
+
+- **Python tests**: 109 run, OK (1 skipped); `tools/switches.py` leaves the generated files unchanged.
+- **Smoke test** (`tools/smoke.sh`): title 58.97, battle 12.21, movie 25.19, memcard 29.96 flips/s
+  passed (`smoke-title-3947`, `smoke-battle-3949`, `smoke-movie-3950`, `smoke-memcard-3951`). The
+  street walk failed at 18.47 flips/s (`smoke-street-3948`): another game (Dawn of War 4) started on
+  the PC two minutes into the run, and the emulated clock fell to 30-46 VBlanks/s with it; five street
+  runs earlier that day held 29.9-30. Rerun with the PC free: 29.97, passed (`smoke-street-3952`).
+- **Pause in background and the Pause key, played by the user** (`pausekey-3953`, `--free` at the
+  field save point): five real focus changes paused and resumed the game (0.7-55 s in the
+  background; `[PAUSE]` lines), and the Pause key paused and resumed it. The user saw the picture
+  dim under *Paused* and the sound stop and come back. The user first looked for it on the gamepad:
+  Start goes to the game, and nothing on a pad pauses; a pad combination is a possible addition.
+- **Release notes**: the European disc (pull request #22) was missing from the v0.5.0 draft, which
+  still said only the US release was supported; added.
