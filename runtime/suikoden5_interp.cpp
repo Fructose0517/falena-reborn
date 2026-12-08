@@ -1671,11 +1671,38 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             const uint32_t total = c.uvSame + c.uvMoved;
             return c.sampled && total >= 8u && c.uvExact * 5u < total * 4u && c.uvFar * 5u <= total;
         };
+        // The test is made again every frame, and a water texture passed it in one frame and not in
+        // the next (its sample depends on which pieces matched): the number of pieces drawn as B has
+        // them swung between 30 and 48 on the bridge, a layer switching between blended and B, and
+        // the water flickered (user, user-eye5-water walking up, e5-log). A texture found clearly
+        // scrolling (below) at least 3 times, each within 60 frames of the one before (kept by
+        // texture base pointer), stays so until 60 frames after the last. Holding any find cost
+        // Lordlake 0.0042% -> 0.014% artefacts: scenery there passes the test now and then.
+        constexpr uint64_t kWaterHold = 60;
+        constexpr uint32_t kWaterHits = 3;
+        struct Held
+        {
+            uint64_t last;
+            uint32_t hits;
+        };
+        static uint64_t waterFrame = 0;
+        static std::unordered_map<uint32_t, Held> lastScrolling; // texture base -> last find
+        ++waterFrame;
+        for (auto it = lastScrolling.begin(); it != lastScrolling.end();)
+            it = waterFrame - it->second.last > kWaterHold ? lastScrolling.erase(it) : std::next(it);
+        auto held = [&](uint32_t slot) {
+            const auto it = lastScrolling.find(texCounts[slot].tex);
+            return it != lastScrolling.end() && it->second.hits >= kWaterHits;
+        };
         bool any = false;
         for (size_t j = 0; j < B.packets.size(); ++j)
         {
             const uint32_t slot = texSlot[j];
-            if (slot == ~0u || !(action[j] >= 2 || (action[j] == 0 && match[j] < 0)))
+            if (slot == ~0u)
+                continue;
+            if (held(slot))
+                any = true;
+            if (!(action[j] >= 2 || (action[j] == 0 && match[j] < 0)))
                 continue;
             if (scrolling(slot))
                 any = true;
@@ -1683,8 +1710,28 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
         if (any)
         {
             for (uint32_t slot = 0; slot < texCounts.size(); ++slot)
-                if (scrolling(slot))
+            {
+                const bool now = scrolling(slot);
+                if (now || held(slot))
                     fromB[slot] = 1;
+                // Only a clear scroll counts toward the hold: under half the sampled vertices exact
+                // and at most 1 in 10 far (the bridge's water layers 12-35% exact, none far; the
+                // scenery that passed in Lordlake 67-79% exact, itest-llhold2, e5-log3).
+                const TexCount &cs = texCounts[slot];
+                const uint32_t total = cs.uvSame + cs.uvMoved;
+                if (now && cs.uvExact * 2u < total && cs.uvFar * 10u <= total)
+                {
+                    static const bool holdLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
+                    Held &h = lastScrolling.try_emplace(texCounts[slot].tex, Held{waterFrame, 0u}).first->second;
+                    h.last = waterFrame;
+                    ++h.hits;
+                    if (holdLog && h.hits == kWaterHits)
+                    {
+                        const TexCount &c = texCounts[slot];
+                        std::fprintf(stderr, "[INTERPWATER] texture %04X held as scrolling (same %u moved %u exact %u far %u)\n", c.tex, c.uvSame, c.uvMoved, c.uvExact, c.uvFar);
+                    }
+                }
+            }
             static std::vector<uint8_t> takeB;
             takeB.assign(B.packets.size(), 0);
             for (size_t j = 0; j < B.packets.size(); ++j)

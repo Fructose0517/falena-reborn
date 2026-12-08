@@ -12706,3 +12706,30 @@ off): Lordlake 80 in-between pictures per 2 s, 3.5 ms pairing, as before; the ru
 picture counts swing between identical runs (hall without the rule 2, then 64; with it 66; the
 bridge 74 and 79 without, 107 with), so no loss shows there. Smoke test passed
 (`smoke-*-3894..3898`), unit tests pass.
+
+### Canal water: the flicker (2026-12-08, user eye test)
+
+The user walked the bridge with the layer rule and saved where it went wrong
+(`private/states/user-eye5-water.state`, "walk up from the save"): "water flickers". The
+comparison test and a dump of the shown pictures (`e5-show-3905`, 117 in-between pictures, none
+with pixels outside the range of the real frames around them) found nothing, since each picture on
+its own was right. The flicker is between pictures: `[INTERPLOG]` per frame (`e5-log`) showed the
+pieces drawn as B has them swinging between 30 and 48 from one frame to the next. The scrolling test
+is made afresh every frame on a sample that depends on which pieces matched, so a water layer was
+taken as scrolling in one frame (drawn as B has it) and not in the next (blended): the layer jumped
+back and forth.
+
+Fix: a texture found clearly scrolling (under half its sampled vertices exact and at most 1 in 10
+far: the bridge's water layers 3340, 3380, 31A0, 31E0 12-35% exact, none far) at least 3 times,
+each within 60 frames of the one before, stays scrolling until 60 frames after the last find, and
+keeps the rule on. First tries: holding every find cost Lordlake 0.0042% -> 0.014% (scenery there
+passes the plain test now and then, 67-79% exact, `itest-llhold2`), and 3 finds without the
+clearness test still held eight Lordlake textures. Now the bridge (`e5-log4`) holds its four water
+layers and the count moves smoothly (30-50 with the view), Lordlake holds only 0x3FC0 (the texture
+the game renders the character shadows into).
+
+Series (`itest-*-w3`): hall saves 39.75 / 0.059%, 42.24 / 0.050%, 39.24 / 0.088%; Lordlake 51.72 /
+0.0040%, user save 43.57 / 0.0077%; Sol-Falena 38.18 / 0.048% / 0.15%; the bridge walk from frame
+202 38.15 / 0.042%, worst 0.58% (2.97% before the layer rule). Play: hall 99 in-between pictures and
+12 frames without per 2 s, pairing 5.9 ms; Lordlake 110 and 3, 3.5 ms. Smoke test passed, unit
+tests pass.
