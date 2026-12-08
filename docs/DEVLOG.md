@@ -12656,3 +12656,14 @@ texts again just before, and a text set in a frame comes out white whatever colo
 it in that frame. `leavePage` now asks for one more redraw on the next frame (`g_page.recolour`,
 done in `optionsTask` after the game's own task): the values are dimmed as on opening, with the
 right help line (`white-fix`).
+
+## Frame interpolation: the pillar spike at the screen edge (2026-12-08)
+
+Listed as open since "the hall's pillars and their reflections" (`itest-hall2-wind` frame 104): a dark
+sliver near a pillar cut at the screen edge. Looked at again in that picture, the slivers (lower left
+and near the top) are pillar floor shadows stretched between two places, the same pairing as the
+blobs (DEVLOG "shadows that jump between pillars"). With that change no spike is left: the five hall
+saves replayed with every in-between picture kept (`itest-sk-*-3859..3863`, 418 pictures, the same
+walk in four directions), ranked by the share of pixels over 60 levels darker than the real frame;
+the worst (0.55%, `user-eye-hall-flicker` frame 220; 0.51%, `user-eye3-hall` frame 296) show only
+the characters' in-between poses and sub-pixel edges along the carpet and stairs. No code change.
