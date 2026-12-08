@@ -1170,6 +1170,9 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
     // smallest mean vertex distance, nearest pairs first, among their partners and A's unpaired
     // packets of that signature.
     static const bool repairOn = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_REPAIR); return !(v && v[0] == '0'); }();
+    // SUIKODEN_INTERP_REPAIR=1: the rule before 2026-12-08 (pieces of any size, no unpairing).
+    static const bool repairLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
+    static const bool repairOld = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_REPAIR); return v && v[0] == '1'; }();
     if (repairOn && g_havePrev)
     {
         static std::vector<std::pair<uint64_t, uint32_t>> bySig; // (signature, B packet)
@@ -1178,13 +1181,17 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
             if (match[j] >= 0 && B.packets[j].vertices)
                 bySig.emplace_back(B.packets[j].sig, uint32_t(j));
         std::sort(bySig.begin(), bySig.end());
-        // Mean vertex position of a packet (1/16 px), from its first 16 vertices.
+        // Mean vertex position of a packet (1/16 px), from all its vertices (before 2026-12-08, and
+        // with SUIKODEN_INTERP_REPAIR=1, its first 16: for a large strip the game cuts anew they say
+        // little, and the gallery's soft-shadow strips, 2704 bytes, were swapped while the scene
+        // stood still, a dark area drawn too far with a hard line along the carpet, itest-blobs3
+        // frame 8).
         auto centre = [&](const Segment &seg, size_t p, double &cx, double &cy) {
             const uint8_t *d = seg.bytes.data() + seg.packets[p].offset;
             double sx = 0.0, sy = 0.0;
             int count = 0;
             forEachVertex(d, seg.packets[p].size, [&](uint32_t, uint32_t off, uint32_t reg) {
-                if (count >= 16)
+                if (repairOld && count >= 16)
                     return;
                 int32_t x, y;
                 int64_t z;
@@ -1280,12 +1287,77 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                         for (size_t k = 0; k < n; ++k)
                             if (pick[k] != k)
                             {
+                                if (repairLog)
+                                    std::fprintf(stderr, "[INTERPREPAIR] B[%u] A[%d] -> A[%u] sig %016llx size %u group %zu/%zu\n", groupB[k], match[groupB[k]],
+                                                 groupA[pick[k]], (unsigned long long)B.packets[groupB[k]].sig, B.packets[groupB[k]].size, n, na);
                                 match[groupB[k]] = int32_t(groupA[pick[k]]);
                                 ++s.repaired;
                             }
                 }
             }
             g0 = g1;
+        }
+        // Look-alikes that still jump: when the pieces of a kind entering and leaving view do not
+        // balance (one shadow leaves at the top, another enters at the bottom), no spare partner is
+        // left and the pair spans two pillars: the dark blobs of the user's hall video
+        // (user-eye4-blobs). A look-alike (its signature twice or more in A or B) whose centre moves
+        // further from the scene's median motion than max(24 px, 3x that motion) loses its partner
+        // and is drawn as B has it.
+        static const bool unpairLog = [] { const char *v = suikodenSwitch(suikoden_switch::INTERP_LOG); return v && v[0] == '1'; }();
+        if (!repairOld)
+        {
+            static std::vector<uint64_t> sigsA, sigsB;
+            sigsA.clear();
+            sigsB.clear();
+            for (const auto &p : A.packets)
+                if (p.vertices)
+                    sigsA.push_back(p.sig);
+            for (const auto &p : B.packets)
+                if (p.vertices)
+                    sigsB.push_back(p.sig);
+            std::sort(sigsA.begin(), sigsA.end());
+            std::sort(sigsB.begin(), sigsB.end());
+            auto several = [](const std::vector<uint64_t> &v, uint64_t sig) {
+                auto r = std::equal_range(v.begin(), v.end(), sig);
+                return r.second - r.first >= 2;
+            };
+            static std::vector<double> mdx, mdy;
+            static std::vector<std::pair<uint32_t, std::pair<double, double>>> alike;
+            mdx.clear();
+            mdy.clear();
+            alike.clear();
+            for (size_t j = 0; j < B.packets.size(); ++j)
+            {
+                if (match[j] < 0 || !B.packets[j].vertices)
+                    continue;
+                double bx, by, ax, ay;
+                if (!centre(B, j, bx, by) || !centre(A, size_t(match[j]), ax, ay))
+                    continue;
+                mdx.push_back(bx - ax);
+                mdy.push_back(by - ay);
+                const uint64_t sig = B.packets[j].sig;
+                if ((several(sigsB, sig) || several(sigsA, sig)))
+                    alike.push_back({uint32_t(j), {bx - ax, by - ay}});
+            }
+            if (mdx.size() >= 8 && !alike.empty())
+            {
+                auto median = [](std::vector<double> &v) {
+                    std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end());
+                    return v[v.size() / 2];
+                };
+                const double sx = median(mdx), sy = median(mdy);
+                const double limit = std::max(24.0 * 16.0, 3.0 * std::hypot(sx, sy));
+                for (const auto &e : alike)
+                    if (std::hypot(e.second.first - sx, e.second.second - sy) > limit)
+                    {
+                        if (unpairLog)
+                            std::fprintf(stderr, "[INTERPUNPAIR] B[%u] A[%d] sig %016llx size %u moved %.1f,%.1f px scene %.1f,%.1f px\n",
+                                         e.first, match[e.first], (unsigned long long)B.packets[e.first].sig, B.packets[e.first].size,
+                                         e.second.first / 16.0, e.second.second / 16.0, sx / 16.0, sy / 16.0);
+                        match[e.first] = -1;
+                        ++s.unpaired;
+                    }
+            }
         }
     }
     // A's vertices in packets without a partner, by texture coordinate (see uvBlend).
@@ -2354,8 +2426,8 @@ bool suikodenInterpEndFrameMulti(SuikodenInterpFrame *frame, std::vector<uint8_t
                 at = long(j);
                 break;
             }
-        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u repaired %u voted %u followed %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
-                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.repaired, s.voted, s.followed, s.riskArea, s.riskScenery, s.movingArea,
+        std::fprintf(stderr, "[INTERPLOG] A %zu B %zu matched %u blended %u rejected %u from B %u repaired %u unpaired %u voted %u followed %u; risk %.1f%% scenery %.1f%% moving %.1f%%%s%s; A's first packet at B[%ld]; B's last matched A[%d]\n",
+                     A.packets.size(), B.packets.size(), s.matched, s.blended, s.rejected, s.fromB, s.repaired, s.unpaired, s.voted, s.followed, s.riskArea, s.riskScenery, s.movingArea,
                      s.riskSkipped ? " skipped" : "", s.still ? " still" : "", at, match.empty() ? -1 : match.back());
     }
     const bool had = g_havePrev;

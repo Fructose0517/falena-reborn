@@ -12526,6 +12526,41 @@ frame 708 a water layer not taken as scrolling. Play counts were not comparable 
 application at full CPU: the same build 41-70 in-between pictures per 2 s in the hall). Pairing
 ~5 ms in the hall. Smoke test passed (`smoke-*-3738..3742`), unit tests pass.
 
+### Frame interpolation: shadows that jump between pillars (2026-12-08, user video)
+
+The user, after the pillar fix: "hall still has issues", then a video (`Enregistrement 2026-12-08
+114911`, quick saves kept as `private/states/user-eye4-q1.state` and `user-eye4-blobs.state`). A scan
+of the video for frames that differ from both neighbours found two glitches: dark soft blobs on the
+floor beside the carpet for one picture (4 s and 18.3 s, the quick save at the second), and the dark
+area under the gallery drawn too far, with a hard line along the carpet's edge (10.2 s).
+
+- **Blobs**: the pillars' floor shadows (look-alikes, one signature) again paired with the shadow
+  of another pillar. Re-pairing needs a spare partner, and when one shadow leaves view at the top
+  while another enters at the bottom there is none: the pair spans two pillars (`[INTERPUNPAIR]`
+  with `SUIKODEN_INTERP_LOG=1`: pieces "moving" 30-120 px with the scene still). New check after
+  re-pairing: a look-alike (its signature twice or more in A or B) whose centre moves further from
+  the scene's median motion than max(24 px, 3x that motion) loses its partner and is drawn as the
+  real frame has it. The replay from the quick save showed the blob with the old rule
+  (`itest-blobs3off` frame 96, artefact share 0.60%) and not with the check.
+- **Dark area**: re-pairing also swapped the gallery's large soft-shadow strips (2704 bytes): a
+  piece's centre was taken from its first 16 vertices, which says little for a strip the game cuts
+  anew, so two strips "moved" ±28 px with the scene still (`itest-blobs3` frame 8, 38.0 -> 31.2 dB).
+  The centre is now the mean of all vertices. A first try instead limited re-pairing to small pieces
+  (at most 512 bytes): the pillar shadow groups include pieces of 1456-2896 bytes, and the blobs and
+  a pillar halfway came back (`itest-hall2-r6` frame 104, 3.37%; `[INTERPREPAIR]` lists the re-paired
+  pieces).
+
+`SUIKODEN_INTERP_REPAIR=1` gives the rule before this change (first 16 vertices, no check), for
+comparison.
+
+Series (mean PSNR / artefact share / worst picture; runs differ in timing, so the "repeat" baseline
+is given where it moved): hall saves 40.77 / 0.049% / 0.22% (was 40.69 / 0.053% / 0.22%), 39.80 /
+0.076% / 1.34% (was 39.88 / 0.088% / 3.00%), 39.15 / 0.088% / 0.92% (repeat 28.60, was 30.22);
+the quick save of the video 37.19 / 0.098% / 0.28% (old rule 37.23 / 0.098% / 0.60%); Lordlake
+50.08 / 0.0047%, user save 44.13 / 0.0076%; Sol-Falena 38.46 / 0.054% / 0.15% (was 38.21 / 0.14% /
+6.8%). Pairing 3.5 ms in Lordlake (was 3.1: every vertex for the centre), 5.7 ms in the hall.
+Smoke test passed (`smoke-*-3789..3793`), unit tests pass.
+
 ## Options screen: the highlight on the first opening (2026-12-08, user report)
 
 The user: on the in-game Options screen (Select menu > Options) the selected row is not highlighted
