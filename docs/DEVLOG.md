@@ -12485,11 +12485,12 @@ generated code and captures). Changes since:
 
 The PC Settings page was one scrolling list of 22 entries on a 9- or 10-row screen. It is now in
 tabs, one per registry group (`"group"` in `runtime/switches.json`), in registry order: Gameplay
-(battle speed, auto-advance text, button prompts, pause in background, auto-save), Display (window
+(battle speed, button prompts, pause in background, auto-save), Display (window
 mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter), Graphics (preset,
 rendering resolution, picture quality, HD textures, frame rate, interpolation, colours), Sound
-(voices; the volumes stay off the page), Accessibility (colour blindness, read dialogue aloud,
-speech speed: these three moved out of Graphics and Sound).
+(voices; the volumes stay off the page), Accessibility (colour blindness, auto-advance text, read
+dialogue aloud, speech speed: moved out of Graphics, Gameplay and Sound; auto-advance text moved
+there on user request after the first version).
 - `runtime/suikoden5_options_page.cpp`: `tabs()` groups the page's options by
   `suikodenSettingSection()` (new, `runtime/suikoden5_menu.cpp`); the title reads "PC <tab>" ("PC
   Accessibility" still fits the title box); L1/R1 change tab and, past the first or the last, go

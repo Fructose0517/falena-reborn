@@ -210,17 +210,17 @@ added: Settings > Time & language > Speech > Add voices, English.
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*. It has five tabs;
 L1 and R1 go from one to the next, and past the first or the last back to the game's Options
 screen (Triangle goes back too):
-- **Gameplay:** battle speed, auto-advance text (Off, Normal or Fast: a dialogue box goes on by
-  itself after its voice clip, or after time to read it), button prompts, pause in background (on
-  by default: the game and its sound stop while another window is active).
+- **Gameplay:** battle speed, button prompts, pause in background (on by default: the game and its
+  sound stop while another window is active).
 - **Display:** window mode and size, aspect ratio, upscaling, variable refresh, frame-rate counter.
 - **Graphics:** a graphics preset (Original, Enhanced or Smooth, the setup window's presets: it sets
   aspect ratio, rendering resolution, HD textures and frame rate together, and shows Custom when you
   change one of them yourself), rendering resolution, picture quality, HD textures, frame rate,
   frame interpolation, colours (Original or a more vivid Vibrant).
 - **Sound:** the voice language.
-- **Accessibility:** colour-blind modes (protanopia, deuteranopia, tritanopia),
-  reading unvoiced dialogue aloud and the speech speed.
+- **Accessibility:** colour-blind modes (protanopia, deuteranopia, tritanopia), auto-advance text
+  (Off, Normal or Fast: a dialogue box goes on by itself after its voice clip, or after time to read
+  it), reading unvoiced dialogue aloud and the speech speed.
 
 The music volume, effects volume and voice volume stay on the game's own Options screen (its BGM,
 SFX and Voice bars); the launcher shows them too, and they replace the level a memory card

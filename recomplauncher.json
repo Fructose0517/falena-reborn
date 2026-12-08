@@ -92,18 +92,6 @@
       "defaults": {"SUIKODEN_BATTLE_SPEED": ""}
     },
     {
-      "id": "auto_advance",
-      "label": "Auto-advance text",
-      "group": "Gameplay",
-      "help": "Dialogue goes on by itself after the voice, or after time to read the text.",
-      "choices": [
-        {"label": "Off", "set": {"SUIKODEN_AUTO_ADVANCE": ""}},
-        {"label": "Normal", "set": {"SUIKODEN_AUTO_ADVANCE": "1"}},
-        {"label": "Fast", "set": {"SUIKODEN_AUTO_ADVANCE": "fast"}}
-      ],
-      "defaults": {"SUIKODEN_AUTO_ADVANCE": ""}
-    },
-    {
       "id": "prompts",
       "label": "Button prompts",
       "group": "Gameplay",
@@ -370,6 +358,18 @@
         {"label": "Tritanopia", "set": {"SUIKODEN_COLOUR_BLIND": "tritan"}}
       ],
       "defaults": {"SUIKODEN_COLOUR_BLIND": ""}
+    },
+    {
+      "id": "auto_advance",
+      "label": "Auto-advance text",
+      "group": "Accessibility",
+      "help": "Dialogue goes on by itself after the voice, or after time to read the text.",
+      "choices": [
+        {"label": "Off", "set": {"SUIKODEN_AUTO_ADVANCE": ""}},
+        {"label": "Normal", "set": {"SUIKODEN_AUTO_ADVANCE": "1"}},
+        {"label": "Fast", "set": {"SUIKODEN_AUTO_ADVANCE": "fast"}}
+      ],
+      "defaults": {"SUIKODEN_AUTO_ADVANCE": ""}
     },
     {
       "id": "speech",

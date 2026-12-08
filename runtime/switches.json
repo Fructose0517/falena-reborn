@@ -9,14 +9,6 @@
     "readme": "battle speed",
     "launcher": {"id": "battlespeed", "help": "Also changed in battle with L2."}
   }},
-  {"name": "SUIKODEN_AUTO_ADVANCE", "tier": "player", "about": "Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG \"Auto-advance text\").", "setting": {
-    "group": "Gameplay",
-    "label": "Auto-advance text",
-    "choices": [["Off", ""], ["Normal", "1"], ["Fast", "fast"]],
-    "live": "AutoAdvance",
-    "readme": "auto-advance text",
-    "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
-  }},
   {"name": "SUIKODEN_BUTTON_PROMPTS", "tier": "player", "about": "Button icons drawn by the port (battle hint).", "setting": {
     "group": "Gameplay",
     "label": "Button prompts",
@@ -187,6 +179,14 @@
     "live": "ColourBlind",
     "readme": "colour-blind modes",
     "launcher": {"id": "colourblind"}
+  }},
+  {"name": "SUIKODEN_AUTO_ADVANCE", "tier": "player", "about": "Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG \"Auto-advance text\").", "setting": {
+    "group": "Accessibility",
+    "label": "Auto-advance text",
+    "choices": [["Off", ""], ["Normal", "1"], ["Fast", "fast"]],
+    "live": "AutoAdvance",
+    "readme": "auto-advance text",
+    "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
   }},
   {"name": "SUIKODEN_SPEECH", "tier": "player", "about": "1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG \"Text-to-speech\").", "setting": {
     "group": "Accessibility",

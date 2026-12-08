@@ -8,7 +8,6 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | Switch | PC Settings | Values (first = default) | About |
 | --- | --- | --- | --- |
 | `SUIKODEN_BATTLE_SPEED` | Gameplay > Battle speed | Normal (`unset`), x2 (`2`), x3 (`3`) | Battle speed-up: the game's battle clock runs x2 or x3, the same on any PC; also cycled with L2 in battle (DEVLOG "Battle speed from the game's own clock"). |
-| `SUIKODEN_AUTO_ADVANCE` | Gameplay > Auto-advance text | Off (`unset`), Normal (`1`), Fast (`fast`) | Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG "Auto-advance text"). |
 | `SUIKODEN_BUTTON_PROMPTS` | Gameplay > Button prompts | Auto (`unset`), Xbox (`xbox`), PlayStation (`playstation`), Keyboard (`keyboard`) | Button icons drawn by the port (battle hint). |
 | `SUIKODEN_PAUSE_IN_BACKGROUND` | Gameplay > Pause in background | On (`unset`), Off (`0`) | The game (sound included) pauses while its window is in the background, once it has had the focus; tools/probe.sh sets 0 (DEVLOG "Pause in background"). |
 | `SUIKODEN_AUTOSAVE` | Gameplay > Auto-save (with `SUIKODEN_RESUME=1`) | On (`unset`), Off (`0`) | Auto-save after scene changes; only with the experimental quick resume (DEVLOG "Auto-save"). |
@@ -30,6 +29,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_VOICE_VOLUME` | Sound > Voice volume (launcher and F1 menu; not on the PC Settings page) | 0 (`0`), 1 (`1`), 2 (`2`), 3 (`3`), 4 (`4`), 5 (`5`), 6 (`unset`), 7 (`7`), 8 (`8`) | The game's own Voice Volume bar (Options screen), 0-8, game default 6; in the launcher and the F1 menu, not on the PC Settings page, which sits next to the bars. Kept in settings.ini and applied over the level a memory card brings; moving the bar changes it too (DEVLOG "Music, effects and voice volumes in PC Settings"). |
 | `SUIKODEN_VOICES` | Sound > Voices | English (`unset`), Japanese (`ja`) | Japanese voices built from the player's Japanese disc (DEVLOG "Japanese voices"). |
 | `SUIKODEN_COLOUR_BLIND` | Accessibility > Colour blindness | Off (`unset`), Protanopia (`protan`), Deuteranopia (`deutan`), Tritanopia (`tritan`) | Daltonisation for colour-blind players (DEVLOG "Quality of life and accessibility"). |
+| `SUIKODEN_AUTO_ADVANCE` | Accessibility > Auto-advance text | Off (`unset`), Normal (`1`), Fast (`fast`) | Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG "Auto-advance text"). |
 | `SUIKODEN_SPEECH` | Accessibility > Read dialogue aloud | Off (`unset`), Unvoiced scenes (`1`), Every unvoiced line (`all`) | 1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG "Text-to-speech"). |
 | `SUIKODEN_SPEECH_RATE` | Accessibility > Speech speed (with `SUIKODEN_SPEECH=1`) | Slow (`slow`), Normal (`unset`), Fast (`fast`), Faster (`faster`) | Speed of the dialogue read aloud: slow, fast or faster (DEVLOG "Text-to-speech"). |
 
