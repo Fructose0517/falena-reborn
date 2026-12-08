@@ -12644,3 +12644,15 @@ gradients are drawn while every other texture stays HD), No dark layer (`0`, the
 above).
 
 The user tried both in the hall (`probe-3850`): "Both look good".
+
+## Options screen: values white after PC Settings (2026-12-08)
+
+The user had not noticed the issue listed as open since November ("back from PC Settings every
+value text is white", `optpage-1497`) and asked for a new check. It holds, briefly: after L1 every
+choice of every row was white (`white-check`: "Fast", "Mono", "Off"...), until the first cursor move
+dimmed the unselected ones again. The cursor handler (0x3D5D90) calls only the cursor sound and the
+list's redraw (0x3D5FA0), the same redraw `leavePage` already calls; but `leavePage` sets the value
+texts again just before, and a text set in a frame comes out white whatever colour the redraw gives
+it in that frame. `leavePage` now asks for one more redraw on the next frame (`g_page.recolour`,
+done in `optionsTask` after the game's own task): the values are dimmed as on opening, with the
+right help line (`white-fix`).

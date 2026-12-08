@@ -133,6 +133,7 @@ namespace
         int top = 0;    // entry shown on the first row
         uint32_t savedCursor = 0;
         bool rowMoved = false; // the game's "Start game" row moved up to the list's spacing
+        bool recolour = false; // redraw the game's list once more on the next frame (leavePage)
         float savedRowY = 0.0f;
         uint32_t strings = 0; // guest buffer for our texts
         uint32_t nextString = 0;
@@ -551,6 +552,10 @@ namespace
         g.call(kSound, 0x16u);
         g.call(kRedraw); // the game's own colours, help line and values
         tagTitle(g);
+        // The value texts were set again just above, and a text set comes out white whatever colour
+        // the redraw gives it in the same frame: every value showed white until the cursor moved
+        // (user report, optpage-1497, white-check). The redraw on the next frame dims them.
+        g_page.recolour = true;
     }
 
     // The hint on the game's own page: while the screen is open its help strings (10 rows, 3 Auto
@@ -771,6 +776,12 @@ namespace
             return;
         }
         g_original(rdram, ctx, runtime);
+        if (g_page.recolour)
+        {
+            g_page.recolour = false;
+            if (read32(rdram, kState) == 2u)
+                g.call(kRedraw);
+        }
         // The game shows the first help line asked for in a frame (drawPage), so the cursor is put
         // right before the hint is added, and the highlight made again after.
         const bool fresh = read32(rdram, kState) == 2u && newScreen(g);
