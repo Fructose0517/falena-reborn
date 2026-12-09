@@ -74,7 +74,17 @@ $root = Split-Path $PSScriptRoot -Parent
 $shared = (Get-FalenaLane $root).Shared
 if (-not $OutputDir) { $OutputDir = Join-Path $shared "private\logs\interactive" }
 New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
-$elf = Join-Path $shared "private\game\SLUS_212.91"
+# The prepared disc's boot ELF, as tools/play.ps1 reads it (the European disc boots SLES_540.87;
+# preparations before the EU disc have no "boot" and are US).
+$boot = "SLUS_212.91"
+$manifest = Join-Path $shared "private\game\disc-manifest.json"
+if (Test-Path -LiteralPath $manifest) {
+    $prepared = (Get-Content -LiteralPath $manifest -Raw | ConvertFrom-Json)
+    if ($prepared.PSObject.Properties["boot"] -and $prepared.boot -in @("SLUS_212.91", "SLES_540.87")) {
+        $boot = $prepared.boot
+    }
+}
+$elf = Join-Path $shared "private\game\$boot"
 if (-not (Test-Path (Join-Path $shared "private\iop\CDVDFSV.IRX"))) {
     throw "Extract the disc CD service first (tools/project.py extract-iop-cdvdfsv)."
 }

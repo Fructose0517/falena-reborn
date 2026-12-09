@@ -56,3 +56,10 @@ class DiscsTest(unittest.TestCase):
                 path.write_text(json.dumps(dict(serial=discs.EU.serial, boot=boot)))
                 with self.assertRaisesRegex(ValueError, "unsupported disc"):
                     discs.read_manifest(path)
+
+    def test_runtime_has_the_same_voice_and_movie_shifts(self):
+        # runtime/suikoden5_disc.h repeats the European shifts for the C++ side (Japanese voices).
+        header = (Path(__file__).resolve().parents[1] / "runtime" / "suikoden5_disc.h").read_text(encoding="utf-8")
+        self.assertEqual((discs.US.voices_shift, discs.US.movies_shift), (0, 0))
+        for name, value in (("kVoicesShift", discs.EU.voices_shift), ("kMoviesShift", discs.EU.movies_shift)):
+            self.assertIn(f"{name} = kUs ? 0u : {value}u;", header)

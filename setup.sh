@@ -158,10 +158,6 @@ if [[ "$serial" != SLUS-21291 && -n "$hd_pack" ]]; then
     echo "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
     hd_pack=""
 fi
-if [[ "$serial" != SLUS-21291 && -n "$jp_iso" ]]; then
-    echo "Japanese voices are only supported for SLUS-21291. Skipping them."
-    jp_iso=""
-fi
 if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null &&
         ! command -v 7z >/dev/null && ! command -v 7zz >/dev/null && ! command -v 7za >/dev/null; then
     mkdir -p logs

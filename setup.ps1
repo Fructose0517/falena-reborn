@@ -596,10 +596,6 @@ if ($serial -ne "SLUS-21291" -and $HdPack) {
     Write-Host "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
     $HdPack = ""
 }
-if ($serial -ne "SLUS-21291" -and $JapaneseIso) {
-    Write-Host "Japanese voices are only supported for SLUS-21291. Skipping them."
-    $JapaneseIso = ""
-}
 if ($HdPack) {
     # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
     $dataDir = if ($env:FALENA_SETUP_DATA_DIR) { $env:FALENA_SETUP_DATA_DIR } else { Join-Path $env:LOCALAPPDATA "Falena-Reborn" }

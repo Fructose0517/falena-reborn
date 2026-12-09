@@ -488,8 +488,8 @@ public partial class MainWindow : Window
         : HdInstalled ? "Installed: used by Enhanced and Smooth."
         : "Not installed: the game shows its original textures.";
 
-    // The HD texture pack and the Japanese voices are made for the US disc: setup.ps1 skips them and
-    // the runtime does not load them with another disc, so they are not offered then. Before a disc
+    // The HD texture pack is made for the US disc: setup.ps1 skips it and the runtime does not load
+    // it with another disc, so it is not offered then (the Japanese voices serve both). Before a disc
     // is checked, the prepared one counts (Paths.BootElf).
     bool UsDisc => (checkedDisc?.Boot ?? System.IO.Path.GetFileName(Paths.BootElf)) == "SLUS_212.91";
     const string UsOnly = "Made for the US disc (SLUS-21291), so not available with the European disc.";
@@ -588,19 +588,19 @@ public partial class MainWindow : Window
 
     string jpNoteText = "";
 
+    // Both the US and the European disc (the same voice files; DEVLOG "Japanese voices on the
+    // European disc").
     void ShowJpVoices()
     {
-        JpVoices.IsEnabled = JpIsoBox.IsEnabled = JpBrowse.IsEnabled = UsDisc;
-        if (!UsDisc)
-            JpVoices.IsChecked = false;
-        JpNote.Text = UsDisc ? jpNoteText : UsOnly;
+        JpVoices.IsEnabled = JpIsoBox.IsEnabled = JpBrowse.IsEnabled = true;
+        JpNote.Text = jpNoteText;
     }
 
     // The -JapaneseIso argument for setup.ps1, or null.
     string? JapaneseIsoArgument()
     {
         var iso = JpIsoBox.Text.Trim().Trim('"');
-        return UsDisc && JpVoices.IsChecked == true && iso.Length > 0 ? iso : null;
+        return JpVoices.IsChecked == true && iso.Length > 0 ? iso : null;
     }
 
     // --- 4. Build ----------------------------------------------------------------------------------
@@ -1032,12 +1032,6 @@ public partial class MainWindow : Window
 
     void ShowVoices(string? message = null)
     {
-        if (!UsDisc)
-        {
-            VoicesBuild.Visibility = VoicesSwitch.Visibility = Visibility.Collapsed;
-            ReadyVoices.Text = UsOnly;
-            return;
-        }
         VoicesBuild.Visibility = VoicesBuilt ? Visibility.Collapsed : Visibility.Visible;
         VoicesSwitch.Visibility = VoicesBuilt ? Visibility.Visible : Visibility.Collapsed;
         VoicesBuild.IsEnabled = VoicesSwitch.IsEnabled = !voicesBusy;

@@ -21,6 +21,11 @@ namespace s5disc
 
     inline constexpr const char *kBootElf = detail::kBootElf;
     inline constexpr bool kUs = SUIKODEN_DISC_US != 0;
+    // Disc layout: sectors the voice archive (DATA.PAK COMMON/GEN5_ADX.AFS) and the movies
+    // (MOVIE/*.PSS) lie after the US disc's; the files themselves are identical (tools/discs.py
+    // voices_shift / movies_shift; DEVLOG "Japanese voices on the European disc").
+    inline constexpr uint32_t kVoicesShift = kUs ? 0u : 273u;
+    inline constexpr uint32_t kMoviesShift = kUs ? 0u : 244u;
 
     // US addresses are the source keys. No fallbacks on another disc.
     consteval uint32_t A(uint32_t us) { return kUs ? us : detail::map(us, detail::kAddresses); }

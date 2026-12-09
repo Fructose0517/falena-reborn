@@ -24,6 +24,13 @@ class Disc:
     address_lists: str
     # Executable spans in data (DEVLOG "Duel overlay: its entry function sits in data").
     code_in_data: tuple[tuple[str, int, int], ...]
+    # Sectors this disc's voice archive (DATA.PAK COMMON/GEN5_ADX.AFS) and movies (MOVIE/*.PSS) lie
+    # after the US disc's: the files are byte-identical on both discs, so the Japanese voices built
+    # for one serve both, their disc positions kept as US sectors (tools/jp_voices.py; the runtime's
+    # copy is s5disc::kVoicesShift / kMoviesShift in runtime/suikoden5_disc.h; DEVLOG "Japanese
+    # voices on the European disc").
+    voices_shift: int = 0
+    movies_shift: int = 0
 
 
 # The address lists only fit these exact executables (DEVLOG "Building from the ISO alone").
@@ -35,7 +42,7 @@ US, EU = DISCS = (
     Disc("SLES-54087", "SLES_540.87", "1.01",
          "622504e6f817f187d1a5856fedc577c485c8a1a5b23445150780385939afc766",
          0x00A5B780, 0x006FE070, "address-lists/SLES-54087",
-         (("ikki.ovl", 0x00A94900, 0x00A9558C),)),
+         (("ikki.ovl", 0x00A94900, 0x00A9558C),), voices_shift=273, movies_shift=244),
 )
 
 

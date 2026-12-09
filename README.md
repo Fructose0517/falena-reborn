@@ -256,8 +256,9 @@ it. This project does not host the pack. You can also unpack any PCSX2 pack for 
 **Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
 setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options
 page, or later from the *Japanese voices* card next to Play, without rebuilding). Only its voices
-are used, in dialogue and in movies (about 1.4 GB); the text stays English. *PC Settings > Voices*
-switches the language at the next start. US disc only for now.
+are used, in dialogue and in movies (about 1.4 GB); the text stays as before. *PC Settings > Voices*
+switches the language at the next start. Works with the US and the European disc alike (one build
+serves both).
 
 **Saves:** the memory card is a folder, `private\game\mc0` in the game folder (the setup window's
 *Saves* card opens it). Back it up like any save folder.

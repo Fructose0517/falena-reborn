@@ -90,9 +90,8 @@ namespace suikoden
         static DiscVoices voices;
         static const bool loaded = [](DiscVoices &v) {
             // The archive, its tables and the movie list hold US disc sectors; they are built once per
-            // PC and shared by every install, so a European build leaves the voices alone.
-            if constexpr (!s5disc::kUs)
-                return true;
+            // PC and shared by every install. The European disc has the same files a few sectors
+            // further on: its build adds the shifts (DEVLOG "Japanese voices on the European disc").
             const char *language = suikodenSwitch(suikoden_switch::VOICES);
             const bool japanese = language && std::strcmp(language, "ja") == 0;
             std::filesystem::path archive;
@@ -105,6 +104,8 @@ namespace suikoden
             std::ifstream meta(std::filesystem::path(archive).replace_extension(".json"));
             const std::string text((std::istreambuf_iterator<char>(meta)), std::istreambuf_iterator<char>());
             v.firstLbn = discVoicesJsonNumber(text, "disc_lbn");
+            if (v.firstLbn != 0u)
+                v.firstLbn += s5disc::kVoicesShift;
             v.sectors = discVoicesJsonNumber(text, "sectors");
             v.firstSector = discVoicesJsonNumber(text, "first_sector");
             v.usSectors = discVoicesJsonArray(text, "us_sectors");
@@ -131,6 +132,7 @@ namespace suikoden
                 auto movie = std::make_unique<DiscVoicesMovie>();
                 if (!(fields >> movie->name >> movie->firstLbn >> movie->sectors))
                     continue;
+                movie->firstLbn += s5disc::kMoviesShift;
                 movie->pcm = movieDir / (movie->name + ".pcm");
                 movie->map = movieDir / (movie->name + ".map");
                 v.movies.push_back(std::move(movie));
@@ -200,8 +202,9 @@ namespace suikoden
     }
     inline void discVoicesNoteClip(uint32_t lbn, const uint8_t *dst, size_t byteCount)
     {
-        // The US archive COMMON/GEN5_ADX.AFS (DEVLOG "Japanese voices": 1,039,451 + 456,872 sectors).
-        constexpr uint32_t kFirst = 1039451u, kSectors = 456872u;
+        // The archive COMMON/GEN5_ADX.AFS (DEVLOG "Japanese voices": 1,039,451 + 456,872 sectors on the
+        // US disc; the European one has it kVoicesShift sectors further on).
+        constexpr uint32_t kFirst = 1039451u + s5disc::kVoicesShift, kSectors = 456872u;
         if (!dst || byteCount < 64u || lbn < kFirst || lbn >= kFirst + kSectors || dst[0] != 0x80u || dst[1] != 0x00u)
             return;
         const size_t at = (size_t(dst[2]) << 8) | dst[3];

@@ -12969,3 +12969,44 @@ background, auto-advance text):
   kept `SUIKODEN_FPS60=1` (rewritten in the settings writer's layout, as in run 25). C: setup again
   took 1 min (a relink, as in run 25). Lowest free memory in the sandbox: 16 GB, during A's compile.
   Not covered: running the game (the sandbox has no GPU for it), and the European disc.
+
+## Japanese voices on the European disc (2026-12-09, ROADMAP section 6 item 2)
+
+**Same files, other sectors.** The voice archive `COMMON/GEN5_ADX.AFS` (in `DATA.PAK`) is
+byte-identical on the US disc and the European disc 1.01: 935,673,856 bytes, 4,382 entries, the same
+name and entry tables, 0 clips differing (SHA-256 `648863ac9668ead5...` on both). It starts at disc
+sector 1,039,724 on the European disc against 1,039,451 on the US one (+273; `DATA.PAK` itself is
++244 and the archive +29 inside it). All 32 movies (`MOVIE/*.PSS`) are identical too, each exactly
++244 sectors on the European disc. So the Japanese voices built for one disc fit the other, and
+only the disc positions differ.
+
+**Change.** `tools/discs.py` gives each disc `voices_shift` / `movies_shift` (US 0/0, EU 273/244),
+repeated for the runtime as `s5disc::kVoicesShift` / `kMoviesShift` in `runtime/suikoden5_disc.h`
+(`tests/test_discs.py` checks they agree). `tools/jp_voices.py` takes the US or the European disc
+(image or the prepared `private/game/DATA.PAK`, its disc read from `disc-manifest.json`) and always
+stores US sectors, so one build serves a US and a European install on the same PC. The runtime swap
+(`tools/cmake/disc-voices.h`) no longer stays off on a non-US build: it adds the shifts to the
+archive's and the movies' sectors; the clip detector used by text-to-speech adds the archive shift
+too (it looked at the US position on the European build). `setup.ps1`, `setup.sh` and the setup
+window offer the Japanese voices with either disc (the HD pack stays US-only).
+`tools/interactive-probe-windows.ps1` hard-coded the US boot file `SLUS_212.91`; it now reads the
+prepared disc's boot file as `tools/play.ps1` does, so probes can run a European build on Windows.
+
+**Checked.**
+- Built from the European disc (`jp_voices.py build --us "Suikoden V (Europe)..."`): the archive,
+  its JSON and all 55 movie files byte-identical to the build from the US disc on this PC.
+- A European development build (own worktree with its own `private/`, recompiled with 0 errors, main
+  program and 17 overlays), NTSC chosen, `SUIKODEN_VOICES=ja`: `[VOICES] ... (disc sectors
+  1039724+456872, 27 movies)` (`eu-jpvoices-3`); New Game to the boat movie: `[VOICES] movie MOV1_01:
+  10685 audio packets` (that line only comes when a read hits the movie's shifted sectors), on through
+  the boat scene and the harbour with 0 missing targets (`eu-jpvoices-6`, `eu-jpvoices-7`).
+- The two clip starts the detector saw in the swapped archive, disc sectors 1,039,748 and 1,305,606,
+  are exactly entry starts 2 and 103 of the Japanese archive with the EU shift (CRI headers `80 00`),
+  and mid-data without it.
+- The US build is unchanged (`us-jpvoices-check-3955`, the lane's US development build, boot to the
+  boat movie): `disc sectors 1039451+456872`, the first clip at 1,039,475 (the same archive entry the
+  European run read at 1,039,748) and `movie MOV1_01: 10685 audio packets`, as on the European build.
+  (`us-jpvoices-check-3954` stopped at once: its state predates the recompile and was refused.)
+- Not heard by a person yet. The debug room's auto-start (`--debug-room 6:1`, the sound test) did not
+  open on the European Windows build (`eu-jpvoices-sndtest-8..10`: the intro played, no
+  `[DEBUGROOM]` line); not followed up here.

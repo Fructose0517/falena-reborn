@@ -1,6 +1,6 @@
-"""Build a Japanese voice archive for the US game from the player's own Japanese disc.
+"""Build a Japanese voice archive for the US or European game from the player's own Japanese disc.
 
-usage: jp_voices.py build --jp-iso JP.iso [--us DATA.PAK|US.iso] [--out FILE]
+usage: jp_voices.py build --jp-iso JP.iso [--us DATA.PAK|US.iso|EU.iso] [--out FILE]
        jp_voices.py status [--out FILE]
 
 The voices of both releases are in COMMON/GEN5_ADX.AFS inside DATA.PAK (a CRI CVM: an ISO 9660
@@ -9,6 +9,11 @@ and then reads clips by index, so a rebuilt archive with the US entry order and 
 can stand in for the US one: the runtime (`runtime/suikoden5_voices.cpp`) serves its sectors in
 place of the US archive's when SUIKODEN_VOICES=ja. Entries are paired by name (the two name tables
 cut names at different lengths); entries without a Japanese counterpart keep the US clip.
+
+The European disc (SLES-54087) has the same archive and movies, byte for byte, a few sectors further
+on (tools/discs.py voices_shift / movies_shift). The English side can be either disc; the output keeps
+its disc positions as US sectors, so one build serves a US and a European install alike (the runtime
+adds the shift; DEVLOG "Japanese voices on the European disc").
 
 The movies' voices (MOVIE/*.PSS PCM tracks) are swapped too: see "Movies" below.
 
@@ -29,12 +34,15 @@ from pathlib import Path
 
 import pycdlib
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import discs  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 SECTOR = 2048
 CVM_HEADER = 0x1800
 AFS_PATH = "/COMMON/GEN5_ADX.AFS;1"
 FORMAT = 1
-KNOWN = ("SLUS_212.91", "SLPM_662.86")
+KNOWN = ("SLUS_212.91", "SLES_540.87", "SLPM_662.86")
 
 
 class Window(io.RawIOBase):
@@ -69,6 +77,7 @@ class Afs:
 
     def __init__(self, path: Path):
         self.f = open(path, "rb")
+        self.disc: discs.Disc | None = None  # the US or European disc (None: the Japanese one)
         pak_offset, pak_size, self.pak_lbn = self._find_pak(path)
         cvm = pycdlib.PyCdlib()
         cvm.open_fp(Window(self.f, pak_offset + CVM_HEADER, pak_size - CVM_HEADER))
@@ -90,6 +99,9 @@ class Afs:
     def _find_pak(self, path: Path) -> tuple[int, int, int]:
         self.f.seek(0)
         if self.f.read(4) == b"CVMH":  # DATA.PAK extracted from the disc
+            manifest = path.parent / "disc-manifest.json"
+            if manifest.is_file():
+                self.disc = discs.read_manifest(manifest)[0]
             return 0, path.stat().st_size, -1
         iso = pycdlib.PyCdlib()
         iso.open_fp(self.f)
@@ -97,8 +109,9 @@ class Afs:
         iso.get_file_from_iso_fp(cnf, iso_path="/SYSTEM.CNF;1")
         serial = next((s for s in KNOWN if s in cnf.getvalue().decode("latin1")), None)
         if serial is None:
-            raise SystemExit(f"{path} is not Suikoden V (US SLUS-21291 or Japanese SLPM-66286).")
+            raise SystemExit(f"{path} is not Suikoden V (US SLUS-21291, European SLES-54087 or Japanese SLPM-66286).")
         self.serial = serial
+        self.disc = next((d for d in discs.DISCS if d.boot == serial), None)
         record = iso.get_record(iso_path="/DATA.PAK;1")
         return record.extent_location() * SECTOR, record.data_length, record.extent_location()
 
@@ -149,6 +162,8 @@ def build(jp_path: Path, us_path: Path, out: Path, us_pak_lbn: int | None) -> No
     us, jp = Afs(us_path), Afs(jp_path)
     if getattr(jp, "serial", None) != "SLPM_662.86":
         raise SystemExit(f"{jp_path} is not the Japanese disc (SLPM-66286).")
+    if us.disc is None:
+        raise SystemExit(f"{us_path} is not the US or European disc.")
     if us.pak_lbn < 0:
         if us_pak_lbn is None:
             manifest = json.loads((us_path.parent / "disc-manifest.json").read_text())
@@ -188,7 +203,8 @@ def build(jp_path: Path, us_path: Path, out: Path, us_pak_lbn: int | None) -> No
         f.seek(0)
         f.write(table)
     os.replace(tmp, out)
-    first_lbn = us.pak_lbn + CVM_HEADER // SECTOR + us.inner_lbn
+    # Kept as a US sector whichever disc was read (the European archive lies voices_shift further on).
+    first_lbn = us.pak_lbn + CVM_HEADER // SECTOR + us.inner_lbn - us.disc.voices_shift
     new_entries = [struct.unpack_from("<II", table, 8 + 8 * i) for i in range(count)]
     info = {
         "format": FORMAT,
@@ -249,13 +265,18 @@ class Disc:
 
     def __init__(self, path: Path):
         self.path = path
+        self.disc: discs.Disc | None = None  # the US or European disc (None: the Japanese one)
         if path.is_dir():
-            manifest = json.loads((path / "disc-manifest.json").read_text())
+            self.disc, manifest = discs.read_manifest(path / "disc-manifest.json")
             self.lba = {f["path"].upper(): f["lba"] for f in manifest["files"]}
             self.iso = None
         else:
             self.iso = pycdlib.PyCdlib()
             self.iso.open(str(path))
+            try:
+                self.disc = discs.boot_entry(discs.read_cnf(self.iso))[0]
+            except ValueError:
+                pass
             self.lba = {}
             for d, _, names in self.iso.walk(iso_path="/MOVIE"):
                 for name in names:
@@ -275,6 +296,8 @@ class Disc:
 
 def build_movies(jp_path: Path, us_dir: Path, out_dir: Path) -> int:
     us, jp = Disc(us_dir), Disc(jp_path)
+    if us.disc is None:
+        raise SystemExit(f"{us_dir} is not the US or European disc.")
     out_dir.mkdir(parents=True, exist_ok=True)
     lines, names = [], [n for n in us.movies() if n in jp.lba]
     for k, name in enumerate(names, 1):
@@ -298,7 +321,8 @@ def build_movies(jp_path: Path, us_dir: Path, out_dir: Path) -> int:
             table += struct.pack("<III", offset, length, at)
             at += length
         (out_dir / f"{stem}.map").write_bytes(table)
-        lines.append(f"{stem} {us.lba[name]} {(len(us_data) + SECTOR - 1) // SECTOR}")
+        # A US sector whichever disc was read (the European movies lie movies_shift further on).
+        lines.append(f"{stem} {us.lba[name] - us.disc.movies_shift} {(len(us_data) + SECTOR - 1) // SECTOR}")
     (out_dir / "movies.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Japanese movie voices: {len(lines)} of {len(names)} movies", flush=True)
     return len(lines)
@@ -310,8 +334,8 @@ def main() -> None:
     b = sub.add_parser("build")
     b.add_argument("--jp-iso", type=Path, required=True, help="the Japanese disc image (SLPM-66286)")
     b.add_argument("--us", type=Path, default=ROOT / "private" / "game" / "DATA.PAK",
-                   help="the US disc image or its extracted DATA.PAK (default: private/game/DATA.PAK)")
-    b.add_argument("--us-pak-lbn", type=int, help="DATA.PAK's first sector on the US disc (read from disc-manifest.json)")
+                   help="the US or European disc image, or its extracted DATA.PAK (default: private/game/DATA.PAK)")
+    b.add_argument("--us-pak-lbn", type=int, help="DATA.PAK's first sector on that disc (read from disc-manifest.json)")
     b.add_argument("--out", type=Path)
     b.add_argument("--no-movies", action="store_true", help="only the dialogue voices (not the movies')")
     s = sub.add_parser("status")
@@ -320,7 +344,7 @@ def main() -> None:
     out = args.out or default_out()
     if args.command == "build":
         if not args.no_movies:
-            # The extracted US disc (private/game) or the US disc image.
+            # The extracted US or European disc (private/game) or its image.
             build_movies(args.jp_iso, args.us.parent if args.us.name.upper() == "DATA.PAK" else args.us, out.parent / "movies")
         build(args.jp_iso, args.us, out, args.us_pak_lbn)  # its .json, written last, marks a finished build
     else:
