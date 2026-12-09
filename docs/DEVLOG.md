@@ -12956,3 +12956,16 @@ background, auto-advance text):
   Start goes to the game, and nothing on a pad pauses; a pad combination is a possible addition.
 - **Release notes**: the European disc (pull request #22) was missing from the v0.5.0 draft, which
   still said only the US release was supported; added.
+- **Player build** (2026-12-09, `tools/build-windows.ps1 -Stage Runtime -BuildRoot ...\build-player`,
+  no `-Dev`, main `20d6486`): built with clang-cl, `FALENA_DEV` off, `FalenaReborn.exe` 162,363,392
+  bytes, no errors (`sandbox-update-run26/player-build-local.log`).
+- **Clean-PC update from v0.4.0** (Windows Sandbox run 26, `private/attempts/sandbox-update-run26`;
+  setup exe built from main `20d6486`, as run 25 did). A: v0.4.0 set up from scratch in 30 min
+  (Build Tools with MSVC only, no clang-cl; `FalenaReborn.exe` 274 MB built with cl). A test save and
+  `SUIKODEN_FPS60=1` in `settings.ini` were added. B: setup updated the folder to main in 14 min: it
+  added Visual Studio's clang-cl, translated the game again (provenance `fixes` 9f268874 -> 0a747d53,
+  13,443 files, 17 overlays, 0 errors) and rebuilt with clang-cl: `FalenaReborn.exe` 162,363,392
+  bytes, the same size as the local player build. The save was untouched (same hash); `settings.ini`
+  kept `SUIKODEN_FPS60=1` (rewritten in the settings writer's layout, as in run 25). C: setup again
+  took 1 min (a relink, as in run 25). Lowest free memory in the sandbox: 16 GB, during A's compile.
+  Not covered: running the game (the sandbox has no GPU for it), and the European disc.
