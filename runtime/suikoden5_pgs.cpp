@@ -13,6 +13,7 @@
 // SUIKODEN_PGS_SS=1|2|4|8|16 sets its supersampling (4 and up scan out at twice the size).
 #include "suikoden5_switch.h"
 #include "suikoden5_paths.h"
+#include "suikoden5_disc.h" // s5disc::kUs (HD font aliases)
 #include "context.hpp"
 #include "device.hpp"
 #include "gs_interface.hpp"
@@ -2382,6 +2383,21 @@ namespace
             }
             g_hd.files.emplace(key, path);
             g_hd.bits.insert(key.bits);
+        }
+        // The pack was made on the US disc. The European disc's font (COMMON/L_FNT.ROM, two 4-bit
+        // 256x256 pages) has every glyph in the same cell, a few pixels retouched in 55 of them,
+        // and another palette, so its keys differ; they take the US pages' files (DEVLOG "HD
+        // texture pack on the European disc"). Every other texture matches by its own key.
+        if constexpr (!s5disc::kUs)
+        {
+            struct Alias { HdKey disc, us; };
+            static const Alias kAliases[] = {
+                {{0x29dc306129d2f41cull, 0x3d95a437cd721a9eull, 0x2214u}, {0xeee4ff343ceb3219ull, 0xa5afe48bc10e5f03ull, 0x2214u}},
+                {{0xad045cef7678a557ull, 0x3d95a437cd721a9eull, 0x2214u}, {0xd2e41745c8547fa8ull, 0xa5afe48bc10e5f03ull, 0x2214u}},
+            };
+            for (const Alias &a : kAliases)
+                if (const auto us = g_hd.files.find(a.us); us != g_hd.files.end())
+                    g_hd.files.emplace(a.disc, us->second);
         }
         std::fprintf(stderr, "[HD] %zu replacement textures in %s (%zu widescreen portraits, %zu font and %zu other files skipped)\n",
                      g_hd.files.size(), dir.string().c_str(), portraits, fonts, skipped);

@@ -154,10 +154,6 @@ disc_info() { "$venv_python" tools/discs.py --image "$iso" --prepared "$manifest
 serial="$(disc_info serial)" || fail "Could not use this disc image."
 echo "Disc: $serial"
 [[ "$serial" != SLES-54087 ]] || echo "For the EU release, choose 60 Hz at the game's startup prompt."
-if [[ "$serial" != SLUS-21291 && -n "$hd_pack" ]]; then
-    echo "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
-    hd_pack=""
-fi
 if [[ -n "$hd_pack" ]] && ! "$venv_python" -c 'import py7zr' 2>/dev/null &&
         ! command -v 7z >/dev/null && ! command -v 7zz >/dev/null && ! command -v 7za >/dev/null; then
     mkdir -p logs

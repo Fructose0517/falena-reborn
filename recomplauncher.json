@@ -45,7 +45,7 @@
       {
         "id": "hd_pack",
         "label": "HD texture pack by Panda_Venom",
-        "note": "Downloads the pack from its author's link (about 2.3 GB). Made for the USA disc: skipped with the European one.",
+        "note": "Downloads the pack from its author's link (about 2.3 GB). Made for the USA disc; on the European one it covers the same textures, except art with words drawn on it in French, German, Italian and Spanish.",
         "os": ["windows"],
         "default": true,
         "args": ["--hd-pack"]

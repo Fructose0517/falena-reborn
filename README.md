@@ -14,8 +14,8 @@ never had.
 ![Sol-Falena in 16:9 with HD textures](docs/images/sol-falena.jpg)
 
 > [!IMPORTANT]
-> **No game is included.** You need your own copy of the US disc as an image (.iso). Setup builds
-> the game from it on your PC. Nothing made from the disc ever leaves your machine, and this
+> **No game is included.** You need your own copy of the US or European disc as an image (.iso).
+> Setup builds the game from it on your PC. Nothing made from the disc ever leaves your machine, and this
 > project does not distribute any of Konami's code, data or assets.
 
 > [!NOTE]
@@ -251,7 +251,10 @@ interpolation is not used while it is on. Windows only for now.
 **HD textures:** the setup window installs Panda_Venom's PCSX2 HD texture pack for SLUS-21291,
 either from its author's own download link or from the archive (.7z or .zip) if you already have
 it. This project does not host the pack. You can also unpack any PCSX2 pack for SLUS-21291 into
-`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself. US disc only for now.
+`%LOCALAPPDATA%\Falena-Reborn\textures\SLUS-21291\replacements` yourself. The pack serves the
+European disc too: in English it covers the same textures; in French, German, Italian and Spanish,
+art with words drawn on it (the title menu, some menu headings, map names, minigame labels) keeps
+its original resolution, and everything else, the font included, is HD.
 
 **Japanese voices:** with an image of your own Japanese disc (Gensou Suikoden V, SLPM-66286),
 setup builds a Japanese voice archive in `%LOCALAPPDATA%\Falena-Reborn\voices\ja` (on its Options

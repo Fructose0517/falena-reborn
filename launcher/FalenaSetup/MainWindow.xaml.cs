@@ -484,15 +484,10 @@ public partial class MainWindow : Window
     bool OnlyIntegratedGpu => gpu?.Best is { Discrete: false };
 
     static bool HdInstalled => Directory.Exists(Paths.HdTextures) && Directory.EnumerateFileSystemEntries(Paths.HdTextures).Any();
-    string HdText() => !UsDisc ? UsOnly
-        : HdInstalled ? "Installed: used by Enhanced and Smooth."
+    // The pack was made on the US disc and serves the European one too: textures match by their
+    // contents (DEVLOG "HD texture pack on the European disc").
+    string HdText() => HdInstalled ? "Installed: used by Enhanced and Smooth."
         : "Not installed: the game shows its original textures.";
-
-    // The HD texture pack is made for the US disc: setup.ps1 skips it and the runtime does not load
-    // it with another disc, so it is not offered then (the Japanese voices serve both). Before a disc
-    // is checked, the prepared one counts (Paths.BootElf).
-    bool UsDisc => (checkedDisc?.Boot ?? System.IO.Path.GetFileName(Paths.BootElf)) == "SLUS_212.91";
-    const string UsOnly = "Made for the US disc (SLUS-21291), so not available with the European disc.";
 
     // --- HD texture pack (tools/hd_pack.py, setup.ps1 -HdPack; DEVLOG "HD texture pack install") ---
     // The pack is not re-hosted: it comes from its author's link (hd-pack.json) or from an archive
@@ -501,17 +496,6 @@ public partial class MainWindow : Window
 
     void ShowHdPack()
     {
-        HdInstall.IsEnabled = UsDisc;
-        if (!UsDisc)
-        {
-            HdInstall.IsChecked = false;
-            HdInstall.Visibility = Visibility.Visible;
-            HdHeading.Visibility = Visibility.Collapsed;
-            HdSourceRow.Visibility = Visibility.Collapsed;
-            HdStatus.Margin = new Thickness(26, 6, 0, 0);
-            HdStatus.Text = UsOnly;
-            return;
-        }
         var pack = HdPack.Read();
         if (HdInstalled)
         {
@@ -567,7 +551,7 @@ public partial class MainWindow : Window
     // The -HdPack argument for setup.ps1, or null.
     string? HdPackArgument()
     {
-        if (!UsDisc || HdInstalled || HdInstall.IsChecked != true)
+        if (HdInstalled || HdInstall.IsChecked != true)
             return null;
         if (hdPackFile.Length > 0)
             return hdPackFile;

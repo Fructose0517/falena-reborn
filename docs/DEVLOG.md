@@ -13010,3 +13010,65 @@ prepared disc's boot file as `tools/play.ps1` does, so probes can run a European
 - Not heard by a person yet. The debug room's auto-start (`--debug-room 6:1`, the sound test) did not
   open on the European Windows build (`eu-jpvoices-sndtest-8..10`: the intro played, no
   `[DEBUGROOM]` line); not followed up here.
+
+## HD texture pack on the European disc (2026-12-09, ROADMAP section 6 item 3)
+
+The HD pack was made on the US disc, and setup skipped it on the European one because "its tables
+hold US sectors and addresses". They do not: a pack file is named after PCSX2's texture key (XXH3 of
+the texture's GS blocks and of its palette, DEVLOG "HD textures: hash check"), so a texture that is
+byte-identical on both discs matches by itself, and nothing in the runtime's pack code depends on
+the disc. Earlier European runs already loaded pack files (49 at the boat deck, `eu-jpvoices-7`).
+
+**What differs between the discs** (`eu-hd-static-17`: every DATA.PAK file of both discs, hashed,
+then each differing "\0nib" container compared section by section, `pakdiff.py` / `secdiff.py`):
+- 7,734 files on the US disc, 7,738 on the European one (4 more: `COMMON/GAMEOVER2D{F,G,I,S}`);
+  5,810 identical, 1,924 different.
+- 1,788 of the 1,924 differ only in their message tables (the event text, five languages).
+- 55 differ in the event script (section 0 of 34 event files in fields and the 2 sections of their
+  `BGE*` companions): script fixes in a few scenes, not texture data.
+- The other 81 are 2D sets of the French, German, Italian and Spanish game (`BTL_D2D*_{F,G,I,S}`,
+  `GM_*_{F,G,I,S}`, `CHIZU{F,G,I,S}` map names, minigame and army-battle art, `TITLE2D_I`) plus
+  `COMMON/L_FNT.ROM`, the font. No English 2D file differs (`TITLE2D_E`, `BTL_CMN_E` and so on are
+  byte-identical).
+
+**The font.** `L_FNT.ROM` holds two 4-bit 256x256 pages, each with its 16-colour palette. On the
+European disc every glyph sits in the same cell; 389 pixels of page 0 and 809 of page 1 differ (55
+cells, small retouches), and the palette differs (its XXH3 is `3d95a437cd721a9e`, US
+`a5afe48bc10e5f03`: exactly the CLUT hashes in the keys). So the European font missed the pack and
+was drawn at its original resolution in every language, English included (`eu-hd-en-12`: misses
+`ad045cef7678a557` and `29dc306129d2f41c`, both with that palette; the US build at the same screens
+misses nothing, `us-hd-en-3956`). The pack's font pages hold every accented glyph in the same cells
+as the game's, so the European keys now take the US pages' files: `ad045cef...` the file of
+`d2e41745c8547fa8`, `29dc3061...` that of `eee4ff343ceb3219` (`runtime/suikoden5_pgs.cpp`, after the
+pack index, European builds only; the US build is unchanged). Pairing them by their order in VRAM
+was not possible (the European game loads one page at the language screen and the other at name
+entry), so the pairing was checked on screen: a swapped pair would put glyphs from the other
+page's layout in every word.
+
+**Checks** (European dev build `build-eu`, the European disc, `SUIKODEN_HD_LOG=1`):
+- `eu-hd-en-15` (English): 7,610 index entries (7,608 + the 2 aliases); the language screen, the
+  NTSC prompt and name entry draw with the pack's font, every word right. Left unmatched: two
+  European-only images, `16317adb26466d38` on the language screen and `14bb184dd4e702fe` (512x32) on
+  the title, the copyright line "Konami Digital Entertainment Co., Ltd."; the US pack's copyright
+  texture (`25b4ca4a516b1283`, 256x64) reads "©1995 2006 KONAMI", other art. Both stay at their
+  original resolution.
+- `eu-hd-lang-16` (German, the menu order is English, French, Italian, German, Spanish): the TV
+  prompt's "wählen", "benötigen", "Für", "Gerät" drawn with the pack's font, umlauts right. The
+  German title menu ("NEUES SPIEL / WEITER", `ac62cf3147bf43dc`) misses the pack: its word art keeps
+  its original resolution, as expected. `eu-hd-fr-11` (Spanish, before the aliases: a single DOWN at
+  6 s picked Spanish): the Spanish title menu misses likewise (`ae63e1baa3b2c69a`), the English
+  one matched (`914e93933065a16f`).
+- US build with the change (`us-hd-check-3957`): 7,608 index entries, the same files loaded as
+  `us-hd-en-3956`, no miss. Python tests 110 OK (1 skipped); `recomplauncher.json` against the
+  launcher's schema: 0 errors; the setup window compiles (0 errors).
+- `eu-hd-fr-3956-wrong-boot`: a probe started from the main checkout boots the US ELF named by
+  its own `disc-manifest.json`; European probes must run from a checkout prepared for that disc.
+
+**Change.** The font aliases above; `setup.ps1`, `setup.sh` and the setup window install the pack
+with either disc (the "Made for the US disc" note is gone); `recomplauncher.json`'s HD pack note
+says what the European disc gets. The pack's folder stays `textures\SLUS-21291\replacements`, so a
+PC with both discs shares one copy.
+
+**Not checked:** a field, a battle or a menu screen with drawn words in each language (by the file
+comparison above, map, character and battle textures are the same files on both discs); the
+setup window and RecompLauncher with a European image.

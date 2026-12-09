@@ -592,10 +592,6 @@ if (-not (Test-Path private\iop\CDVDFSV.IRX)) {
     Step "Extracting the disc's CD driver" "cddriver"
     Invoke-Checked { & $python tools\project.py extract-iop-cdvdfsv } "Extracting the CD driver"
 }
-if ($serial -ne "SLUS-21291" -and $HdPack) {
-    Write-Host "HD texture pack setup is only supported for SLUS-21291. Skipping the pack."
-    $HdPack = ""
-}
 if ($HdPack) {
     # The player's data folder (runtime/suikoden5_paths.h); FALENA_SETUP_DATA_DIR overrides it (tests).
     $dataDir = if ($env:FALENA_SETUP_DATA_DIR) { $env:FALENA_SETUP_DATA_DIR } else { Join-Path $env:LOCALAPPDATA "Falena-Reborn" }
