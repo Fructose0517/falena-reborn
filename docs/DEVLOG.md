@@ -13072,3 +13072,30 @@ PC with both discs shares one copy.
 **Not checked:** a field, a battle or a menu screen with drawn words in each language (by the file
 comparison above, map, character and battle textures are the same files on both discs); the
 setup window and RecompLauncher with a European image.
+
+## Debug room on the European disc (2026-12-09)
+
+The debug room's auto-start (`--debug-room`, `--warp`) "did not open on the European Windows build"
+(DEVLOG "Japanese voices on the European disc", `eu-jpvoices-sndtest-8..10`). The runtime was not
+at fault: set directly (`SUIKODEN_DEBUG_ROOM=1`) with the European boot screens passed by hand, the
+switch happens at the title as on the US disc, and the disc's own menu shows "DEBUG(EU)",
+"Lang[E] VIDEO[NTSC]" (`eu-droom-17`). `tools/probe.sh` put its own steps first, made for the US
+boot: Start at 20 s to skip the intro. On the European disc the language screen is still up then,
+so the title, where the room opens, was never reached in those runs.
+
+**Change.** `tools/probe.sh` reads the serial from the checkout's `private/game/disc-manifest.json`
+(the boot ELF Windows runs comes from there too). For the European disc, `--skip-intro`,
+`--debug-room` and `--warp` first pass the language screen, the TV mode (NTSC) and "Begin the
+game?", then skip the intro 8 s later. `--lang en|fr|it|de|es` picks the language (the menu order
+is English, French, Italian, German, Spanish); on a US checkout anything but `en` is refused.
+
+**Checks** (European dev build, European disc, all from the EU worktree):
+- `eu-droom-18`: `--debug-room 6:1`, the sound test opens (`main loop state 6 (title) -> 0x12`);
+  its labels stay Japanese (the English label tables are US-only, as before).
+- `eu-droom-19`: `--warp 32:0`, Lordlake outside, the same map as on the US disc (the MAP test's
+  key route works unchanged).
+- `eu-droom-20`: `--lang fr --debug-room 1`, the menu header reads "Lang[F] VIDEO[NTSC]".
+Not changed: the English map names and labels of the debug room stay US-only
+(`#if SUIKODEN_DISC_US` in `runtime/suikoden5_turbo.cpp`); the European room shows the Japanese
+ones. The US disc is unchanged: `us-droom-check-3958` (`--warp 32:0` on the lane's US build) lands on
+the same Lordlake map, with the English map names and labels written as before.

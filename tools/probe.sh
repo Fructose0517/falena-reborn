@@ -20,6 +20,9 @@
 #   --warp A:M       MAP test warp: area A, map M of private/notes/debugmenu/maps.txt (e.g.
 #                    32:0 Lordlake outside, 53:0 headquarters); STEPS then run on that map.
 #                    Both need a development build; a run whose debug room never opened exits 3
+#   --lang L         European disc: the language picked at boot (en, fr, it, de, es; default en).
+#                    On a checkout prepared for the European disc, --skip-intro, --debug-room and
+#                    --warp first pass its language, TV mode (NTSC) and "Begin the game?" screens
 #   --ee             EE sampler              --iop             IOP sampler
 #   --ee-watch A,B   EE words to print       --iop-watch A,B   IOP words to print
 #   --trace A,B      call tracer             --vram S,S        VRAM dumps at seconds
@@ -101,6 +104,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # follow, so every path handed to Windows below goes through realpath (DEVLOG "Work lanes").
 source "$root/tools/lane.sh"
 source "$root/tools/run-lock.sh" # one game run at a time on this PC (DEVLOG "Run lock")
+lang=en
 name=probe; steps="wait:30,cap:end"; build=1; skip_intro=0; debug_room=0; warp=""; in_game=0; game_timeout=1200
 free=0; play=""; steps_given=0; load_state=""; sound=1
 args=()
@@ -137,6 +141,7 @@ while (($#)); do
                  shift 2 ;;
         -B) build=0; shift ;;
         --skip-intro) skip_intro=1; shift ;;
+        --lang) lang="$2"; shift 2 ;;
         --debug-room) export SUIKODEN_DEBUG_ROOM="$2"; export WSLENV="SUIKODEN_DEBUG_ROOM:${WSLENV:-}"; debug_room=1; in_game=1; shift 2 ;;
         --warp) warp="$2"; export SUIKODEN_DEBUG_ROOM=8:0; export WSLENV="SUIKODEN_DEBUG_ROOM:${WSLENV:-}"; debug_room=1; in_game=1; shift 2 ;;
         --ee) args+=(-SampleEe); shift ;;
@@ -195,9 +200,23 @@ if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
     export SUIKODEN_PGS=shadow
     export WSLENV="SUIKODEN_PGS:${WSLENV:-}"
 fi
+# The European disc (SLES-54087) asks for a language, a TV mode and "Begin the game?" before its
+# intro (DEVLOG "Debug room on the European disc"); the boot ELF Windows runs is the one this
+# checkout's disc-manifest.json names, so its serial decides. The intro then starts at ~13 s.
+eu_boot=""; intro_at=20
+if grep -q '"serial": *"SLES-54087"' "$root/private/game/disc-manifest.json" 2>/dev/null; then
+    case "$lang" in en) down=0 ;; fr) down=1 ;; it) down=2 ;; de) down=3 ;; es) down=4 ;;
+        *) echo "--lang: en, fr, it, de or es" >&2; exit 2 ;; esac
+    eu_boot="wait:6"
+    for ((i = 0; i < down; i++)); do eu_boot="$eu_boot,key:DOWN:120,wait:0.5"; done
+    eu_boot="$eu_boot,key:X:120,wait:2,key:DOWN:120,wait:1,key:X:120,wait:2,key:X:120,"
+    intro_at=8
+elif [[ "$lang" != en ]]; then
+    echo "--lang needs a checkout prepared for the European disc" >&2; exit 2
+fi
 if ((debug_room)); then
     # One Start press skips the intro; the debug room opens at the title (more presses would quit it).
-    pre="wait:20,key:ENTER:200,wait:8"
+    pre="${eu_boot}wait:$intro_at,key:ENTER:200,wait:8"
     if [[ -n "$warp" ]]; then
         area=${warp%%:*}; map=${warp##*:}
         for ((i = 0; i < area / 5; i++)); do pre="$pre,key:RIGHT:120,wait:0.3"; done
@@ -211,7 +230,7 @@ if ((debug_room)); then
     skip_intro=0
 fi
 if ((skip_intro)); then
-    steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
+    steps="${eu_boot}wait:$intro_at,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
 fi
 # The disc image: SUIKODEN_PROBE_ISO, else the path in private/config/probe-iso (one line, a WSL
 # path such as /mnt/d/.../Suikoden V.iso: a copy on a Windows disk, read as a player's PC reads it),

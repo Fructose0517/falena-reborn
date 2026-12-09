@@ -110,7 +110,8 @@ the title screen") and *Quit game* (the quit dialog).
 - `tools/probe.sh` builds incrementally, runs the game with a script of presses and captures, and
   archives everything in `private/attempts/<name>-<NN>/` (the evidence the DEVLOG cites). Start from
   save states (`--load`), use the flip clock for reproducible runs, and the game's own debug room
-  (`--warp AREA:MAP`) to reach any map. In development builds the room's map warp shows its area and
+  (`--warp AREA:MAP`) to reach any map; on a checkout prepared for the European disc it first passes
+  the boot's language and TV-mode screens (`--lang`). In development builds the room's map warp shows its area and
   map names in English (`runtime/debugroom-map-names.tsv`, packed by `tools/debugroom_names.py` into
   `runtime/suikoden5_debugroom_names.inc`, written by `runtime/suikoden5_turbo.cpp` when the room opens).
   The test screens' labels and help are English too: `runtime/debugroom-strings.tsv` (made by
