@@ -13117,34 +13117,52 @@ and `SetupHeap(0xAE4080, -1)`, so on the console the heap runs up to the stack, 
 instead put its own guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) in
 `0x1E80000-0x1F00000` and ended the game's heap at `0x1E80000`. Upstream also keeps fixed pools for RPC
 packets, RPC servers, TLS blocks and boot-mode data at `0x1F00000-0x1F31000` (`State.h`).
-A saved state shows only 24 KB of the private range in use, so the layout now is (tools/cmake/guest-layout.cmake):
-game heap up to `0x1F00000` (512 KB more than before), the fixed pools `0x1F00000-0x1F31000`, the runtime's
-private range at `0x1F31000-0x1F41000` (64 KB), and the callback stacks below `0x1FC0000` with
-`kGuestHeapHardLimit` (patched in callback-stack.cmake) as their floor at `0x1F41000`: room for 31 stacks of
-16 KB (`EeScheduler::invocationStackTop` reserves one per guest thread and nesting depth and never frees them;
-running out throws "EE invocation stack space exhausted"). An earlier version of this change put the private
-range at `0x1F70000-0x1F80000`, which left room for 16 stacks (review). The same constant caps the runtime's own
-heap (`ps2_runtime.cpp`), so it is the end of the private range too. Peak stack use in a long session is not
-measured.
+
+The game's heap must not run into those pools, and every layout that kept them at the top of RAM lost
+memory: a first attempt ended the heap at `0x1F70000`, and the Sialeeds scene then loaded but game objects
+overwrote the RPC server structs (`sd` at `0x1F10100`, found with an lldb hardware watchpoint: `rpcCopyToRdram`
+called from `SifCallRpc`); the next call copied 144 bytes of request data over a model's list head and the
+game jumped to address 0 (3 of 4 runs). Ending the heap at `0x1F00000` passed, but it left 768 KB of the
+console's heap unused, and a later freeze showed `brk` (`0x483964`) at `0x1efd000`, 12 KB below that limit.
+
+So the pools move instead (patches/ps2recomp/0002-fixed-pools-below-elf.patch: the four pool bases in `State.h`,
+sizes unchanged), below the game's ELF, which starts at `0x100000`. Layout now (tools/cmake/guest-layout.cmake):
+
+| Range | Use |
+|---|---|
+| `0x80000-0xB1000` | upstream fixed pools |
+| `0xB1000-0xC1000` | runtime private heap (64 KB) |
+| `0xC1000-0x100000` | callback stacks, 15 of 16 KB |
+| `0x100000-0xAE4080` | game ELF |
+| `0xAE4080-0x1FC0000` | game heap (`EndOfHeap`), as on the console |
+
+`kGuestHeapHardLimit`, `kGuestHeapDefaultBase` and the heap-suggestion/stack-floor lines of `loadELF` are
+patched in callback-stack.cmake; without them `loadELF` would put the stack floor above the stack top.
+The region `0x80000-0x100000` held no data in the saved states checked, and the kernel table at `0x75000` and
+the syscall mirror stay below it. `EeScheduler::invocationStackTop` reserves one stack per guest thread and
+nesting depth and never frees them; there are 15 now (31 before). A run from the title to the Options screen
+and the opening movie used 7 to 8. Running out throws "EE invocation stack space exhausted".
 
 Save states store the runtime heap blocks, base and limit and the callback-stack floor and top
-(`suikoden5_savestate.cpp`, `saveKernel`), and the code fingerprint does not cover these CMake patches: a state
-from before this change would have loaded with the runtime's private blocks inside the game's new heap. The
-layout fingerprint now includes the four layout constants, so such a state is refused with "state made by a
-build with another structure layout" (memory-card saves are not affected). Quick-resume and F5 states made
-with an earlier build need a new state.
+(`suikoden5_savestate.cpp`, `saveKernel`), and the code fingerprint does not cover these CMake patches. The
+layout fingerprint now includes the five layout constants, so a state from an earlier layout is refused with
+"state made by a build with another structure layout" (memory-card saves are not affected). Quick-resume and
+F5 states made with an earlier build need a new state. `tools/project.py apply-patches` is incremental now,
+so a checkout that has patch 0001 picks up 0002.
 
-The game's heap must not run into the fixed pools. A first attempt ended it at `0x1F70000`: the Sialeeds scene
-then loaded correctly, but the RPC server structs (`sd` at `0x1F10100`, `0x1F10180`, found with an lldb
-hardware watchpoint: `rpcCopyToRdram` called from `SifCallRpc`) were overwritten by game objects, the next
-call copied 144 bytes of request data over a model's list head (`0x1D50FA0`), and the game jumped to address 0
-about ten lines into the dialogue (3 of 4 runs; `SUIKODEN_SPU2=0` hid it because no sound RPC ran).
-With the heap ending at `0x1F00000` the same route passed 3 of 3 runs. Moving the pools to the top of RAM
-would give the heap another 200 KB, but it breaks every saved state (the pool addresses live in guest memory).
+Second leak, in the runtime's own heap: the callback data of the movie's stream callbacks (the 32-byte
+descriptor and the up to 4 KB audio payload copy, ee-mpeg-nodata.cmake) was freed only in the invocation's
+`onComplete`. A thread that goes dormant inside a callback drops its invocations without running it
+(`EeScheduler::makeDormant`), and the leaked blocks filled the 64 KB range (62 failed allocations in the opening
+movie; a range three times as large failed too, after about 1,900 allocations), after which later stream callbacks, and
+so movie sound packets, were silently dropped. About 125 of 5,900 callbacks never completed. The blocks are
+now released by a `shared_ptr` held in the invocation, so they go back when the invocation is destroyed
+however it ends. Other `guestMalloc` users in the upstream stubs (SIF command packets, `sceMpegCreate` data) are
+not changed.
 
-Checked: the quick-save that froze now loads the arena (about 440 pictures in 15 s). In the Sialeeds scene a
-51 KB `malloc` (traced with lldb) returned NULL after an earlier load had used up the heap, so her model was
-missing and the Prince's model was drawn twice; with the larger heap the scene shows Sialeeds. A scene that
-needs even more can only get it by moving the pools.
-The checks above ran with the private range at `0x1F70000`; after review it moved to `0x1F31000` (31 callback
-stacks instead of 16, old states refused) and the game was not run again.
+Checked on a dev build on macOS, sound off (`SUIKODEN_AUDIO=0`): boot, title, New Game, name entry and the
+options screen run without a crash; after the opening movie the runtime heap holds 4 live blocks (5.8 KB), and
+the game's `brk` was `0x146a000`. Not checked: the Lordlake and Sialeeds scenes that froze (their quick-saves
+are refused by the new layout), and a long play session. Whether the freeze in the Lordlake room had the
+game heap or the runtime heap as its cause is not separated; the first is shown by `brk`, the second by the
+failed allocations above.

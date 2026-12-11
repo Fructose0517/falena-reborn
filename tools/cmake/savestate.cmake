@@ -108,7 +108,8 @@ function(suikoden_setup_savestate runtime_root iop_root)
         "SUIKODEN_GAME_HEAP_END=${SUIKODEN_GAME_HEAP_END}"
         "SUIKODEN_RUNTIME_HEAP_BASE=${SUIKODEN_RUNTIME_HEAP_BASE}"
         "SUIKODEN_RUNTIME_HEAP_END=${SUIKODEN_RUNTIME_HEAP_END}"
-        "SUIKODEN_CALLBACK_STACK_TOP=${SUIKODEN_CALLBACK_STACK_TOP}")
+        "SUIKODEN_CALLBACK_STACK_TOP=${SUIKODEN_CALLBACK_STACK_TOP}"
+        "SUIKODEN_FIXED_POOLS_BASE=${SUIKODEN_FIXED_POOLS_BASE}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${declarations}")
     message(STATUS "Save-state code fingerprint: ${count} function starts, 0x${digest}")
 

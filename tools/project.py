@@ -376,12 +376,18 @@ def patches_applied() -> bool:
 
 
 def apply_patches() -> None:
-    """Brings a checkout at the pinned revision to the patched state; nothing to do when applied."""
+    """Brings a checkout at the pinned revision to the patched state; nothing to do when applied.
+    A checkout that has only the earlier patches of the series gets the missing ones (a patch that
+    reverse-applies cleanly is already in)."""
     if patches_applied():
         print(f"PS2Recomp patch series already applied ({len(patch_files())} patches)")
         return
     for patch in patch_files():
-        subprocess.run(["git", "-C", str(UPSTREAM), "apply", "--whitespace=nowarn", str(patch)], check=True)
+        git = ["git", "-C", str(UPSTREAM), "apply", "--whitespace=nowarn"]
+        if subprocess.run(git + ["--reverse", "--check", str(patch)], capture_output=True).returncode == 0:
+            print(f"Already applied {patch.name}")
+            continue
+        subprocess.run(git + [str(patch)], check=True)
         print(f"Applied {patch.name}")
 
 
@@ -450,6 +456,7 @@ def move_upstream(revision: str) -> None:
     git = ["git", "-c", "core.longpaths=true", "-C", str(UPSTREAM)]
     actual = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
     if actual == revision:
+        apply_patches()  # a series that gained a patch since the checkout was set up
         return
     print(f"Moving PS2Recomp from {actual[:7]} to {revision[:7]} (ps2recomp-revision.txt)")
     if subprocess.run(git + ["cat-file", "-e", f"{revision}^{{commit}}"], capture_output=True).returncode != 0:

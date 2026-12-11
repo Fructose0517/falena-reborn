@@ -83,17 +83,46 @@ class PreparationTests(unittest.TestCase):
             )
             original = ("before\nm_asyncCallbackStackTop = PS2_RAM_SIZE;\n"
                         "middle\nm_asyncCallbackStackTop = PS2_RAM_SIZE;\nafter\n"
-                        "constexpr uint32_t kGuestHeapHardLimit = 0x01F00000u;\n")
+                        "constexpr uint32_t kGuestHeapHardLimit = 0x01F00000u;\n"
+                        "constexpr uint32_t kGuestHeapDefaultBase = 0x00100000u;\n"
+                        "            m_guestHeapSuggestedBase = std::min(suggestedHeapBase, hardLimit);\n"
+                        "        m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);\n")
             source.write_text(original, encoding="utf-8")
             subprocess.run(["cmake", "-P", str(script)], check=True, capture_output=True)
             self.assertEqual(output.read_text(encoding="utf-8"),
                              original.replace("m_asyncCallbackStackTop = PS2_RAM_SIZE",
-                                              "m_asyncCallbackStackTop = 0x01fc0000u")
-                             .replace("kGuestHeapHardLimit = 0x01F00000u", "kGuestHeapHardLimit = 0x01F41000u"))
+                                              "m_asyncCallbackStackTop = 0x00100000u")
+                             .replace("kGuestHeapHardLimit = 0x01F00000u", "kGuestHeapHardLimit = 0x000C1000u")
+                             .replace("kGuestHeapDefaultBase = 0x00100000u", "kGuestHeapDefaultBase = 0x000B1000u")
+                             .replace("m_guestHeapSuggestedBase = std::min(suggestedHeapBase, hardLimit);",
+                                      "m_guestHeapSuggestedBase = 0x000B1000u;")
+                             .replace("m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);",
+                                      "m_asyncCallbackStackFloor = hardLimit;"))
             source.write_text("m_asyncCallbackStackTop = PS2_RAM_SIZE;\n", encoding="utf-8")
             failed = subprocess.run(["cmake", "-P", str(script)], capture_output=True)
             self.assertNotEqual(failed.returncode, 0)
             self.assertIn(b"Unexpected upstream callback-stack initialization", failed.stderr)
+
+    def test_guest_layout_keeps_runtime_blocks_apart_below_the_elf_and_the_game_heap_below_its_stack(self):
+        layout = {name: int(value.rstrip("u"), 16) for name, value in re.findall(
+            r"^set\((SUIKODEN_\w+) (0x[0-9A-Fa-f]+u)\)", (project.ROOT / "tools/cmake/guest-layout.cmake")
+            .read_text(encoding="utf-8"), re.MULTILINE)}
+        patch_text = next(path for path in project.patch_files() if path.name.startswith("0002-")).read_text(encoding="utf-8")
+        pools = {name: int(value, 16) for name, value in re.findall(
+            r"^\+static constexpr uint32_t (k\w+PoolBase) = (0x[0-9A-Fa-f]+);", patch_text, re.MULTILINE)}
+        sizes = {name: int(value, 16) for name, value in re.findall(
+            r"^ static constexpr uint32_t (k\w+PoolBytes) = (0x[0-9A-Fa-f]+);", patch_text, re.MULTILINE)}
+        self.assertEqual(len(pools), 4)
+        self.assertEqual(min(pools.values()), layout["SUIKODEN_FIXED_POOLS_BASE"])
+        order = sorted(pools.items(), key=lambda item: item[1])
+        for (name, base), (_, following) in zip(order, order[1:]):
+            self.assertLessEqual(base + sizes[name.replace("Base", "Bytes")], following, name)
+        pools_end = max(base + sizes[name.replace("Base", "Bytes")] for name, base in pools.items())
+        self.assertLessEqual(pools_end, layout["SUIKODEN_RUNTIME_HEAP_BASE"])
+        self.assertLess(layout["SUIKODEN_RUNTIME_HEAP_BASE"], layout["SUIKODEN_RUNTIME_HEAP_END"])
+        self.assertLess(layout["SUIKODEN_RUNTIME_HEAP_END"], layout["SUIKODEN_CALLBACK_STACK_TOP"])
+        self.assertLessEqual(layout["SUIKODEN_CALLBACK_STACK_TOP"], 0x100000)  # the game's ELF
+        self.assertLessEqual(layout["SUIKODEN_GAME_HEAP_END"], 0x1FC0000)  # the game's stack
 
     def test_zip_uses_fixed_destination_and_rejects_ambiguous_images(self):
         with tempfile.TemporaryDirectory() as directory:

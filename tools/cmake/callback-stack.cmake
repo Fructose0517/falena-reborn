@@ -11,10 +11,19 @@ function(suikoden_patch_callback_stack input output)
     string(REPLACE "m_asyncCallbackStackTop = PS2_RAM_SIZE"
                    "m_asyncCallbackStackTop = ${SUIKODEN_CALLBACK_STACK_TOP}"
                    patched "${source}")
-    # Callback stacks (16 KB each, carved down from the main thread's stack) stop at the end of the
-    # runtime's private heap range (guest-layout.cmake). The same constant caps that heap.
+    # The runtime's own memory is below the game's ELF (guest-layout.cmake): its private heap
+    # [SUIKODEN_RUNTIME_HEAP_BASE, kGuestHeapHardLimit) and, above it, the callback stacks (16 KB each,
+    # carved down from SUIKODEN_CALLBACK_STACK_TOP) with kGuestHeapHardLimit as their floor. Upstream
+    # derives both from the end of the ELF (the heap starts there and the stacks' floor is the higher of
+    # that and the limit), which with this layout leaves no heap and no stacks.
     suikoden_replace_once(patched "kGuestHeapHardLimit = 0x01F00000u"
                                   "kGuestHeapHardLimit = ${SUIKODEN_RUNTIME_HEAP_END}")
+    suikoden_replace_once(patched "kGuestHeapDefaultBase = 0x00100000u"
+                                  "kGuestHeapDefaultBase = ${SUIKODEN_RUNTIME_HEAP_BASE}")
+    suikoden_replace_once(patched "m_guestHeapSuggestedBase = std::min(suggestedHeapBase, hardLimit);"
+                                  "m_guestHeapSuggestedBase = ${SUIKODEN_RUNTIME_HEAP_BASE};")
+    suikoden_replace_once(patched "m_asyncCallbackStackFloor = std::min(std::max(hardLimit, suggestedHeapBase), PS2_RAM_SIZE);"
+                                  "m_asyncCallbackStackFloor = hardLimit;")
     if(EXISTS "${output}")
         file(READ "${output}" previous)
     endif()

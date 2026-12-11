@@ -161,7 +161,18 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
                 runtime->guestFree(cbDataAddr);
             };]=]
         [=[            const bool pcm = event.streamType == kMpegStrPCM;
-            invocation.onComplete = [runtime, cbDataAddr, payloadAddr, pcm](const R5900Context &done, R5900Context &)
+            // The blocks are released when the invocation object is destroyed, not when its
+            // callback completes: a thread that exits or goes dormant inside the callback
+            // drops its invocations without running onComplete (EeScheduler::makeDormant),
+            // and the 4 KB payloads leaked until the runtime heap was empty and every later
+            // sound packet of the movie was dropped.
+            const std::shared_ptr<void> release(nullptr, [runtime, cbDataAddr, payloadAddr](void *)
+            {
+                runtime->guestFree(cbDataAddr);
+                if (payloadAddr != 0u)
+                    runtime->guestFree(payloadAddr);
+            });
+            invocation.onComplete = [release, pcm](const R5900Context &done, R5900Context &)
             {
                 if (pcm && suikodenAvLog())
                 {
@@ -171,9 +182,6 @@ function(suikoden_patch_ee_mpeg_nodata runtime_root)
                         std::fprintf(stderr, "[AVLOG] PCM callback refused a packet (ring full): %llu of %llu\n",
                                      (unsigned long long)s_refused, (unsigned long long)s_calls);
                 }
-                runtime->guestFree(cbDataAddr);
-                if (payloadAddr != 0u)
-                    runtime->guestFree(payloadAddr);
             };]=])
     # libmpeg's sceMpegIsEnd reports the decoder reaching the sequence end, not
     # the CD stream's EOF. Suikoden V streams each movie with sceCdStStart and no
