@@ -13223,3 +13223,34 @@ the title, the field menu's Options, R1 through the tabs; `dlog`; `closeask` wit
   instead. `eu-i18n-de-76`: the field menu did not open (keys too early), re-run as `-78`.
 - US build with the change (`us-i18n-check-3965`, `field-savepoint`): PC Settings, the R1 hint and
   the quit dialog in English, as before. Python tests 114 OK (1 skipped).
+
+## Upstream PRs: review of 2026-12-11 (ROADMAP section 5, "Fixes to offer upstream")
+
+ran-j merged five of our six PRs on 2026-12-11: #445 MOVZ/MOVN, #446 MSVC attributes, #447 timer
+period, #449 `<cstring>`, #450 ImGuiFileDialog pin. Our pin (`ccc1655`) does not have them yet, so
+`fix_r5900_movzn`, `msvc-gcc-attributes.h` and `iop-timer-period.cmake` stay until the pin moves.
+
+**#448 DelayThread latency: merge conflict fixed.** ran-j asked for the conflict to be fixed. Only
+the test list in `main()` of `ps2xIOP/tests/iop_import_tests.cpp` conflicted: `main` had added
+`testTimrmanPeriodCountsFromTheMatch` (#447) on the same lines as our
+`testDelayThreadWakesAfterTheKernelLatency`. I kept both, merged `main` into the PR branch (no
+force-push) and replied on the PR. The IOP test suite passes on the merged code (5 of 5 programs,
+Linux, GCC 13.3). The PR description now names #447 as merged.
+
+**Our other build-copy patches against upstream `main` (`a25c97a`):**
+- Covered by open upstream PRs from other people, so not offered: MMI PEXEW/PROT3W/PEXEH/PINTH/PINTEH
+  (#291, same lane orders as ours), CVT.W.S truncation (#316, #215, #383), VIF V2 Z/W lanes and V4-5
+  widening (#300), libmpeg Nodata callback (#412). The GS StoreImage block address is upstream's
+  own since `ccc1655`.
+- Not covered: our V3 W-lane rule (V3-8/16 write 0; V3-32 writes the next source word on even
+  vectors, 0 on odd). It comes from one PCSX2 save state (harbour), so I did not offer it.
+- Not covered and offered: the keyboard with a controller connected.
+
+**#464: the keyboard keeps working when a controller is connected.** Upstream's
+`PSPadBackend::readState` reads the keyboard only when raylib reports no controller. A controller
+without a GLFW mapping (the GameSir G7 Pro on Linux, "Linux play test and controllers without a
+mapping") is reported available but reads as released, so it blocked all input. The PR removes the
+`else`, as our `pad-input.cmake` does. `readState` calls raylib directly, so there is no unit test.
+`ps2x_tests` on Linux: 544 of 544 (GCC 13.3, Release, `PS2X_ENABLE_FFMPEG=OFF`: this machine has no
+FFmpeg development packages). Opened after the user approved the text (branch
+`fix-pad-keyboard-with-controller` on the fork).

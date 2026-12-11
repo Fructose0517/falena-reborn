@@ -292,13 +292,15 @@ where possible. Each is opened from the user's GitHub account, after the user ap
 
 | Order | Fix | Ours today | Status |
 | --- | --- | --- | --- |
-| 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | PR open: ran-j/PS2Recomp#445 (2026-12-02, from the fork `Fructose0517/PS2Recomp`, branch `fix-movz-movn-64bit`; DEVLOG "Upstream PR: MOVZ/MOVN"). When merged and the pin moves: drop `fix_r5900_movzn` |
+| 1 | MOVZ/MOVN translation | `project.py` rewrite after translation (still needed on `ccc1655`, DEVLOG "Upstream move: the recompiler") | merged: ran-j/PS2Recomp#445 (2026-12-11). When the pin moves past it: drop `fix_r5900_movzn` |
 | 2 | PHMADH translation | `project.py` rewrite (still needed on `ccc1655`) | covered by open upstream #322 (MMI HI/LO family, same formula; conflicts with `ccc1655`): not offered separately for now |
 | 3 | GS triangle coverage by the top-left rule, sprite edge fixes | `gs-parallel-raster.cmake` (DEVLOG "Upstream move: GS"; the grey lines) | covered by open upstream #364 (top-left rule), #377/#281 (sprite UVs): not offered. Note: #364 tests coverage at the pixel corner (PCSX2), ours at the centre (x*16+8): possible half-pixel difference in the CPU renderer, not checked |
-| 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | PR open: #446 (2026-12-02; upstream's Windows CI fails on `main` without it) |
-| 5 | IOP DelayThread latency and timer period | `iop-cd-buffer.cmake` (DEVLOG "Upstream move: IOP kernel and RPC") | PRs open: #447 timer period, #448 DelayThread latency (2026-12-02) |
+| 4 | MSVC fallback for `__attribute__((always_inline))` | force-included `tools/cmake/msvc-gcc-attributes.h` | merged: #446 (2026-12-11). When the pin moves past it: drop the force-included header |
+| 5 | IOP DelayThread latency and timer period | `iop-cd-buffer.cmake` (DEVLOG "Upstream move: IOP kernel and RPC") | #447 timer period merged (2026-12-11; when the pin moves: drop `iop-timer-period.cmake`); #448 DelayThread latency open, conflict with `main` fixed 2026-12-11, waiting for review |
 | 6 | CDVDFSV search-file RPC (`sceCdSearchFile` on the IOP) | `patches/ps2recomp/0001` | overlaps open upstream #403 (same SID, empty reply only): wait for it |
-| - | Upstream CI build fixes (found 2026-12-02) | not carried by us | PRs open: #449 `<cstring>` in a test (Linux jobs), #450 ImGuiFileDialog pin (Studio) |
+| 7 | Keyboard works with a controller connected | `pad-input.cmake` (DEVLOG "Controller and keyboard") | PR open: #464 (2026-12-11, branch `fix-pad-keyboard-with-controller`; DEVLOG "Upstream PRs: review of 2026-12-11"). When merged and the pin moves: drop `pad-input.cmake` |
+| 8 | MMI permutations, CVT.W.S, VIF V2/V4-5 unpack, libmpeg Nodata | `mmi-macros.cmake`, `vif-unpack-log.cmake`, `ee-mpeg-nodata.cmake` | covered by open upstream #291, #316/#215/#383, #300, #412 (checked 2026-12-11): not offered. Our V3 W-lane rule (`vif-unpack-log.cmake`) is in none of them; it comes from one PCSX2 save state, so not offered until checked further |
+| - | Upstream CI build fixes (found 2026-12-02) | not carried by us | merged: #449, #450 (2026-12-11) |
 | - | COP1 operand checks (`audit_fpu.py`) | a check, not a fix: offer as a recompiler test if upstream wants one | later |
 
 Not offered: game-specific code (overrides, HD movies, voices, text-to-speech, the Suikoden V
