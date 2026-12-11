@@ -119,7 +119,9 @@ Linux: `cmake --build build/linux-runtime --target suikoden_priority_test`, then
 
 Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a battle, a movie ending,
 a memory card save) with what players get and checks each: no missing translated code, frame rate,
-sound, and the picture against stored references (`--update` stores new ones). It runs the
+sound, and the picture against stored references (`--update` stores new ones). Run it on both
+discs: a second checkout prepared for the European disc has its own states, references and test
+card in its `private/`, and runs the same scenes in English (DEVLOG "European disc: smoke test"). It runs the
 development build, so also build the game as players do (`tools/build-windows.ps1 -Stage Runtime
 -BuildRoot <another folder>`, without `-Dev`) and update a folder set up by the last release in
 Windows Sandbox (DEVLOG "Updates missed address-list changes; player builds did not compile"). Before moving

@@ -202,15 +202,21 @@ if [[ " ${args[*]} " == *" -PresentDump "* && -z "${SUIKODEN_PGS:-}" ]]; then
 fi
 # The European disc (SLES-54087) asks for a language, a TV mode and "Begin the game?" before its
 # intro (DEVLOG "Debug room on the European disc"); the boot ELF Windows runs is the one this
-# checkout's disc-manifest.json names, so its serial decides. The intro then starts at ~13 s.
+# checkout's disc-manifest.json names, so its serial decides. Start then goes 16 s after "Begin the
+# game?": inside the opening movie both on emulated time and on the flip clock (smoke.sh), which
+# counts the Konami logo's 60 pictures/s as two seconds each (8 s landed on the logo there).
 eu_boot=""; intro_at=20
 if grep -q '"serial": *"SLES-54087"' "$root/private/game/disc-manifest.json" 2>/dev/null; then
     case "$lang" in en) down=0 ;; fr) down=1 ;; it) down=2 ;; de) down=3 ;; es) down=4 ;;
         *) echo "--lang: en, fr, it, de or es" >&2; exit 2 ;; esac
-    eu_boot="wait:6"
+    # Timed in game frames (untilf), not seconds: on a busy host the boot draws fewer frames per
+    # second, and a DOWN sent before the TV mode screen was up left PAL chosen (eu-menu-es-50).
+    # The language screen is up by frame ~290, the TV mode screen ~130 frames after the language
+    # is chosen (frame 460 at most), "Begin the game?" after NTSC.
+    eu_boot="untilf:300"
     for ((i = 0; i < down; i++)); do eu_boot="$eu_boot,key:DOWN:120,wait:0.5"; done
-    eu_boot="$eu_boot,key:X:120,wait:2,key:DOWN:120,wait:1,key:X:120,wait:2,key:X:120,"
-    intro_at=8
+    eu_boot="$eu_boot,key:X:120,untilf:640,key:DOWN:120,untilf:700,key:X:120,untilf:820,key:X:120,"
+    intro_at=16
 elif [[ "$lang" != en ]]; then
     echo "--lang needs a checkout prepared for the European disc" >&2; exit 2
 fi
@@ -230,7 +236,13 @@ if ((debug_room)); then
     skip_intro=0
 fi
 if ((skip_intro)); then
-    steps="${eu_boot}wait:$intro_at,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
+    # The US intro (Konami logo, opening movie, logos) takes five Start presses; after the European
+    # disc's boot screens one press reaches the title, and a later one would start a new game.
+    if [[ -n "$eu_boot" ]]; then
+        steps="${eu_boot}wait:$intro_at,key:ENTER:200,wait:5,$steps"
+    else
+        steps="wait:20,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:3,key:ENTER:200,wait:5,$steps"
+    fi
 fi
 # The disc image: SUIKODEN_PROBE_ISO, else the path in private/config/probe-iso (one line, a WSL
 # path such as /mnt/d/.../Suikoden V.iso: a copy on a Windows disk, read as a player's PC reads it),

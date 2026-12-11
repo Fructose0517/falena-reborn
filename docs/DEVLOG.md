@@ -13099,3 +13099,71 @@ Not changed: the English map names and labels of the debug room stay US-only
 (`#if SUIKODEN_DISC_US` in `runtime/suikoden5_turbo.cpp`); the European room shows the Japanese
 ones. The US disc is unchanged: `us-droom-check-3958` (`--warp 32:0` on the lane's US build) lands on
 the same Lordlake map, with the English map names and labels written as before.
+
+## European disc: smoke test (2026-12-09, ROADMAP section 6 item 1)
+
+`tools/smoke.sh` ran only on the US disc. The European disc now has its own set: the same five
+scenes, in English, from a checkout prepared for that disc (its `private/` holds the states, the
+references and the test card; copies in `private/states/eu/` and `private/reference/smoke-eu/` of the
+main checkout). The European build was made from main at `628dbc4`.
+
+**A US save on the European disc.** The memory card save the US set uses (the Withered Forest save
+point, `private/reference/smoke-card/BASLUS-2129100`) was copied unchanged into the European card as
+`BESLES-5408700/BESLES-5408700` (with its `icon.sys` and icon). The European game lists it ("Withered
+Forest", level 3, 22:58) and loads it to the same save point (`eu-mk-forest-21`): US saves carry over
+to the European disc by their folder name alone. In French, German, Italian and Spanish the same
+save loads too (`eu-lang-*-41..44`).
+
+**States** (`private/states/` of the European checkout):
+- `field-savepoint`: the save loaded from the title (`eu-mk-field-22`).
+- `user-battle`: walking left and right from the save point, a state every 4 s; the third and
+  later are at the command menu of a battle with three Hairballs (`eu-mk-battle-23`, the fourth kept).
+- `pre-boat`: Options with "Start Game" highlighted, after New Game and the name "A"
+  (`eu-mk-preboat-27`; End with an empty name does nothing, `-26`).
+- Battle pad (`private/reference/smoke/battle-pad.txt`): Auto chosen each round (Up, Cross); one
+  round leaves two Hairballs (`eu-mk-battlepad-24`), the second wins, results at frame 4211
+  (`eu-mk-battlepad-25`). `smoke.sh` takes the capture at frame 4200 on the European disc (3821 on
+  the US one), read from the checkout's `disc-manifest.json`.
+
+**probe.sh's boot keys for the European disc** (DEVLOG "Debug room on the European disc"), three
+fixes found here:
+- `--skip-intro` pressed Start five times, as the US intro needs; on the European disc one press
+  reaches the title and the third started a new game (the first title reference showed name entry,
+  `eu-smoke-title-28`). It presses once.
+- Start 8 s after "Begin the game?" landed on the Konami logo under the flip clock (the smoke test's
+  clock counts the logo's 60 pictures/s as two seconds each), so the silent opening movie still ran
+  at the capture (`eu-smoke-title-33`: no sound). It presses 16 s after, inside the movie on both
+  clocks (`eu-smoke-title-34`, and the debug room on emulated time, `eu-droom` in the European
+  checkout).
+- The keys were timed in seconds. On a busy host the boot drew ~200 frames in 6 s instead of ~290,
+  the DOWN for NTSC came before the TV mode screen and the game ran in PAL (`eu-menu-es-49`, `-50`:
+  taller picture, slower). The language, TV mode and "Begin the game?" keys now wait for game frames
+  (`untilf:300`, `640`, `700`, `820`); `eu-menu-es-51` and `-52` boot in NTSC with the host as busy.
+
+**Results.** With the PC otherwise idle: `--update` (`eu-smoke-*-28..32`, title redone in `-34`), then
+a pass against the references (`eu-smoke-title-36`, `street-37`, `battle-38`, `movie-39`,
+`memcard-40`: 59.9 / 30.0 / 30.0 / 30.0 / 30.0 flips/s, sound in each; the card back to the forest
+save alone). The US set from the lane passed after the first two fixes (`smoke-*-3959..3963`; the
+US steps are unchanged). A run after the frame-timed keys (`eu-smoke-*-53..57`) failed every frame
+rate check (8-21 flips/s) because a game was running on the PC; its title capture also differs from
+the reference (PSNR 5.9 dB), as the title is now reached on another frame.
+
+With the PC idle again, `--update title` stored a frame of the opening movie (`eu-smoke-title-59`;
+the full pass `-60..64` then passed against it). Left alone at the title, the game replays the
+opening movie (attract mode): 1,246 frames after the movie's end the title was still up
+(`eu-smoke-title-34`), 1,368 frames after it the movie had restarted (`-59`), and the frame-timed
+keys had moved the capture past that point. On the European disc `smoke.sh` now captures the title
+25 s after the press instead of 45 (`title_wait`); the reference shows the settled title
+(`eu-smoke-title-65`), and the full pass passed: `eu-smoke-title-66`, `street-67`, `battle-68`,
+`movie-69`, `memcard-70`, each 30.0 flips/s (the title screen itself runs at 29.97 here; earlier
+medians of 59.9 came from the boot screens), sound in each, the card back to the forest save alone. The US title scene with the final scripts:
+`smoke-title-3964`, passed (59.9 flips/s, against the US reference).
+
+**Five languages** (`--skip-intro --lang L`, the save loaded from the title; every run 0 missing
+targets): title, the card's load list, the save point's card prompt, the field menu (Select) with
+Items, Equipment, Runes and Skills, and a battle to its results screen (`eu-lang-fr-41`,
+`-de-42`, `-it-43`, `-es-44`; `eu-menu-en-45`, `-fr-46`, `-it-47`, `-de-48`, `-es-52`). No text runs past
+its box; accents and ¿ are drawn (Forêt asséchée, Übertrag TAL, Abilità, ¿La runa de quién?). Our
+own "Speed x1" battle indicator stays English (ROADMAP section 6 item 4). The field menu's left
+column starts at the screen edge in every language and on the US disc alike (`fmenu-1602`): the
+game's layout. Not checked: name entry, dialogue scenes and their line breaks in each language.
