@@ -273,6 +273,24 @@ namespace
         return Rectangle{g_ui.x0 + x * g_ui.ux, g_ui.y0 + y * g_ui.uy, w * g_ui.ux, h * g_ui.uy};
     }
 
+    // One glyph of the font (25 cells of 10x20 game texels per row from Latin-1 0x20; the HD pack's
+    // atlas is 4x the disc's 256x256, g_ui.fontScale = atlas width / 1024) into a screen cell.
+    // Bilinear sampling at the cell's edge reads the next cell: in the HD atlas the left edge of
+    // "@" showed as a sliver after every "?". Source and screen rectangles are both pulled in by
+    // half a game texel, so the glyph keeps its size and place and only the cell's outer half texel
+    // (blank) is not drawn, as SUIKODEN_HD_FONT_INSET does for the game's own text (DEVLOG "Thin
+    // white line after "?": the next HD glyph").
+    void drawGlyph(int index, Rectangle cell, Color tint)
+    {
+        const float k = g_ui.fontScale;
+        const float half = 2.0f * k;  // half a game texel in atlas pixels (a texel is 4k)
+        const Rectangle src{float(index % 25) * 40.0f * k + half, float(index / 25) * 80.0f * k + half,
+                            40.0f * k - 2.0f * half, 80.0f * k - 2.0f * half};
+        const float hx = cell.width / 20.0f, hy = cell.height / 40.0f;  // half a texel on screen
+        DrawTexturePro(g_ui.font, src, Rectangle{cell.x + hx, cell.y + hy, cell.width - 2.0f * hx, cell.height - 2.0f * hy},
+                       Vector2{0, 0}, 0.0f, tint);
+    }
+
     void piece(const Rectangle &src, float x, float y, float w, float h, bool mirror)
     {
         const float k = g_ui.frameScale;
@@ -345,10 +363,7 @@ void suikodenUiText(float x, float y, const std::string &latin1, Color tint)
         const unsigned char c = static_cast<unsigned char>(latin1[i]);
         if (c < 0x20 || c == ' ')
             continue;
-        const int index = c - 0x20;
-        const float k = g_ui.fontScale;
-        const Rectangle src{float(index % 25) * 40.0f * k, float(index / 25) * 80.0f * k, 40.0f * k, 80.0f * k};
-        DrawTexturePro(g_ui.font, src, screen(x + float(i) * 10.0f, y, 10.0f, 20.0f), Vector2{0, 0}, 0.0f, tint);
+        drawGlyph(c - 0x20, screen(x + float(i) * 10.0f, y, 10.0f, 20.0f), tint);
     }
 }
 
@@ -425,10 +440,7 @@ bool suikodenUiCounter(int width, int height, const char *text)
         const unsigned char c = static_cast<unsigned char>(text[i]);
         if (c <= 0x20)
             continue;
-        const int index = c - 0x20;
-        const float k = g_ui.fontScale;
-        const Rectangle src{float(index % 25) * 40.0f * k, float(index / 25) * 80.0f * k, 40.0f * k, 80.0f * k};
-        DrawTexturePro(g_ui.font, src, Rectangle{x0 + float(i) * gw, y0, gw, gh}, Vector2{0, 0}, 0.0f, Color{255, 255, 255, 204});
+        drawGlyph(c - 0x20, Rectangle{x0 + float(i) * gw, y0, gw, gh}, Color{255, 255, 255, 204});
     }
     return true;
 }

@@ -6797,6 +6797,25 @@ corners of the glyph rectangle). The detail pass now pulls each glyph's UVs (4-b
 line gone, glyphs intact (`qmark-inset-1685` vs `qmark-noinset-1686`).
 `SUIKODEN_HD_FONT_INSET` (texels, default 0.5; 0 off).
 
+Our own window text (dialogue log, quit and other dialogs, toasts, the frame-rate counter) still
+showed the line after every "?" (EU disc: `eu-dlg-en-93`, `eu-dlg-de-96`, crops in
+`private/notes/qmark/`; US disc the same). It does not go through the detail pass:
+`suikodenUiText` and `suikodenUiCounter` (`runtime/suikoden5_game_ui.cpp`) draw each glyph with
+DrawTexturePro from the full 40x80 cell of the pack's atlas (10x20 game texels), with bilinear
+filtering, so the screen pixels at the cell's edge read the next cell. With the disc font
+(`SUIKODEN_HD_TEXTURES=0`, 256x256) the same happens, and a mark also shows before ",". Both calls
+now go through `drawGlyph`, which pulls the source rectangle in by half a game texel on each side
+(2 atlas pixels at the pack's 1024 width, 0.5 at the disc's 256) and the screen rectangle by the
+same half texel, so glyphs keep their size and place. Checked at 1920x1080 from `pre-boat` (10
+presses of X, then `dlog` and `closeask` with `SUIKODEN_QUIT_CONFIRM=1 SUIKODEN_QUIT_AUTO=keep`;
+the US text is "a little, huh?"): HD pack `qm-before-hd-3972` vs `qm-inset-hd-3975`, disc font
+`qm-before-disc-3973` vs `qm-inset-disc-3976`; side by side in
+`private/notes/qmark/overlay-inset-before-after.png`. In "Quit the game?" the bright columns of
+every glyph are the same before and after (largest difference 1 level of 255); the column of the
+line after "?" goes from 71 to the background's 60. `qm-inset-hd-3974`, the first run after the
+rebuild, opened neither the log nor the dialog (the script's `dlog`/`closeask` were logged, no
+`[DLOG] open`); the same steps worked in the next run.
+
 ### Pixelated text and portraits "at times": HD flag keyed by address
 
 The detail pass applies to textures whose last lookup had an HD replacement. That was one bit per
