@@ -379,7 +379,7 @@
   {"name": "SUIKODEN_SPU_ENDX_ALL", "tier": "debug", "about": "SUIKODEN_SPU_ENDX_ALL=0 restores the stored value. (tools/cmake/iop-memory.cmake)"},
   {"name": "SUIKODEN_SPU_LOG", "tier": "debug", "about": "SUIKODEN_SPU_LOG=1): every 2 host seconds, the number of SPU2 DMA starts per core (AutoDMA or not) and the most-read SPU2 register addresses with their current value, to see whether audio streaming keeps running when… (tools/cmake/iop-memory.cmake)"},
   {"name": "SUIKODEN_TEXT_INK", "tier": "debug", "about": "SUIKODEN_TEXT_INK=1: bright pixels in the dialogue text area of each picture (1280x896 output, widescreen box), to time new lines against the movie. (runtime/suikoden5_pgs.cpp)"},
-  {"name": "SUIKODEN_TEXT_LANGUAGE", "tier": "experimental", "about": "System text language 1..4 (DEVLOG \"Text format\")."},
+  {"name": "SUIKODEN_TEXT_LANGUAGE", "tier": "experimental", "about": "System text language 1..4, also for our own text (DEVLOG \"Text format\", \"Our text in five languages\")."},
   {"name": "SUIKODEN_TEXT_LOG", "tier": "debug", "about": "SUIKODEN_TEXT_LOG=1 prints every message table the game selects (runtime/suikoden5_text.cpp)"},
   {"name": "SUIKODEN_TEXT_PATCH", "tier": "experimental", "about": "TSV file replacing dialogue lines."},
   {"name": "SUIKODEN_TITLE_FONT", "tier": "debug", "about": "SUIKODEN_TITLE_FONT=PATH picks the font. (runtime/suikoden5_title_logo.cpp)"},

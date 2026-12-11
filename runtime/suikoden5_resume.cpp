@@ -34,6 +34,8 @@
 #include <cstring>
 #include <string>
 
+#include "suikoden5_i18n.h"
+
 bool suikodenResumePromptOpen();      // runtime/suikoden5_savestate.cpp
 std::string suikodenResumeSavedAt();
 void suikodenResumeAnswer(bool resume);
@@ -80,22 +82,19 @@ namespace
     std::string ageText(long long seconds)
     {
         if (seconds < 0)
-            return "No auto-save yet";
-        char text[96];
+            return suikodenTr("No auto-save yet");
         if (seconds < 90)
-            std::snprintf(text, sizeof(text), "Last auto-save: just now");
-        else if (seconds < 90 * 60)
-            std::snprintf(text, sizeof(text), "Last auto-save: %lld minutes ago", (seconds + 30) / 60);
-        else if (seconds < 36 * 3600)
-            std::snprintf(text, sizeof(text), "Last auto-save: %lld hours ago", (seconds + 1800) / 3600);
-        else
-            std::snprintf(text, sizeof(text), "Last auto-save: %lld days ago", (seconds + 43200) / 86400);
-        return text;
+            return suikodenTr("Last auto-save: just now");
+        if (seconds < 90 * 60)
+            return suikodenTrf("Last auto-save: %lld minutes ago", (seconds + 30) / 60);
+        if (seconds < 36 * 3600)
+            return suikodenTrf("Last auto-save: %lld hours ago", (seconds + 1800) / 3600);
+        return suikodenTrf("Last auto-save: %lld days ago", (seconds + 43200) / 86400);
     }
 
     // In the game's style (the name-entry windows' frame, font and selection bar; runtime/
     // suikoden5_game_ui.cpp), laid out in the game's 640x448 space.
-    bool drawGamePanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
+    bool drawGamePanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const std::string choices[], int choice)
     {
         float textW = suikodenUiTextWidth(title);
         for (int i = 0; i < lineCount; ++i)
@@ -131,7 +130,7 @@ namespace
         return true;
     }
 
-    void drawPanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const char *const choices[], int choice)
+    void drawPanel(int width, int height, const std::string &title, const std::string lines[], int lineCount, const std::string choices[], int choice)
     {
         {
             static const bool gameStyle = [] { const char *v = suikodenSwitch(suikoden_switch::GAME_UI); return !(v && v[0] == '0'); }();
@@ -166,10 +165,10 @@ namespace
         for (int i = 0; i < 2; ++i)
         {
             const bool selected = i == choice;
-            const int w = MeasureText(choices[i], font);
+            const int w = MeasureText(choices[i].c_str(), font);
             if (selected)
                 DrawRectangle(x + font, cy - font / 3, panelW - font * 2, font + font * 2 / 3, Color{70, 60, 30, 255});
-            DrawText(choices[i], x + (panelW - w) / 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{200, 200, 200, 255});
+            DrawText(choices[i].c_str(), x + (panelW - w) / 2, cy, font, selected ? Color{255, 240, 200, 255} : Color{200, 200, 200, 255});
             cy += font * 2;
         }
     }
@@ -182,16 +181,16 @@ namespace
         if (plan == 1)
         {
             // Quick resume off (the default for v0.1.0): only the game's own saves count.
-            lines[0] = "Progress since your last save will be lost.";
+            lines[0] = suikodenTr("Progress since your last save will be lost.");
             lineCount = 1;
         }
         else
         {
-            lines[0] = plan == 0 ? "Your place will be auto-saved for next time." : "Played less than 5 minutes: no new auto-save.";
+            lines[0] = suikodenTr(plan == 0 ? "Your place will be auto-saved for next time." : "Played less than 5 minutes: no new auto-save.");
             lines[1] = ageText(suikodenResumeAgeSeconds());
         }
-        const char *const choices[2] = {"Quit", "Keep playing"};
-        drawPanel(width, height, "Quit the game?", lines, lineCount, choices, g_quitChoice);
+        const std::string choices[2] = {suikodenTr("Quit"), suikodenTr("Keep playing")};
+        drawPanel(width, height, suikodenTr("Quit the game?"), lines, lineCount, choices, g_quitChoice);
         // Probe screenshot of the dialog (SUIKODEN_QUIT_AUTO).
         static bool shot = false;
         const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
@@ -212,9 +211,9 @@ namespace
 {
     void drawTitleDialog(int width, int height)
     {
-        const std::string lines[1] = {"Progress since your last save will be lost."};
-        const char *const choices[2] = {"Return to title", "Keep playing"};
-        drawPanel(width, height, "Return to the title screen?", lines, 1, choices, g_titleChoice);
+        const std::string lines[1] = {suikodenTr("Progress since your last save will be lost.")};
+        const std::string choices[2] = {suikodenTr("Return to title"), suikodenTr("Keep playing")};
+        drawPanel(width, height, suikodenTr("Return to the title screen?"), lines, 1, choices, g_titleChoice);
         static bool shot = false; // probe screenshot (SUIKODEN_TITLE_AUTO)
         const char *dir = suikodenSwitch(suikoden_switch::VRAM_DUMP_DIR);
         if (!shot && suikodenSwitchSet(suikoden_switch::TITLE_AUTO) && dir && dir[0] &&
@@ -348,8 +347,8 @@ namespace
     void drawBackgroundPause(int width, int height)
     {
         // The game's window art, as the dialogs (640x448 screen units); a plain panel without it.
-        const std::string title = "Paused",
-                          line = g_pauseByKey ? "Press Pause to go on." : "The game goes on when its window is active again.";
+        const std::string title = suikodenTr("Paused"),
+                          line = suikodenTr(g_pauseByKey ? "Press Pause to go on." : "The game goes on when its window is active again.");
         const float w = std::min(620.0f, std::max(suikodenUiTextWidth(title), suikodenUiTextWidth(line)) + 56.0f);
         const float h = 24.0f + 20.0f + 14.0f + 24.0f + 14.0f;
         const float x = (640.0f - w) / 2.0f, y = (448.0f - h) / 2.0f;

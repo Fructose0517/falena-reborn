@@ -157,6 +157,12 @@ list and the constants that code reads them with: `suikodenSwitch(suikoden_switc
 `runtime/suikoden5_switch.h` (an undeclared name does not compile). `tests/test_switches.py` fails when code reads an undeclared switch or a player setting is
 missing from the README.
 
+Text we show with the game's font is written in English and passed through `suikodenTr()`
+(`runtime/suikoden5_i18n.h`); give it a row in `runtime/i18n.tsv` (French, Italian, German,
+Spanish, and the most characters its place holds) and run `tools/i18n.py`. `tests/test_i18n.py`
+fails when a translated string or a PC Settings label, tab or choice has no row, or a translation is
+too long, not Latin-1 or has other placeholders.
+
 ## Working in parallel
 
 Several people or agent sessions can work at once in work lanes: extra git worktrees at fixed

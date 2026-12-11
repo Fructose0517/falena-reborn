@@ -12,6 +12,7 @@
 // SUIKODEN_DIALOGUE_LOG=0 turns the capture (and so the log) off. Script step dlog opens it, writes
 // dialogue-log.png into SUIKODEN_VRAM_DUMP_DIR after 1 s and closes it after 2 s (probes).
 #include "suikoden5_switch.h"
+#include "suikoden5_i18n.h"
 #include "suikoden5_paths.h" // suikodenSystemFont
 #include "raylib.h"
 #include "rlgl.h"
@@ -511,11 +512,11 @@ namespace
         // the text underneath showed through a full-screen log (dlog-game-2080).
         suikodenUiWindow(wx, wy, ww, wh);
         suikodenUiWindow(wx, wy, ww, wh);
-        const std::string title = "Dialogue log";
+        const std::string title = suikodenTr("Dialogue log");
         suikodenUiText(wx + (ww - suikodenUiTextWidth(title)) / 2.0f, wy + 16, title, kTitle);
         if (g_gameLines.empty())
         {
-            const std::string none = "No dialogue yet.";
+            const std::string none = suikodenTr("No dialogue yet.");
             suikodenUiText(wx + (ww - suikodenUiTextWidth(none)) / 2.0f, top + view / 2.0f - 10.0f, none, kHint);
         }
         else
@@ -547,8 +548,8 @@ namespace
                 DrawRectangleRec(bar, Color{220, 180, 80, 200});
             }
         }
-        const std::string hint = IsGamepadAvailable(0) ? "D-pad: scroll  L1/R1: page  Circle or R3: close"
-                                                       : "Up/Down: scroll  Page Up/Down: page  L or Esc: close";
+        const std::string hint = IsGamepadAvailable(0) ? suikodenTr("D-pad: scroll  L1/R1: page  Circle or R3: close")
+                                                       : suikodenTr("Up/Down: scroll  Page Up/Down: page  L or Esc: close");
         suikodenUiText(wx + (ww - suikodenUiTextWidth(hint)) / 2.0f, wy + wh - 34, hint, kHint);
         suikodenUiEnd();
         return true;

@@ -13167,3 +13167,59 @@ its box; accents and ¿ are drawn (Forêt asséchée, Übertrag TAL, Abilità, �
 own "Speed x1" battle indicator stays English (ROADMAP section 6 item 4). The field menu's left
 column starts at the screen edge in every language and on the US disc alike (`fmenu-1602`): the
 game's layout. Not checked: name entry, dialogue scenes and their line breaks in each language.
+
+## Our text in five languages (2026-12-11, ROADMAP section 6 item 4)
+
+On the European disc the game speaks the language picked at boot, and our own text stayed English:
+PC Settings, the quit / return-to-title / pause dialogs, the dialogue log, the battle speed row
+("Speed x1", `eu-lang-*-41..44`) and our messages.
+
+**The language.** The European language getter (US 0x36D410, which returns a constant 0) is two
+instructions, `jr ra; lbu v0, 0x4FFC(gp)`: with the European gp 0x6FE070 the language is the byte at
+0x70306C (`s5disc::kLanguageByte`), 0 English, 1 French, 2 Italian, 3 German, 4 Spanish (the boot
+menu's order and the debug menu's "Lang[F]", DEVLOG "Debug room on the European disc").
+`suikodenLanguage()` reads it from any thread (one byte); 0 on the US disc;
+`SUIKODEN_TEXT_LANGUAGE=1..4` (experimental) forces another, as it did for the game's system texts.
+
+**The table.** `runtime/i18n.tsv`: per row the English text (the key the code passes), the most
+characters its place holds, then French, Italian, German and Spanish. `tools/i18n.py` checks every
+translation (four or none, Latin-1 for the game's font, the English text's printf placeholders, the
+limit with `%d` counted as one digit) and writes `runtime/suikoden5_i18n.inc` (octal escapes);
+`--check` and `tests/test_i18n.py` also fail when the .inc is stale or when a string the code passes to
+`suikodenTr()` / `suikodenTrf()` (every literal inside the call, both arms of a `?:`) or a PC Settings
+tab, label or worded choice of `runtime/switches.json` has no row. 106 rows. The translations were
+written for this change in the game's own register (French "vous", German "Sie", Spanish "tu"):
+native speakers should review them.
+
+**Where.** `suikodenTr()` is applied where the text is drawn, not in the settings model (its labels
+and sections are also keys): the PC Settings rows, tab titles, last rows and help line
+(`runtime/suikoden5_options_page.cpp`), the R1 hint added to the game's own Options help lines, the
+dialogs and pause screen (`runtime/suikoden5_resume.cpp`), the dialogue log in the game's style
+(`runtime/suikoden5_dialogue_log.cpp`), the battle speed row (`runtime/suikoden5_battle_hint.cpp`), the
+battle speed message (`runtime/suikoden5_turbo.cpp`) and the auto-save messages
+(`runtime/suikoden5_savestate.cpp`). Not translated: what raylib's own font draws (it has no
+accented letters): the F1 overlay menu, the quick-resume prompt, the dialogue log and dialogs when
+the game's window art is missing; development-only messages (state hotkeys, F6/F7).
+
+**Limits found on screen** (European dev build, `--skip-intro --lang L`, the forest save loaded from
+the title, the field menu's Options, R1 through the tabs; `dlog`; `closeask` with
+`SUIKODEN_QUIT_AUTO=keep`; every run 0 missing targets, no memory card write):
+- A row label shows 21 characters; the 22nd is cut off at the left ("ausa en segundo plano",
+  "otogramas por segundo", `eu-i18n-es-77`; French "Pause en arrière-plan", 21, whole in
+  `eu-i18n-fr-72`). Labels are limited to 21; the two Spanish ones became "Pausa fuera de foco" and
+  "Tasa de fotogramas" (`eu-i18n-es-79`).
+- The game's own Options help line wrapped at 61 characters ("Anzeigetempo für Nachrichten
+  festlegen   R1: PC-Einstellungen", `eu-i18n-de-73`); English is 57 with "R1: PC Settings". The game's
+  longest help texts are 40 characters (39 in English, 38 in German, measured in the European
+  executable), so the hint is translated whole within 15 ("R1: PC-Optionen", 14 elsewhere) and stays
+  on one line (`eu-i18n-de-78`, `-fr-74`, `-it-75`, `-es-79`).
+- The dialogue log's controls line holds ~55 characters (German 56 touched the frame,
+  `eu-i18n-de-73`): limited to 54, the English keyboard line's length.
+- `eu-i18n-fr-74`, `-it-75`, `-de-78`, `-es-79`: tabs, labels, values and help in each language, the
+  log ("Journal des dialogues", "Registro dei dialoghi", "Dialogprotokoll", "Registro de diálogos"),
+  the quit dialog and the battle row ("Veloc. x1", "Tempo x1"; the French "Vitesse x1" is within the
+  row's 10 characters but no French battle came up in these runs). `eu-i18n-fr-71`: an extra Cross
+  for slow hosts opened the save point's card screen (nothing written); the routes press Triangle
+  instead. `eu-i18n-de-76`: the field menu did not open (keys too early), re-run as `-78`.
+- US build with the change (`us-i18n-check-3965`, `field-savepoint`): PC Settings, the R1 hint and
+  the quit dialog in English, as before. Python tests 114 OK (1 skipped).

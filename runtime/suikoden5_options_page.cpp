@@ -14,6 +14,7 @@
 // (contributor request 2026-12-02: a way to the quit dialog from a controller), which asks like
 // the window's X button (runtime/suikoden5_resume.cpp).
 #include "suikoden5_disc.h"
+#include "suikoden5_i18n.h"
 #include "suikoden5_switch.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
@@ -295,12 +296,12 @@ namespace
     // shift: pixels the label moves right inside the text (the selected row, see drawPage).
     std::string rowText(Guest &g, uint32_t obj, int entry, float shift = 0.0f)
     {
-        std::string label = "Back", value;
+        std::string label = suikodenTr("Back"), value;
         if (entry < int(settingsList().size()))
         {
             const int index = suikodenSettingIndex(settingsList()[size_t(entry)]);
-            label = suikodenSettingLabel(index);
-            value = suikodenSettingValueLabel(index);
+            label = suikodenTr(suikodenSettingLabel(index)); // the game's language (runtime/suikoden5_i18n.h)
+            value = suikodenTr(suikodenSettingValueLabel(index));
             if (suikodenSettingPendingRestart(index))
                 value += " *";
         }
@@ -335,23 +336,23 @@ namespace
         if (g_page.cursor < int(settingsList().size()))
         {
             const int index = suikodenSettingIndex(settingsList()[size_t(g_page.cursor)]);
-            help = suikodenSettingNeedsRestart(index) ? "Applies at the next start." : "Applies now.";
+            help = suikodenTr(suikodenSettingNeedsRestart(index) ? "Applies at the next start." : "Applies now.");
             // The 4x rendering resolution keeps the 16 samples of Picture quality High: with Medium
             // or Low the game shows the 2x (or the PS2's own) picture (DEVLOG "Low picture setting").
             const std::string name = suikodenSettingName(index);
             const char *res = suikoden_switch::PGS_4X.name, *quality = suikoden_switch::PGS_SS.name;
             if ((name == res || name == quality) && suikodenSettingValue(suikodenSettingIndex(res)).empty() &&
                 !suikodenSettingValue(suikodenSettingIndex(quality)).empty())
-                help = "4x needs Picture quality High."; // replaces the restart note: the box fits ~50 characters
+                help = suikodenTr("4x needs Picture quality High."); // replaces the restart note: the box fits ~50 characters
         }
         else
         {
             const int extra = extraOf(g_page.cursor);
-            help = extra == kBack ? "Return to Options." : extra == kQuit ? "Close the game (asks first)." :
-                   !playing(rdram) ? "Only during play." :
-                   "Back to the title screen (asks first).";
+            help = suikodenTr(extra == kBack ? "Return to Options." : extra == kQuit ? "Close the game (asks first)." :
+                              !playing(rdram) ? "Only during play." :
+                              "Back to the title screen (asks first).");
         }
-        help += "   L1/R1: tabs"; // the box fits ~50 characters
+        help += "   " + suikodenTr("L1/R1: tabs"); // the box fits ~50 characters
         // The game's redraw places the selection marker for the cursor row and sets the help line
         // from its table (a second text request before that one is shown is ignored), so the
         // table entries it reads point to our help text for the call.
@@ -376,7 +377,7 @@ namespace
         for (int row = 0; row < rows; ++row)
             if (const uint32_t labelNode = node(rdram, row < 8 ? 1 + 2 * row : (row == 8 ? 17 : 19)))
                 writeFloat(rdram, labelNode, g_page.top + row == g_page.cursor ? -50.0f + kShift : -50.0f);
-        setText(g, text(rdram, 0), tabs().empty() ? std::string("PC Settings") : "PC " + tabs()[size_t(g_tab)].name);
+        setText(g, text(rdram, 0), tabs().empty() ? suikodenTr("PC Settings") : "PC " + suikodenTr(tabs()[size_t(g_tab)].name));
         for (int row = 0; row < rows; ++row)
         {
             const uint32_t obj = text(rdram, kLabels[size_t(row)]);
@@ -386,7 +387,7 @@ namespace
             const bool back = entry >= int(settingsList().size());
             const float shift = entry == g_page.cursor && !back ? kShift : 0.0f;
             writeFloat(rdram, obj + 0x44u, back ? kLabelWidth : kPageWidth - shift);
-            setText(g, obj, back ? std::string(entry < entryCount() ? extraLabel(entry) : "") : rowText(g, obj, entry, shift));
+            setText(g, obj, back ? (entry < entryCount() ? suikodenTr(extraLabel(entry)) : std::string()) : rowText(g, obj, entry, shift));
             g.call(kTextColour, obj, entry == g_page.cursor ? 0xFFFFFFFFu : 0xFFA0A0A0u);
         }
         for (const int v : kValues)
@@ -630,9 +631,12 @@ namespace
                 help += c;
             }
             // A save state made on this screen holds copies already tagged (at another address).
-            static const std::string kTag = "   R1: PC Settings";
-            if (help.size() < kTag.size() || help.compare(help.size() - kTag.size(), kTag.size(), kTag) != 0)
-                help += kTag;
+            // In the game's language. The game's longest help text is 40 characters (39 in
+            // English); a line of 61 wrapped (German, eu-i18n-de-73), 57 fits: the hint holds 15
+            // characters (runtime/i18n.tsv), 14 in the languages with 40-character help texts.
+            const std::string tag = "   " + suikodenTr("R1: PC Settings");
+            if (help.size() < tag.size() || help.compare(help.size() - tag.size(), tag.size(), tag) != 0)
+                help += tag;
             const uint32_t copy = g_helpCopies + kCopy * uint32_t(i);
             std::memcpy(g.rdram + (copy & 0x01FFFFFFu), help.c_str(), std::min<size_t>(help.size() + 1u, kCopy));
             g.rdram[(copy + kCopy - 1u) & 0x01FFFFFFu] = 0;

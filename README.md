@@ -59,6 +59,10 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
   the top and a dark gradient from the bottom. With HD textures the pack's versions are used, which
   have a hard edge; *Original* keeps the game's own, and *No dark layer* leaves the dark one out.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
+- **In your language on the European disc**: PC Settings, the quit, return-to-title and pause
+  dialogs, the dialogue log and the battle speed row follow the language you pick at the game's
+  start (English, French, Italian, German, Spanish). The F1 overlay menu, setup and the launcher
+  stay in English for now.
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
 - **Controller and keyboard**, with button prompts matching your device.
 

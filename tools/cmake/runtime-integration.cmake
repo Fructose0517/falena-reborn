@@ -1218,6 +1218,7 @@ static void suikodenCountFrames(uint64_t dispfb1)
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_overlays.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_options_page.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_battle_hint.cpp"
+        "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_i18n.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_title_logo.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_text.cpp"
         "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_dialogue_log.cpp"
