@@ -25,6 +25,7 @@
 
 #include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
+#include "suikoden5_i18n.h"
 #include "savestate/open_access.h" // first: private members readable in this file only
 #include "ps2_runtime.h"
 #include "ps2_iop_host.h"
@@ -1316,7 +1317,7 @@ struct PS2StateAccess
                 // offered, so only a file changed meanwhile gets here): of no use to this build;
                 // the game starts as if the title was chosen.
                 std::filesystem::remove(from, ec);
-                suikodenToast("Quick resume: the saved place is from another version and was not loaded");
+                suikodenToast(suikodenTr("Quick resume: the saved place is from another version and was not loaded"));
                 finish();
                 return true;
             }
@@ -1325,7 +1326,7 @@ struct PS2StateAccess
             suikodenRpcMarkIopPlaceholders(&runtime);
             suikodenBattleHintReset();
             r.resumed.store(true, std::memory_order_release);
-            suikodenToast("Resumed from the auto-save");
+            suikodenToast(suikodenTr("Resumed from the auto-save"));
         }
         else
             std::fprintf(stderr, "[RESUME] title screen chosen\n");
@@ -1414,7 +1415,7 @@ struct PS2StateAccess
             std::fprintf(stderr, "[AUTOSAVE] %s (%lld ms)\n", ok ? "written" : why.c_str(),
                          static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count()));
             std::fflush(stderr);
-            suikodenToast(ok ? "Auto-saved" : "Auto-save failed: " + why);
+            suikodenToast(ok ? suikodenTr("Auto-saved") : suikodenTr("Auto-save failed: ") + why);
             resumeState().autoWriting.store(false, std::memory_order_release);
         }).detach();
     }
@@ -1656,7 +1657,7 @@ bool suikodenResumeQuitReady()
         std::fprintf(stderr, "[RESUME] saving the session to %s\n", r.path.c_str());
         r.quitSave.store(1, std::memory_order_release);
         suikoden5RequestSaveState(r.tmpPath);
-        suikodenToast("Saving your place...");
+        suikodenToast(suikodenTr("Saving your place..."));
         start = std::chrono::steady_clock::now();
         stage = 1;
         return false;

@@ -119,7 +119,9 @@ Linux: `cmake --build build/linux-runtime --target suikoden_priority_test`, then
 
 Before a release, `tools/smoke.sh` plays five short scenes (title, a walk, a battle, a movie ending,
 a memory card save) with what players get and checks each: no missing translated code, frame rate,
-sound, and the picture against stored references (`--update` stores new ones). It runs the
+sound, and the picture against stored references (`--update` stores new ones). Run it on both
+discs: a second checkout prepared for the European disc has its own states, references and test
+card in its `private/`, and runs the same scenes in English (DEVLOG "European disc: smoke test"). It runs the
 development build, so also build the game as players do (`tools/build-windows.ps1 -Stage Runtime
 -BuildRoot <another folder>`, without `-Dev`) and update a folder set up by the last release in
 Windows Sandbox (DEVLOG "Updates missed address-list changes; player builds did not compile"). Before moving
@@ -154,6 +156,12 @@ debug switches are environment variables named `SUIKODEN_*`, all declared in `ru
 list and the constants that code reads them with: `suikodenSwitch(suikoden_switch::NAME)` from
 `runtime/suikoden5_switch.h` (an undeclared name does not compile). `tests/test_switches.py` fails when code reads an undeclared switch or a player setting is
 missing from the README.
+
+Text we show with the game's font is written in English and passed through `suikodenTr()`
+(`runtime/suikoden5_i18n.h`); give it a row in `runtime/i18n.tsv` (French, Italian, German,
+Spanish, and the most characters its place holds) and run `tools/i18n.py`. `tests/test_i18n.py`
+fails when a translated string or a PC Settings label, tab or choice has no row, or a translation is
+too long, not Latin-1 or has other placeholders.
 
 ## Working in parallel
 

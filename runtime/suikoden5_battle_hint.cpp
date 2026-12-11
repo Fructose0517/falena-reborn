@@ -10,6 +10,7 @@
 // over our own row (count 1). SUIKODEN_BATTLE_UI_LOG=1 also logs widget creation (diagnosis).
 #include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
+#include "suikoden5_i18n.h"
 #include "ps2_runtime.h"
 #include "ps2_stubs.h"
 
@@ -215,9 +216,9 @@ namespace
 
     std::string hintText()
     {
-        char t[32];
-        std::snprintf(t, sizeof(t), "Speed x%d", suikodenBattleSpeed()); // the button is an icon (window overlay)
-        return t;
+        // The button is an icon (window overlay); the text in the game's language (at most 10
+        // characters: tools/i18n.py), in the 32-byte guest buffer.
+        return suikodenTrf("Speed x%d", suikodenBattleSpeed()).substr(0, 31);
     }
 
     void putText(Call &call, const std::string &t)

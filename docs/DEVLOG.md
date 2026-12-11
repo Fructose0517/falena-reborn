@@ -6797,6 +6797,25 @@ corners of the glyph rectangle). The detail pass now pulls each glyph's UVs (4-b
 line gone, glyphs intact (`qmark-inset-1685` vs `qmark-noinset-1686`).
 `SUIKODEN_HD_FONT_INSET` (texels, default 0.5; 0 off).
 
+Our own window text (dialogue log, quit and other dialogs, toasts, the frame-rate counter) still
+showed the line after every "?" (EU disc: `eu-dlg-en-93`, `eu-dlg-de-96`, crops in
+`private/notes/qmark/`; US disc the same). It does not go through the detail pass:
+`suikodenUiText` and `suikodenUiCounter` (`runtime/suikoden5_game_ui.cpp`) draw each glyph with
+DrawTexturePro from the full 40x80 cell of the pack's atlas (10x20 game texels), with bilinear
+filtering, so the screen pixels at the cell's edge read the next cell. With the disc font
+(`SUIKODEN_HD_TEXTURES=0`, 256x256) the same happens, and a mark also shows before ",". Both calls
+now go through `drawGlyph`, which pulls the source rectangle in by half a game texel on each side
+(2 atlas pixels at the pack's 1024 width, 0.5 at the disc's 256) and the screen rectangle by the
+same half texel, so glyphs keep their size and place. Checked at 1920x1080 from `pre-boat` (10
+presses of X, then `dlog` and `closeask` with `SUIKODEN_QUIT_CONFIRM=1 SUIKODEN_QUIT_AUTO=keep`;
+the US text is "a little, huh?"): HD pack `qm-before-hd-3972` vs `qm-inset-hd-3975`, disc font
+`qm-before-disc-3973` vs `qm-inset-disc-3976`; side by side in
+`private/notes/qmark/overlay-inset-before-after.png`. In "Quit the game?" the bright columns of
+every glyph are the same before and after (largest difference 1 level of 255); the column of the
+line after "?" goes from 71 to the background's 60. `qm-inset-hd-3974`, the first run after the
+rebuild, opened neither the log nor the dialog (the script's `dlog`/`closeask` were logged, no
+`[DLOG] open`); the same steps worked in the next run.
+
 ### Pixelated text and portraits "at times": HD flag keyed by address
 
 The detail pass applies to textures whose last lookup had an HD replacement. That was one bit per
@@ -13162,7 +13181,166 @@ not changed.
 
 Checked on a dev build on macOS, sound off (`SUIKODEN_AUDIO=0`): boot, title, New Game, name entry and the
 options screen run without a crash; after the opening movie the runtime heap holds 4 live blocks (5.8 KB), and
-the game's `brk` was `0x146a000`. Not checked: the Lordlake and Sialeeds scenes that froze (their quick-saves
-are refused by the new layout), and a long play session. Whether the freeze in the Lordlake room had the
-game heap or the runtime heap as its cause is not separated; the first is shown by `brk`, the second by the
-failed allocations above.
+the game's `brk` was `0x146a000`. Played by hand on the new build (release flags, then a dev build): the
+Lordlake room after a battle and the Sialeeds scene both ran without a freeze, with Sialeeds drawn once. Four F5
+states from a session of about 8 minutes of game time (29,242 VBlanks) show callback stacks used 10 of 15 in every
+one (the scheduler never frees them, so this is the peak so far), the runtime heap's high-water mark at
+`0xb67b0` (22 KB of 64 KB), and the game's `brk` between `0x15f4000` and `0x1eed000`. The `0x1eed000` state was
+76 KB under the old `0x1F00000` limit; the new limit leaves 844 KB. Not checked: a longer session with more
+battles and movies (it could use more stacks), and which of the two fixes cured the freeze alone: `brk` points at
+the first, the failed allocations at the second.
+
+## European disc: smoke test (2026-12-09, ROADMAP section 6 item 1)
+
+`tools/smoke.sh` ran only on the US disc. The European disc now has its own set: the same five
+scenes, in English, from a checkout prepared for that disc (its `private/` holds the states, the
+references and the test card; copies in `private/states/eu/` and `private/reference/smoke-eu/` of the
+main checkout). The European build was made from main at `628dbc4`.
+
+**A US save on the European disc.** The memory card save the US set uses (the Withered Forest save
+point, `private/reference/smoke-card/BASLUS-2129100`) was copied unchanged into the European card as
+`BESLES-5408700/BESLES-5408700` (with its `icon.sys` and icon). The European game lists it ("Withered
+Forest", level 3, 22:58) and loads it to the same save point (`eu-mk-forest-21`): US saves carry over
+to the European disc by their folder name alone. In French, German, Italian and Spanish the same
+save loads too (`eu-lang-*-41..44`).
+
+**States** (`private/states/` of the European checkout):
+- `field-savepoint`: the save loaded from the title (`eu-mk-field-22`).
+- `user-battle`: walking left and right from the save point, a state every 4 s; the third and
+  later are at the command menu of a battle with three Hairballs (`eu-mk-battle-23`, the fourth kept).
+- `pre-boat`: Options with "Start Game" highlighted, after New Game and the name "A"
+  (`eu-mk-preboat-27`; End with an empty name does nothing, `-26`).
+- Battle pad (`private/reference/smoke/battle-pad.txt`): Auto chosen each round (Up, Cross); one
+  round leaves two Hairballs (`eu-mk-battlepad-24`), the second wins, results at frame 4211
+  (`eu-mk-battlepad-25`). `smoke.sh` takes the capture at frame 4200 on the European disc (3821 on
+  the US one), read from the checkout's `disc-manifest.json`.
+
+**probe.sh's boot keys for the European disc** (DEVLOG "Debug room on the European disc"), three
+fixes found here:
+- `--skip-intro` pressed Start five times, as the US intro needs; on the European disc one press
+  reaches the title and the third started a new game (the first title reference showed name entry,
+  `eu-smoke-title-28`). It presses once.
+- Start 8 s after "Begin the game?" landed on the Konami logo under the flip clock (the smoke test's
+  clock counts the logo's 60 pictures/s as two seconds each), so the silent opening movie still ran
+  at the capture (`eu-smoke-title-33`: no sound). It presses 16 s after, inside the movie on both
+  clocks (`eu-smoke-title-34`, and the debug room on emulated time, `eu-droom` in the European
+  checkout).
+- The keys were timed in seconds. On a busy host the boot drew ~200 frames in 6 s instead of ~290,
+  the DOWN for NTSC came before the TV mode screen and the game ran in PAL (`eu-menu-es-49`, `-50`:
+  taller picture, slower). The language, TV mode and "Begin the game?" keys now wait for game frames
+  (`untilf:300`, `640`, `700`, `820`); `eu-menu-es-51` and `-52` boot in NTSC with the host as busy.
+
+**Results.** With the PC otherwise idle: `--update` (`eu-smoke-*-28..32`, title redone in `-34`), then
+a pass against the references (`eu-smoke-title-36`, `street-37`, `battle-38`, `movie-39`,
+`memcard-40`: 59.9 / 30.0 / 30.0 / 30.0 / 30.0 flips/s, sound in each; the card back to the forest
+save alone). The US set from the lane passed after the first two fixes (`smoke-*-3959..3963`; the
+US steps are unchanged). A run after the frame-timed keys (`eu-smoke-*-53..57`) failed every frame
+rate check (8-21 flips/s) because a game was running on the PC; its title capture also differs from
+the reference (PSNR 5.9 dB), as the title is now reached on another frame.
+
+With the PC idle again, `--update title` stored a frame of the opening movie (`eu-smoke-title-59`;
+the full pass `-60..64` then passed against it). Left alone at the title, the game replays the
+opening movie (attract mode): 1,246 frames after the movie's end the title was still up
+(`eu-smoke-title-34`), 1,368 frames after it the movie had restarted (`-59`), and the frame-timed
+keys had moved the capture past that point. On the European disc `smoke.sh` now captures the title
+25 s after the press instead of 45 (`title_wait`); the reference shows the settled title
+(`eu-smoke-title-65`), and the full pass passed: `eu-smoke-title-66`, `street-67`, `battle-68`,
+`movie-69`, `memcard-70`, each 30.0 flips/s (the title screen itself runs at 29.97 here; earlier
+medians of 59.9 came from the boot screens), sound in each, the card back to the forest save alone. The US title scene with the final scripts:
+`smoke-title-3964`, passed (59.9 flips/s, against the US reference).
+
+**Five languages** (`--skip-intro --lang L`, the save loaded from the title; every run 0 missing
+targets): title, the card's load list, the save point's card prompt, the field menu (Select) with
+Items, Equipment, Runes and Skills, and a battle to its results screen (`eu-lang-fr-41`,
+`-de-42`, `-it-43`, `-es-44`; `eu-menu-en-45`, `-fr-46`, `-it-47`, `-de-48`, `-es-52`). No text runs past
+its box; accents and ¿ are drawn (Forêt asséchée, Übertrag TAL, Abilità, ¿La runa de quién?). Our
+own "Speed x1" battle indicator stays English (ROADMAP section 6 item 4). The field menu's left
+column starts at the screen edge in every language and on the US disc alike (`fmenu-1602`): the
+game's layout. Not checked: name entry, dialogue scenes and their line breaks in each language.
+
+## Our text in five languages (2026-12-11, ROADMAP section 6 item 4)
+
+On the European disc the game speaks the language picked at boot, and our own text stayed English:
+PC Settings, the quit / return-to-title / pause dialogs, the dialogue log, the battle speed row
+("Speed x1", `eu-lang-*-41..44`) and our messages.
+
+**The language.** The European language getter (US 0x36D410, which returns a constant 0) is two
+instructions, `jr ra; lbu v0, 0x4FFC(gp)`: with the European gp 0x6FE070 the language is the byte at
+0x70306C (`s5disc::kLanguageByte`), 0 English, 1 French, 2 Italian, 3 German, 4 Spanish (the boot
+menu's order and the debug menu's "Lang[F]", DEVLOG "Debug room on the European disc").
+`suikodenLanguage()` reads it from any thread (one byte); 0 on the US disc;
+`SUIKODEN_TEXT_LANGUAGE=1..4` (experimental) forces another, as it did for the game's system texts.
+
+**The table.** `runtime/i18n.tsv`: per row the English text (the key the code passes), the most
+characters its place holds, then French, Italian, German and Spanish. `tools/i18n.py` checks every
+translation (four or none, Latin-1 for the game's font, the English text's printf placeholders, the
+limit with `%d` counted as one digit) and writes `runtime/suikoden5_i18n.inc` (octal escapes);
+`--check` and `tests/test_i18n.py` also fail when the .inc is stale or when a string the code passes to
+`suikodenTr()` / `suikodenTrf()` (every literal inside the call, both arms of a `?:`) or a PC Settings
+tab, label or worded choice of `runtime/switches.json` has no row. 106 rows. The translations were
+written for this change in the game's own register (French "vous", German "Sie", Spanish "tu"):
+native speakers should review them.
+
+**Where.** `suikodenTr()` is applied where the text is drawn, not in the settings model (its labels
+and sections are also keys): the PC Settings rows, tab titles, last rows and help line
+(`runtime/suikoden5_options_page.cpp`), the R1 hint added to the game's own Options help lines, the
+dialogs and pause screen (`runtime/suikoden5_resume.cpp`), the dialogue log in the game's style
+(`runtime/suikoden5_dialogue_log.cpp`), the battle speed row (`runtime/suikoden5_battle_hint.cpp`), the
+battle speed message (`runtime/suikoden5_turbo.cpp`) and the auto-save messages
+(`runtime/suikoden5_savestate.cpp`). Not translated: what raylib's own font draws (it has no
+accented letters): the F1 overlay menu, the quick-resume prompt, the dialogue log and dialogs when
+the game's window art is missing; development-only messages (state hotkeys, F6/F7).
+
+**Limits found on screen** (European dev build, `--skip-intro --lang L`, the forest save loaded from
+the title, the field menu's Options, R1 through the tabs; `dlog`; `closeask` with
+`SUIKODEN_QUIT_AUTO=keep`; every run 0 missing targets, no memory card write):
+- A row label shows 21 characters; the 22nd is cut off at the left ("ausa en segundo plano",
+  "otogramas por segundo", `eu-i18n-es-77`; French "Pause en arrière-plan", 21, whole in
+  `eu-i18n-fr-72`). Labels are limited to 21; the two Spanish ones became "Pausa fuera de foco" and
+  "Tasa de fotogramas" (`eu-i18n-es-79`).
+- The game's own Options help line wrapped at 61 characters ("Anzeigetempo für Nachrichten
+  festlegen   R1: PC-Einstellungen", `eu-i18n-de-73`); English is 57 with "R1: PC Settings". The game's
+  longest help texts are 40 characters (39 in English, 38 in German, measured in the European
+  executable), so the hint is translated whole within 15 ("R1: PC-Optionen", 14 elsewhere) and stays
+  on one line (`eu-i18n-de-78`, `-fr-74`, `-it-75`, `-es-79`).
+- The dialogue log's controls line holds ~55 characters (German 56 touched the frame,
+  `eu-i18n-de-73`): limited to 54, the English keyboard line's length.
+- `eu-i18n-fr-74`, `-it-75`, `-de-78`, `-es-79`: tabs, labels, values and help in each language, the
+  log ("Journal des dialogues", "Registro dei dialoghi", "Dialogprotokoll", "Registro de diálogos"),
+  the quit dialog and the battle row ("Veloc. x1", "Tempo x1"; the French "Vitesse x1" is within the
+  row's 10 characters but no French battle came up in these runs). `eu-i18n-fr-71`: an extra Cross
+  for slow hosts opened the save point's card screen (nothing written); the routes press Triangle
+  instead. `eu-i18n-de-76`: the field menu did not open (keys too early), re-run as `-78`.
+- US build with the change (`us-i18n-check-3965`, `field-savepoint`): PC Settings, the R1 hint and
+  the quit dialog in English, as before. Python tests 114 OK (1 skipped).
+
+## Upstream PRs: review of 2026-12-11 (ROADMAP section 5, "Fixes to offer upstream")
+
+ran-j merged five of our six PRs on 2026-12-11: #445 MOVZ/MOVN, #446 MSVC attributes, #447 timer
+period, #449 `<cstring>`, #450 ImGuiFileDialog pin. Our pin (`ccc1655`) does not have them yet, so
+`fix_r5900_movzn`, `msvc-gcc-attributes.h` and `iop-timer-period.cmake` stay until the pin moves.
+
+**#448 DelayThread latency: merge conflict fixed.** ran-j asked for the conflict to be fixed. Only
+the test list in `main()` of `ps2xIOP/tests/iop_import_tests.cpp` conflicted: `main` had added
+`testTimrmanPeriodCountsFromTheMatch` (#447) on the same lines as our
+`testDelayThreadWakesAfterTheKernelLatency`. I kept both, merged `main` into the PR branch (no
+force-push) and replied on the PR. The IOP test suite passes on the merged code (5 of 5 programs,
+Linux, GCC 13.3). The PR description now names #447 as merged.
+
+**Our other build-copy patches against upstream `main` (`a25c97a`):**
+- Covered by open upstream PRs from other people, so not offered: MMI PEXEW/PROT3W/PEXEH/PINTH/PINTEH
+  (#291, same lane orders as ours), CVT.W.S truncation (#316, #215, #383), VIF V2 Z/W lanes and V4-5
+  widening (#300), libmpeg Nodata callback (#412). The GS StoreImage block address is upstream's
+  own since `ccc1655`.
+- Not covered: our V3 W-lane rule (V3-8/16 write 0; V3-32 writes the next source word on even
+  vectors, 0 on odd). It comes from one PCSX2 save state (harbour), so I did not offer it.
+- Not covered and offered: the keyboard with a controller connected.
+
+**#464: the keyboard keeps working when a controller is connected.** Upstream's
+`PSPadBackend::readState` reads the keyboard only when raylib reports no controller. A controller
+without a GLFW mapping (the GameSir G7 Pro on Linux, "Linux play test and controllers without a
+mapping") is reported available but reads as released, so it blocked all input. The PR removes the
+`else`, as our `pad-input.cmake` does. `readState` calls raylib directly, so there is no unit test.
+`ps2x_tests` on Linux: 544 of 544 (GCC 13.3, Release, `PS2X_ENABLE_FFMPEG=OFF`: this machine has no
+FFmpeg development packages). Opened after the user approved the text (branch
+`fix-pad-keyboard-with-controller` on the fork).

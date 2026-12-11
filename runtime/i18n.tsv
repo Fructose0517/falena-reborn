@@ -1,0 +1,124 @@
+# Our own on-screen text in the game's five languages (DEVLOG "Our text in five languages").
+# Columns (tab-separated): English (the key the code uses), limit (most characters the place
+# holds, %d counted as one digit and %s as nothing; empty: no limit), French, Italian, German,
+# Spanish. An empty translation shows the English text. Latin-1 only (the game's font): no
+# typographic quotes, no oe ligature. tools/i18n.py checks this file and writes
+# runtime/suikoden5_i18n.inc; tests/test_i18n.py checks that every string the code translates and
+# every PC Settings label and choice has a row.
+# Register: the game's own (French "vous", German "Sie", Spanish "tu").
+#
+# PC Settings: the tabs ("PC " + tab), the rows (label left, value right, the game's fixed-width font).
+# A row label shows 21 characters; the 22nd is cut off at the left (eu-i18n-es-77).
+PC Settings	22	Paramètres PC	Impostazioni PC	PC-Einstellungen	Ajustes de PC
+Gameplay	16	Jeu	Gioco	Spiel	Juego
+Display	16	Affichage	Schermo	Anzeige	Pantalla
+Graphics	16	Graphismes	Grafica	Grafik	Gráficos
+Sound	16	Son	Audio	Ton	Sonido
+Accessibility	16	Accessibilité	Accessibilità	Bedienhilfen	Accesibilidad
+Battle speed	21	Vitesse des combats	Velocità battaglia	Kampftempo	Velocidad de combate
+Button prompts	21	Boutons affichés	Icone dei tasti	Tastensymbole	Iconos de botones
+Pause in background	21	Pause en arrière-plan	Pausa in background	Pause im Hintergrund	Pausa fuera de foco
+Auto-save	21	Sauvegarde auto	Salvataggio auto	Auto-Sicherung	Autoguardado
+Window mode	21	Mode fenêtre	Modalità finestra	Fenstermodus	Modo de ventana
+Window size	21	Taille de la fenêtre	Dimensione finestra	Fenstergröße	Tamaño de ventana
+Aspect ratio	21	Format d'image	Formato immagine	Seitenverhältnis	Relación de aspecto
+Upscaling	21	Mise à l'échelle	Ridimensionamento	Hochskalierung	Escalado
+Variable refresh	21	Fréquence variable	Refresh variabile	Variable Bildrate	Frecuencia variable
+Show frame rate	21	Afficher les FPS	Mostra FPS	FPS anzeigen	Mostrar FPS
+Graphics preset	21	Préréglage graphique	Preset grafico	Grafikvorgabe	Ajuste gráfico
+Rendering resolution	21	Résolution du rendu	Risoluzione rendering	Renderauflösung	Resolución de render
+Picture quality	21	Qualité d'image	Qualità immagine	Bildqualität	Calidad de imagen
+HD textures	21	Textures HD	Texture HD	HD-Texturen	Texturas HD
+Screen shading	21	Ombrage de l'écran	Ombreggiatura	Bildschattierung	Sombreado de pantalla
+Frame rate	21	Images par seconde	Frequenza fotogrammi	Bildrate	Tasa de fotogramas
+Frame interpolation	21	Interpolation images	Interpolazione frame	Zwischenbilder	Interpolación
+Colours	21	Couleurs	Colori	Farben	Colores
+Music volume	21	Volume musique	Volume musica	Musiklautstärke	Volumen de música
+Effects volume	21	Volume effets	Volume effetti	Effektlautstärke	Volumen de efectos
+Voice volume	21	Volume voix	Volume voci	Stimmlautstärke	Volumen de voces
+Voices	21	Voix	Voci	Stimmen	Voces
+Colour blindness	21	Daltonisme	Daltonismo	Farbenblindheit	Daltonismo
+Auto-advance text	21	Texte automatique	Testo automatico	Text automatisch	Texto automático
+Read dialogue aloud	21	Lire les dialogues	Leggi i dialoghi	Dialoge vorlesen	Leer los diálogos
+Speech speed	21	Vitesse de lecture	Velocità lettura	Sprechtempo	Velocidad de voz
+# Values (right-aligned in the value box).
+Normal	24	Normale	Normale	Normal	Normal
+Auto	24	Auto	Auto	Auto	Auto
+Xbox	24
+PlayStation	24
+Keyboard	24	Clavier	Tastiera	Tastatur	Teclado
+On	24	Activé	Sì	An	Sí
+Off	24	Désactivé	No	Aus	No
+Windowed	24	Fenêtré	Finestra	Fenster	Ventana
+Borderless full screen	24	Plein écran sans bord	Schermo intero	Vollbild ohne Rand	Pantalla completa
+Default	24	Par défaut	Predefinita	Standard	Predeterminado
+4:3 (original)	24	4:3 (d'origine)	4:3 (originale)	4:3 (Original)	4:3 (original)
+Bilinear	24	Bilinéaire	Bilineare	Bilinear	Bilineal
+Enhanced	24	Amélioré	Migliorato	Verbessert	Mejorado
+Original	24	D'origine	Originale	Original	Original
+Smooth	24	Fluide	Fluido	Flüssig	Fluido
+Custom	24	Personnalisé	Personalizzato	Eigene	Personalizado
+High (x16)	24	Haute (x16)	Alta (x16)	Hoch (x16)	Alta (x16)
+Medium (x4)	24	Moyenne (x4)	Media (x4)	Mittel (x4)	Media (x4)
+Low (x1)	24	Basse (x1)	Bassa (x1)	Niedrig (x1)	Baja (x1)
+HD	24
+No dark layer	24	Sans voile sombre	Senza velo scuro	Ohne dunkle Ebene	Sin capa oscura
+30 fps (original)	24	30 fps (d'origine)	30 fps (originale)	30 fps (Original)	30 fps (original)
+On (experimental)	24	Activé (expérimental)	Sì (sperimentale)	An (experimentell)	Sí (experimental)
+Vibrant	24	Vives	Vivaci	Kräftig	Vivos
+English	24	Anglais	Inglese	Englisch	Inglés
+Japanese	24	Japonais	Giapponese	Japanisch	Japonés
+Protanopia	24	Protanopie	Protanopia	Protanopie	Protanopía
+Deuteranopia	24	Deutéranopie	Deuteranopia	Deuteranopie	Deuteranopía
+Tritanopia	24	Tritanopie	Tritanopia	Tritanopie	Tritanopía
+Fast	24	Rapide	Veloce	Schnell	Rápido
+Unvoiced scenes	24	Scènes non doublées	Scene senza voce	Szenen ohne Sprache	Escenas sin voz
+Every unvoiced line	24	Chaque ligne sans voix	Ogni riga senza voce	Jede Zeile ohne Ton	Cada línea sin voz
+Slow	24	Lente	Lento	Langsam	Lento
+Faster	24	Très rapide	Più veloce	Schneller	Más rápido
+# The page's last rows and its help line (the help box holds ~50 characters with the tab hint).
+Back	21	Retour	Indietro	Zurück	Volver
+Return to title	21	Retour au titre	Torna al titolo	Zum Titelbild	Volver al título
+Quit game	21	Quitter le jeu	Esci dal gioco	Spiel beenden	Salir del juego
+Applies at the next start.	38	Prend effet au prochain lancement.	Effetto al prossimo avvio.	Gilt ab dem nächsten Start.	Se aplica al próximo inicio.
+Applies now.	38	Prend effet tout de suite.	Effetto immediato.	Gilt sofort.	Se aplica ahora.
+4x needs Picture quality High.	38	4x exige la qualité d'image Haute.	Il 4x richiede Qualità Alta.	4x braucht Bildqualität Hoch.	4x necesita Calidad Alta.
+Return to Options.	38	Retour aux options.	Torna alle opzioni.	Zurück zu den Optionen.	Volver a opciones.
+Close the game (asks first).	38	Fermer le jeu (avec confirmation).	Chiudi il gioco (con conferma).	Spiel beenden (mit Rückfrage).	Cerrar el juego (pregunta antes).
+Only during play.	38	Seulement en cours de partie.	Solo durante il gioco.	Nur während des Spiels.	Solo durante la partida.
+Back to the title screen (asks first).	38	Retour au titre (avec confirmation).	Torna al titolo (con conferma).	Zum Titelbild (mit Rückfrage).	Volver al título (pregunta antes).
+L1/R1: tabs	14	L1/R1: onglets	L1/R1: schede	L1/R1: Reiter	L1/R1: fichas
+# The hint the game's own Options help lines end with: a line of 57 characters fits, 61 wrapped
+# (the game's help texts are up to 40 characters, 38 in German; 3 spaces before the hint).
+R1: PC Settings	15	R1: Options PC	R1: Opzioni PC	R1: PC-Optionen	R1: Ajustes PC
+# Dialogs and the pause screen (window overlays in the game's style; ~60 characters wide at most).
+Quit the game?	50	Quitter le jeu ?	Uscire dal gioco?	Spiel beenden?	¿Salir del juego?
+Progress since your last save will be lost.	50	La progression non sauvegardée sera perdue.	I progressi non salvati andranno persi.	Nicht gespeicherter Fortschritt geht verloren.	Se perderá el progreso no guardado.
+Your place will be auto-saved for next time.	50	Votre position sera sauvegardée pour la suite.	La posizione verrà salvata per la prossima volta.	Ihre Position wird für das nächste Mal gesichert.	Tu posición se guardará para la próxima vez.
+Played less than 5 minutes: no new auto-save.	50	Moins de 5 min de jeu : pas de sauvegarde auto.	Meno di 5 minuti di gioco: nessun salvataggio.	Weniger als 5 Minuten gespielt: keine Sicherung.	Menos de 5 minutos jugados: sin autoguardado.
+No auto-save yet	50	Pas encore de sauvegarde auto	Ancora nessun salvataggio automatico	Noch keine Sicherung	Aún no hay autoguardado
+Last auto-save: just now	50	Dernière sauvegarde auto : à l'instant	Ultimo salvataggio: poco fa	Letzte Sicherung: gerade eben	Último autoguardado: ahora mismo
+Last auto-save: %lld minutes ago	50	Dernière sauvegarde auto : il y a %lld min	Ultimo salvataggio: %lld minuti fa	Letzte Sicherung: vor %lld Minuten	Último autoguardado: hace %lld minutos
+Last auto-save: %lld hours ago	50	Dernière sauvegarde auto : il y a %lld h	Ultimo salvataggio: %lld ore fa	Letzte Sicherung: vor %lld Stunden	Último autoguardado: hace %lld horas
+Last auto-save: %lld days ago	50	Dernière sauvegarde auto : il y a %lld jours	Ultimo salvataggio: %lld giorni fa	Letzte Sicherung: vor %lld Tagen	Último autoguardado: hace %lld días
+Quit	22	Quitter	Esci	Beenden	Salir
+Keep playing	22	Continuer à jouer	Continua a giocare	Weiterspielen	Seguir jugando
+Return to the title screen?	50	Retourner à l'écran titre ?	Tornare alla schermata del titolo?	Zurück zum Titelbild?	¿Volver a la pantalla de título?
+Paused	50	Pause	Pausa	Pause	Pausa
+Press Pause to go on.	50	Appuyez sur Pause pour reprendre.	Premi Pausa per continuare.	Drücken Sie Pause zum Fortsetzen.	Pulsa Pausa para continuar.
+The game goes on when its window is active again.	50	Le jeu reprend quand sa fenêtre redevient active.	Il gioco riprende quando la finestra torna attiva.	Weiter, sobald das Fenster wieder aktiv ist.	El juego sigue al volver a activar su ventana.
+# Dialogue log (L).
+Dialogue log	50	Journal des dialogues	Registro dei dialoghi	Dialogprotokoll	Registro de diálogos
+No dialogue yet.	50	Aucun dialogue pour l'instant.	Ancora nessun dialogo.	Noch keine Dialoge.	Aún no hay diálogos.
+D-pad: scroll  L1/R1: page  Circle or R3: close	54	Croix : défiler  L1/R1 : page  Rond ou R3 : fermer	Croce: scorri  L1/R1: pagina  Cerchio o R3: chiudi	Kreuz: scrollen  L1/R1: Seite  Kreis/R3: schließen	Cruceta: mover  L1/R1: página  Círculo o R3: cerrar
+Up/Down: scroll  Page Up/Down: page  L or Esc: close	54	Haut/Bas: défiler  PgPréc/Suiv: page  L/Échap: fermer	Su/Giù: scorri  Pag Su/Giù: pagina  L o Esc: chiudi	Auf/Ab: scrollen  Bild auf/ab: Seite  L/Esc: schließen	Arriba/Abajo: mover  RePág/AvPág: página  L/Esc: salir
+# The battle menu's speed row (the row's window holds about ten characters) and messages.
+Speed x%d	10	Vitesse x%d	Veloc. x%d	Tempo x%d	Veloc. x%d
+Battle speed: normal	60	Vitesse des combats : normale	Velocità battaglia: normale	Kampftempo: normal	Velocidad de combate: normal
+Battle speed: x2	60	Vitesse des combats : x2	Velocità battaglia: x2	Kampftempo: x2	Velocidad de combate: x2
+Battle speed: x3	60	Vitesse des combats : x3	Velocità battaglia: x3	Kampftempo: x3	Velocidad de combate: x3
+Auto-saved	60	Sauvegarde auto effectuée	Salvataggio automatico eseguito	Automatisch gesichert	Autoguardado hecho
+Auto-save failed: 	60	Échec de la sauvegarde auto : 	Salvataggio automatico non riuscito: 	Sicherung fehlgeschlagen: 	Fallo del autoguardado:
+Resumed from the auto-save	60	Reprise depuis la sauvegarde auto	Ripreso dal salvataggio automatico	Von der Sicherung fortgesetzt	Reanudado desde el autoguardado
+Saving your place...	60	Sauvegarde de votre position...	Salvataggio della posizione...	Position wird gesichert...	Guardando tu posición...
+Quick resume: the saved place is from another version and was not loaded		Reprise rapide : position d'une autre version, non chargée	Ripresa rapida: posizione di un'altra versione, non caricata	Schnellfortsetzung: Position einer anderen Version, nicht geladen	Reanudar: posición de otra versión, no cargada

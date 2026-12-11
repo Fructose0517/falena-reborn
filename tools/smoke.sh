@@ -20,6 +20,10 @@
 # (SUIKODEN_PROBE_EXE): states made by one PS2Recomp revision do not load in another (DEVLOG "Upstream
 # move: smoke states"). The field state is DIR/field-savepoint.state when present, else
 # DIR/user-lordlake-savepoint.state.
+#
+# On a checkout prepared for the European disc (its own private/: states, references, test card),
+# the same scenes run in English (tools/probe.sh passes the disc's boot screens); only the battle's
+# capture frame differs, as its recorded battle does (DEVLOG "European disc: smoke test").
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -40,6 +44,13 @@ done
 ((${#scenes[@]})) || scenes=(title street battle movie memcard)
 falena_run_lock "smoke ${scenes[*]}" # held for all the runs: no other game between them
 mkdir -p "$refdir"
+# The battle scene's capture frame: the results screen of the recorded battle of each disc.
+# The title capture's wait: on the European disc the title appears sooner after the Start press,
+# and left alone ~1,250-1,370 frames it replays the opening movie (attract mode, eu-smoke-title-59).
+battle_frame=3821; title_wait=45
+if grep -q '"serial": *"SLES-54087"' "$root/private/game/disc-manifest.json" 2>/dev/null; then
+    battle_frame=4200; title_wait=25
+fi
 field="$states/field-savepoint.state"; [[ -f "$field" ]] || field="$states/user-lordlake-savepoint.state"
 ffmpeg="$(ls /mnt/c/Users/*/AppData/Local/Falena-Reborn/$falena_build_name/windows-runtime/ThirdParty/ffmpeg-prefix/src/ffmpeg_external/bin/ffmpeg.exe 2>/dev/null | head -1 || true)"
 export SUIKODEN_FPS=1 SUIKODEN_SPU2_STATS=1 SUIKODEN_AV_LOG=1
@@ -96,7 +107,7 @@ for scene in "${scenes[@]}"; do
     echo "== $scene" >&2
     case "$scene" in
         title)
-            run_scene title --skip-intro --game 240 -s "wait:45,cap:title,wait:2,quit"
+            run_scene title --skip-intro --game 240 -s "wait:$title_wait,cap:title,wait:2,quit"
             check title 25 1 title ;;
         street)
             # (the Lordlake field at the save point; lordlake-street-spu2 runs into a cutscene whose
@@ -114,7 +125,7 @@ for scene in "${scenes[@]}"; do
             pad="$refdir/battle-pad.txt"
             [[ -f "$pad" ]] || pad="$root/private/reference/smoke/battle-pad.txt"
             SUIKODEN_HOST_PACE=0 run_scene battle --game 120 --load "$states/user-battle.state" --play "$pad" \
-                -s "waitload,capf:3821:battle,wait:2,quit"
+                -s "waitload,capf:$battle_frame:battle,wait:2,quit"
             # (unpaced, its frame rate is the host's speed, not the game's: 25.9 flips/s with MSVC,
             # 29.8-30 with clang-cl on the development PC, 14-20 at a 60% CPU cap with the same
             # capture; the paced scenes check the frame rate, this one only that it runs)

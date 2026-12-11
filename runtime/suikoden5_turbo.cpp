@@ -18,6 +18,7 @@
 
 #include "suikoden5_disc.h"
 #include "suikoden5_switch.h"
+#include "suikoden5_i18n.h"
 #include <atomic>
 #include <algorithm>
 #include <cstring>
@@ -462,7 +463,7 @@ uint16_t suikodenSkipFilter(uint16_t buttons)
                     return !(v && (v[0] == '0' || v[0] == 'w'));
                 }();
                 if (!rowOn)
-                    toast(next == 1 ? "Battle speed: normal" : (next == 2 ? "Battle speed: x2" : "Battle speed: x3"));
+                    toast(suikodenTr(next == 1 ? "Battle speed: normal" : (next == 2 ? "Battle speed: x2" : "Battle speed: x3")));
                 std::fprintf(stderr, "[BATTLE] speed x%d (buttons %04x)\n", next, unsigned(buttons));
                 const char value[2] = {char('0' + next), 0};
                 suikodenWriteSettingValue(suikoden_switch::BATTLE_SPEED.name, next == 1 ? "" : value);

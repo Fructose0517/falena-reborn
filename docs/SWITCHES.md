@@ -54,7 +54,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_SKIP` | Hold-Start cutscene skip (DEVLOG "Fast-forward and cutscene skip"). |
 | `SUIKODEN_SKIP_HOLD_MS` | Hold time for the skip. |
 | `SUIKODEN_SKIP_SPEED` | Speed while skipping. |
-| `SUIKODEN_TEXT_LANGUAGE` | System text language 1..4 (DEVLOG "Text format"). |
+| `SUIKODEN_TEXT_LANGUAGE` | System text language 1..4, also for our own text (DEVLOG "Text format", "Our text in five languages"). |
 | `SUIKODEN_TEXT_PATCH` | TSV file replacing dialogue lines. |
 | `SUIKODEN_VIBRANCE` | Vibrant colours: vibrance. |
 
