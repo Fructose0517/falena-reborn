@@ -13254,3 +13254,34 @@ mapping") is reported available but reads as released, so it blocked all input. 
 `ps2x_tests` on Linux: 544 of 544 (GCC 13.3, Release, `PS2X_ENABLE_FFMPEG=OFF`: this machine has no
 FFmpeg development packages). Opened after the user approved the text (branch
 `fix-pad-keyboard-with-controller` on the fork).
+
+## macOS: a VU1 JIT for AArch64
+
+On the Mac the game thread was bound by the VU1 fast engine's pair interpreter (`sample`: ~70% of the
+thread; the translated EE code is minor). Frame rate at a Lordlake walk: ~4 fps with the lean engine,
+14 with the pair interpreter, 18 with `-O3 -mcpu=apple-m1`, 22 with a Clang PGO build (profile from
+a play session; `SUIKODEN_PGO=instrument|optimize`, `play.sh` with `FALENA_PGO=1`), 45-60 with the JIT.
+
+`third_party/transformers-armada-recomp/ps2_vu1_jit_a64.inl` is a port of the x86-64 JIT
+(`ps2_vu1_jit.inl` of the patched engine) to AArch64 with
+[xbyak_aarch64](https://github.com/fujitsu/xbyak_aarch64) (fetched at configure time, pinned).
+`tools/cmake/vu1-jit.cmake` patches the engine's copy of `ps2_vu1_fast.cpp` for it (include, a
+`MAP_JIT` arena instead of `Xbyak::CodeGenerator`, which `.inl` to include), only when the JIT is on:
+Apple silicon, `SUIKODEN_VU1_NATIVE_JIT=1`. The block model is the x86 one: stall and interlock
+checks resolved at compile time, finite-lane analysis, branch-VI backup, chained blocks. Compiled
+inline: upper arithmetic, ABS, ITOF/FTOI, LQ/SQ/ILW/ISW and the VI ALU, MOVE/MR32, LQI/LQD/SQI/SQD,
+MTIR/MFIR/MFP/XTOP/XITOP and every branch. Called as the interpreter's handlers: DIV/SQRT/RSQRT/EFU,
+the flag readers, XGKICK, CLIP and the FMAC flag producers (`pushFmacFlags`); no VF register cache.
+Executable memory: `mmap(MAP_JIT)` with `pthread_jit_write_protect_np` around code generation
+(works unsigned and unnotarised); FPCR (round to zero, flush to zero) is set by `run()` as for the
+interpreter. The compiled blocks commit the flag pipeline only when it is full or a pair reads it
+(`pushFlag`), not before every flag-producing pair.
+
+Checked with `PS2X_VU1_VERIFY=1` (both engines on every run, compared bit for bit with cycle counts)
+from a quick-resume snapshot of a Lordlake walk, ~245,000 VU1 runs: 0 cycle differences. 12.6% of
+the runs differ in state; the pair interpreter without the JIT differs in 12.7% of the same runs,
+in the same lines: overflow cases (values around +-3.4e38, probably NaN sign handling on ARM)
+against the reference interpreter. Before `-ffp-contract=off` (Clang fused `a*b+c`) it was 85%.
+Debugging aids: `PS2X_VU1_JIT_DEBUG` (1: arithmetic, 2: ABS/ITOF/FTOI, 4: non-branch lowers go
+through their handlers) and `PS2X_VU1_JIT_LIMIT=n` (only the first n blocks compile).
+Not checked: battles and cutscenes under VERIFY, other scenes than that walk.

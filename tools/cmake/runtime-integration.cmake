@@ -1255,6 +1255,8 @@ static void suikodenCountFrames(uint64_t dispfb1)
         else()
             target_link_options(ps2EntryRunner PRIVATE /USEPROFILE)
         endif()
+    elseif(NOT MSVC AND NOT (APPLE AND SUIKODEN_VU1_JIT) AND NOT SUIKODEN_PGO STREQUAL "off")
+        message(WARNING "SUIKODEN_PGO=${SUIKODEN_PGO} has no effect here: it is only wired for MSVC and the Apple Clang VU1 engine build (tools/cmake/vu1-jit.cmake)")
     endif()
     # Translated overlays (tools/project.py recompile-overlay), one directory each;
     # overlay_tables.inc lists them for runtime/suikoden5_overlays.cpp.
