@@ -13119,6 +13119,77 @@ Not changed: the English map names and labels of the debug room stay US-only
 ones. The US disc is unchanged: `us-droom-check-3958` (`--warp 32:0` on the lane's US build) lands on
 the same Lordlake map, with the English map names and labels written as before.
 
+## "Now Loading" freeze: the game's heap ran out (2026-12-07)
+
+Walking right in the Lordlake room after a battle and a movie froze on "Now Loading", the same way every
+time (quick-saves from before and after the freeze reproduce it; an `origin/main` build froze too, so the
+VU1 JIT, the menu remap, the sound model and the settings are not involved, and the ISO matches Redump's
+SLUS-21291 dump). Cause: the game's own `malloc` (newlib, `0x102A30`) ran out of heap. `EndOfHeap` returned
+`0x1E80000` (ee-guest-heap.cmake), so `sbrk` gave the game 19.6 MB (`0xAE4080` to `0x1E80000`) and this load
+needs a bit more. The allocator callback `0x2398A0` then returned NULL for a 31-byte string while
+`0x15CB50` read a property of an area file; the file reader `0x1AF940` lost its place in the stream, the
+game never checks for NULL, and the list walk `0x160C20` called with a NULL object loops forever on the words
+at address 0 (th1 spins there; the CRI ADX threads sleep for a wake-up that never comes).
+
+The real heap is bigger. The game's crt0 (`0x1001C0`) calls `SetupThread` with a 256 KB stack at `0x1FC0000`
+and `SetupHeap(0xAE4080, -1)`, so on the console the heap runs up to the stack, `0x1FC0000`. The runtime
+instead put its own guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) in
+`0x1E80000-0x1F00000` and ended the game's heap at `0x1E80000`. Upstream also keeps fixed pools for RPC
+packets, RPC servers, TLS blocks and boot-mode data at `0x1F00000-0x1F31000` (`State.h`).
+
+The game's heap must not run into those pools, and every layout that kept them at the top of RAM lost
+memory: a first attempt ended the heap at `0x1F70000`, and the Sialeeds scene then loaded but game objects
+overwrote the RPC server structs (`sd` at `0x1F10100`, found with an lldb hardware watchpoint: `rpcCopyToRdram`
+called from `SifCallRpc`); the next call copied 144 bytes of request data over a model's list head and the
+game jumped to address 0 (3 of 4 runs). Ending the heap at `0x1F00000` passed, but it left 768 KB of the
+console's heap unused, and a later freeze showed `brk` (`0x483964`) at `0x1efd000`, 12 KB below that limit.
+
+So the pools move instead (patches/ps2recomp/0002-fixed-pools-below-elf.patch: the four pool bases in `State.h`,
+sizes unchanged), below the game's ELF, which starts at `0x100000`. Layout now (tools/cmake/guest-layout.cmake):
+
+| Range | Use |
+|---|---|
+| `0x80000-0xB1000` | upstream fixed pools |
+| `0xB1000-0xC1000` | runtime private heap (64 KB) |
+| `0xC1000-0x100000` | callback stacks, 15 of 16 KB |
+| `0x100000-0xAE4080` | game ELF |
+| `0xAE4080-0x1FC0000` | game heap (`EndOfHeap`), as on the console |
+
+`kGuestHeapHardLimit`, `kGuestHeapDefaultBase` and the heap-suggestion/stack-floor lines of `loadELF` are
+patched in callback-stack.cmake; without them `loadELF` would put the stack floor above the stack top.
+The region `0x80000-0x100000` held no data in the saved states checked, and the kernel table at `0x75000` and
+the syscall mirror stay below it. `EeScheduler::invocationStackTop` reserves one stack per guest thread and
+nesting depth and never frees them; there are 15 now (31 before). A run from the title to the Options screen
+and the opening movie used 7 to 8. Running out throws "EE invocation stack space exhausted".
+
+Save states store the runtime heap blocks, base and limit and the callback-stack floor and top
+(`suikoden5_savestate.cpp`, `saveKernel`), and the code fingerprint does not cover these CMake patches. The
+layout fingerprint now includes the five layout constants, so a state from an earlier layout is refused with
+"state made by a build with another structure layout" (memory-card saves are not affected). Quick-resume and
+F5 states made with an earlier build need a new state. `tools/project.py apply-patches` is incremental now,
+so a checkout that has patch 0001 picks up 0002.
+
+Second leak, in the runtime's own heap: the callback data of the movie's stream callbacks (the 32-byte
+descriptor and the up to 4 KB audio payload copy, ee-mpeg-nodata.cmake) was freed only in the invocation's
+`onComplete`. A thread that goes dormant inside a callback drops its invocations without running it
+(`EeScheduler::makeDormant`), and the leaked blocks filled the 64 KB range (62 failed allocations in the opening
+movie; a range three times as large failed too, after about 1,900 allocations), after which later stream callbacks, and
+so movie sound packets, were silently dropped. About 125 of 5,900 callbacks never completed. The blocks are
+now released by a `shared_ptr` held in the invocation, so they go back when the invocation is destroyed
+however it ends. Other `guestMalloc` users in the upstream stubs (SIF command packets, `sceMpegCreate` data) are
+not changed.
+
+Checked on a dev build on macOS, sound off (`SUIKODEN_AUDIO=0`): boot, title, New Game, name entry and the
+options screen run without a crash; after the opening movie the runtime heap holds 4 live blocks (5.8 KB), and
+the game's `brk` was `0x146a000`. Played by hand on the new build (release flags, then a dev build): the
+Lordlake room after a battle and the Sialeeds scene both ran without a freeze, with Sialeeds drawn once. Four F5
+states from a session of about 8 minutes of game time (29,242 VBlanks) show callback stacks used 10 of 15 in every
+one (the scheduler never frees them, so this is the peak so far), the runtime heap's high-water mark at
+`0xb67b0` (22 KB of 64 KB), and the game's `brk` between `0x15f4000` and `0x1eed000`. The `0x1eed000` state was
+76 KB under the old `0x1F00000` limit; the new limit leaves 844 KB. Not checked: a longer session with more
+battles and movies (it could use more stacks), and which of the two fixes cured the freeze alone: `brk` points at
+the first, the failed allocations at the second.
+
 ## European disc: smoke test (2026-12-09, ROADMAP section 6 item 1)
 
 `tools/smoke.sh` ran only on the US disc. The European disc now has its own set: the same five

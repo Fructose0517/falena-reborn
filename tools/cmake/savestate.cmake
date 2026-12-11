@@ -9,6 +9,8 @@
 # #included at the end of that source's build copy.
 
 
+include("${CMAKE_CURRENT_LIST_DIR}/guest-layout.cmake")
+
 # Replace the source of TARGET matching REGEX by a build copy with
 # `#include "APPENDIX"` at its end (on top of any earlier build copy). With OPEN,
 # the copy starts with runtime/savestate/open_access.h (private members readable).
@@ -99,6 +101,15 @@ function(suikoden_setup_savestate runtime_root iop_root)
     string(SUBSTRING "${digest}" 0 16 digest)
     set_property(SOURCE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_savestate.cpp"
         TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_DEFINITIONS "SUIKODEN_CODE_STARTS_HASH=0x${digest}ull")
+    # The guest memory layout the runtime heap and callback-stack bounds in a state depend on
+    # (guest-layout.cmake): the layout fingerprint covers it.
+    set_property(SOURCE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../../runtime/suikoden5_savestate.cpp"
+        TARGET_DIRECTORY ps2EntryRunner APPEND PROPERTY COMPILE_DEFINITIONS
+        "SUIKODEN_GAME_HEAP_END=${SUIKODEN_GAME_HEAP_END}"
+        "SUIKODEN_RUNTIME_HEAP_BASE=${SUIKODEN_RUNTIME_HEAP_BASE}"
+        "SUIKODEN_RUNTIME_HEAP_END=${SUIKODEN_RUNTIME_HEAP_END}"
+        "SUIKODEN_CALLBACK_STACK_TOP=${SUIKODEN_CALLBACK_STACK_TOP}"
+        "SUIKODEN_FIXED_POOLS_BASE=${SUIKODEN_FIXED_POOLS_BASE}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${declarations}")
     message(STATUS "Save-state code fingerprint: ${count} function starts, 0x${digest}")
 

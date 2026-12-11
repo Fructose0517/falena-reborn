@@ -97,6 +97,10 @@ namespace
     // ps2_recompiled_functions.h at configure time, tools/cmake/savestate.cmake): a translator that
     // adds resume points inside functions (upstream PS2Recomp registers every branch target) only
     // adds ways in, so states stay valid (DEVLOG "Save-state fingerprint on function starts").
+#if !defined(SUIKODEN_GAME_HEAP_END) || !defined(SUIKODEN_RUNTIME_HEAP_BASE) || !defined(SUIKODEN_RUNTIME_HEAP_END) || \
+    !defined(SUIKODEN_CALLBACK_STACK_TOP) || !defined(SUIKODEN_FIXED_POOLS_BASE)
+#error "the guest memory layout comes from tools/cmake/savestate.cmake"
+#endif
 #ifndef SUIKODEN_CODE_STARTS_HASH
 #error "SUIKODEN_CODE_STARTS_HASH comes from tools/cmake/savestate.cmake"
 #endif
@@ -167,9 +171,16 @@ namespace
         const uint64_t sizes[] = {sizeof(R5900Context), sizeof(GSContext), sizeof(GSPrimReg), sizeof(GSVertex),
                                   sizeof(VU1State), sizeof(VIFRegisters), sizeof(DMARegisters), sizeof(GSBitBltBuf),
                                   sizeof(GSTrxPos), sizeof(EeAlarm), sizeof(EeIrqHandler), sizeof(EeEvent)};
+        // The guest memory layout (tools/cmake/guest-layout.cmake): a state stores the runtime heap
+        // and callback-stack bounds, so one made with another layout would place the runtime's
+        // blocks inside the game's heap.
+        const uint64_t layout[] = {SUIKODEN_GAME_HEAP_END, SUIKODEN_RUNTIME_HEAP_BASE, SUIKODEN_RUNTIME_HEAP_END,
+                                   SUIKODEN_CALLBACK_STACK_TOP, SUIKODEN_FIXED_POOLS_BASE};
         uint64_t hash = 1469598103934665603ull;
         for (const uint64_t size : sizes)
             hash = (hash ^ size) * 1099511628211ull;
+        for (const uint64_t address : layout)
+            hash = (hash ^ address) * 1099511628211ull;
         return hash;
     }
 
