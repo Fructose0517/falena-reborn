@@ -13273,3 +13273,52 @@ mapping") is reported available but reads as released, so it blocked all input. 
 `ps2x_tests` on Linux: 544 of 544 (GCC 13.3, Release, `PS2X_ENABLE_FFMPEG=OFF`: this machine has no
 FFmpeg development packages). Opened after the user approved the text (branch
 `fix-pad-keyboard-with-controller` on the fork).
+
+## Movie index on the European disc (2026-12-11)
+
+Starting a new game on the European disc with `SUIKODEN_MOVIE_SWAP=MOV1_05E` (the smoke test's movie
+scene, and the dialogue checks below) often stopped the game between the title and name entry: the
+picture went black, the game thread drew no frame for minutes, and the log showed `[CDSTALL] 200000
+empty sceCdStRead polls ... lbn=0x100c8 produced=0` (`eu-dlg-en-80`, `-81`; with `--iop --ee
+--cd-log`, 4 of 5 runs stalled, `eu-dlg-stall-84..87`; without the swap it ran on, `-82`).
+
+**Cause.** The movie swap and the HD movies (`SUIKODEN_HD_MOVIES`, experimental) take the movies'
+positions from `movies\index.txt`, written by `tools/movies/hd_movie_index.py` from the prepared disc;
+the index on this PC came from the US disc. The log said `MOV1_01 (LBN 66565 ...) plays MOV1_05E (LBN
+277900 ...)`, the US positions; on the European disc the movies are the same files 244 sectors
+further on (DEVLOG "Japanese voices on the European disc": MOV1_01 at 66809, MOV1_05E at 278144), and
+US sector 66565 lies inside `MOVIE/G5TITLE2.PSS` (65736..66808 on the European disc), the movie
+behind the title. The swap sent the last 244 sectors of the title movie's stream to the middle of
+another file, and the stream stalled. The smoke test's movie scene still passed: a read of the
+European MOV1_01 fell in the swapped range and, both movies being shifted alike, landed at the start
+of the European MOV1_05E.
+
+**Change.** As for the Japanese voices: the index holds US sectors (the tool subtracts the disc's
+`movies_shift`, so an index made from either disc is the same), and the runtime adds
+`s5disc::kMoviesShift` to every entry it reads (`runtime/suikoden5_movie_hd.cpp`, both the HD movie
+index and the swap). The US build is unchanged (shift 0).
+
+**Checks.** European build: `[MOVIESWAP] MOV1_01 (LBN 66809 ...) plays MOV1_05E (LBN 278144 ...)`, and
+5 of 5 runs reach name entry and run on (`eu-dlg-stall-88..92`: no second at 0 frames/s). The
+`[CDSTALL]` lines left (0-2 per run, at stream starts) appear on the US disc too (4 in
+`smoke-title-3964`).
+US build with the change: the smoke test's movie scene passes with the US positions as before
+(`smoke-movie-3966`, `MOV1_01 (LBN 66565 ...) plays MOV1_05E (LBN 277900 ...)`).
+
+## European disc: dialogue in five languages (2026-12-11, ROADMAP section 6 item 1)
+
+From boot in each language (`--skip-intro --lang L`, `SUIKODEN_MOVIE_SWAP=MOV1_05E` for a short
+movie, the movie index fixed as above): New Game, name entry, Options, Start Game, then the boat
+scene's dialogue line by line, and the dialogue log (`eu-dlg-en-93`, `-fr-94`, `-it-95`, `-de-96`,
+`-es-97`; every run 0 missing targets).
+- Name entry: each language's own letter grid and labels ("Saisie du nom" with À Â Æ Ç É È Ê Ë Î Ï Ô
+  Ù Û, "Namen eingeben" with Ä Ö Ü ß, the Italian grid with its grave and acute vowels, the Spanish
+  one with Á É Í Ó Ú Ü Ñ and ¡ ¿).
+- The boat scene: eleven lines from the guard to "make your way to the Sun Palace", each with its
+  speaker and portrait, the European text engine's line breaks inside the box (up to three lines,
+  Italian's longest), accents and ¡ ¿ drawn, the highlighted names (Lordlake, Arshtat, the palace) in
+  colour; the Italian line names "Palazzo del Sole" without the colour the other four give the
+  palace (the disc's own Italian text). The bridge panorama follows in every language.
+- The dialogue log holds the lines in the game's language with their accents and colours
+  ("Dialogprotokoll", "Journal des dialogues"). A small mark drawn right after "?" in the log
+  ("Pardon?", "Wie bitte?") is there in English too: our font drawing, not the European disc.

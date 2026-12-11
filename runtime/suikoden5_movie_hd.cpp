@@ -22,6 +22,7 @@ extern "C"
 #include <libavformat/avformat.h>
 #include <libswscale/swscale.h>
 }
+#include "suikoden5_disc.h" // s5disc::kMoviesShift
 
 #include <algorithm>
 #include <atomic>
@@ -301,6 +302,7 @@ namespace
             MovieExtent extent;
             if (!(in >> extent.name >> extent.lba >> extent.sectors))
                 continue;
+            extent.lba += s5disc::kMoviesShift; // the index holds US sectors (tools/movies/hd_movie_index.py)
             if (fs::exists(g_state.dir / (extent.name + ".mkv")))
             {
                 ++available;
@@ -350,6 +352,10 @@ uint32_t suikodenMovieSwapLbn(uint32_t lbn)
             MovieExtent e;
             if (!(in >> e.name >> e.lba >> e.sectors))
                 continue;
+            // US sectors in the index: on the European disc the movies lie 244 further on. Without
+            // the shift the swap took the end of the title movie G5TITLE2 for the boat movie and
+            // its stream stalled at the title (DEVLOG "Movie index on the European disc").
+            e.lba += s5disc::kMoviesShift;
             if (e.name == "MOV1_01")
                 boat = e;
             if (e.name == name)
