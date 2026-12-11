@@ -82,12 +82,14 @@ class PreparationTests(unittest.TestCase):
                 encoding="utf-8",
             )
             original = ("before\nm_asyncCallbackStackTop = PS2_RAM_SIZE;\n"
-                        "middle\nm_asyncCallbackStackTop = PS2_RAM_SIZE;\nafter\n")
+                        "middle\nm_asyncCallbackStackTop = PS2_RAM_SIZE;\nafter\n"
+                        "constexpr uint32_t kGuestHeapHardLimit = 0x01F00000u;\n")
             source.write_text(original, encoding="utf-8")
             subprocess.run(["cmake", "-P", str(script)], check=True, capture_output=True)
             self.assertEqual(output.read_text(encoding="utf-8"),
                              original.replace("m_asyncCallbackStackTop = PS2_RAM_SIZE",
-                                              "m_asyncCallbackStackTop = 0x01fc0000u"))
+                                              "m_asyncCallbackStackTop = 0x01fc0000u")
+                             .replace("kGuestHeapHardLimit = 0x01F00000u", "kGuestHeapHardLimit = 0x01F41000u"))
             source.write_text("m_asyncCallbackStackTop = PS2_RAM_SIZE;\n", encoding="utf-8")
             failed = subprocess.run(["cmake", "-P", str(script)], capture_output=True)
             self.assertNotEqual(failed.returncode, 0)

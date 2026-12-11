@@ -13117,9 +13117,22 @@ and `SetupHeap(0xAE4080, -1)`, so on the console the heap runs up to the stack, 
 instead put its own guest allocations (SIF RPC packets, MPEG callback data, IOP host buffers) in
 `0x1E80000-0x1F00000` and ended the game's heap at `0x1E80000`. Upstream also keeps fixed pools for RPC
 packets, RPC servers, TLS blocks and boot-mode data at `0x1F00000-0x1F31000` (`State.h`).
-A saved state shows only 24 KB of the private range in use, so the layout now is: game heap up to
-`0x1F00000` (512 KB more than before), the runtime's private range at `0x1F70000-0x1F80000` (64 KB), and the
-callback stacks below `0x1FC0000` with `kGuestHeapHardLimit` (patched in callback-stack.cmake) as their floor.
+A saved state shows only 24 KB of the private range in use, so the layout now is (tools/cmake/guest-layout.cmake):
+game heap up to `0x1F00000` (512 KB more than before), the fixed pools `0x1F00000-0x1F31000`, the runtime's
+private range at `0x1F31000-0x1F41000` (64 KB), and the callback stacks below `0x1FC0000` with
+`kGuestHeapHardLimit` (patched in callback-stack.cmake) as their floor at `0x1F41000`: room for 31 stacks of
+16 KB (`EeScheduler::invocationStackTop` reserves one per guest thread and nesting depth and never frees them;
+running out throws "EE invocation stack space exhausted"). An earlier version of this change put the private
+range at `0x1F70000-0x1F80000`, which left room for 16 stacks (review). The same constant caps the runtime's own
+heap (`ps2_runtime.cpp`), so it is the end of the private range too. Peak stack use in a long session is not
+measured.
+
+Save states store the runtime heap blocks, base and limit and the callback-stack floor and top
+(`suikoden5_savestate.cpp`, `saveKernel`), and the code fingerprint does not cover these CMake patches: a state
+from before this change would have loaded with the runtime's private blocks inside the game's new heap. The
+layout fingerprint now includes the four layout constants, so such a state is refused with "state made by a
+build with another structure layout" (memory-card saves are not affected). Quick-resume and F5 states made
+with an earlier build need a new state.
 
 The game's heap must not run into the fixed pools. A first attempt ended it at `0x1F70000`: the Sialeeds scene
 then loaded correctly, but the RPC server structs (`sd` at `0x1F10100`, `0x1F10180`, found with an lldb
@@ -13132,4 +13145,6 @@ would give the heap another 200 KB, but it breaks every saved state (the pool ad
 Checked: the quick-save that froze now loads the arena (about 440 pictures in 15 s). In the Sialeeds scene a
 51 KB `malloc` (traced with lldb) returned NULL after an earlier load had used up the heap, so her model was
 missing and the Prince's model was drawn twice; with the larger heap the scene shows Sialeeds. A scene that
-needs even more can use the 250 KB between the pools and the private range, but only by moving the pools.
+needs even more can only get it by moving the pools.
+The checks above ran with the private range at `0x1F70000`; after review it moved to `0x1F31000` (31 callback
+stacks instead of 16, old states refused) and the game was not run again.
