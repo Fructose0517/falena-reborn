@@ -122,3 +122,5 @@ Auto-save failed: 	60	Échec de la sauvegarde auto : 	Salvataggio automatico non
 Resumed from the auto-save	60	Reprise depuis la sauvegarde auto	Ripreso dal salvataggio automatico	Von der Sicherung fortgesetzt	Reanudado desde el autoguardado
 Saving your place...	60	Sauvegarde de votre position...	Salvataggio della posizione...	Position wird gesichert...	Guardando tu posición...
 Quick resume: the saved place is from another version and was not loaded		Reprise rapide : position d'une autre version, non chargée	Ripresa rapida: posizione di un'altra versione, non caricata	Schnellfortsetzung: Position einer anderen Version, nicht geladen	Reanudar: posición de otra versión, no cargada
+# Text-to-speech: no Windows voice for the game's language (a message, once per language).
+Add a voice for this language in Windows' Speech settings.	58	Ajoutez une voix de cette langue dans Windows (Voix).	Aggiungi una voce in questa lingua in Windows (Voce).	Fügen Sie in Windows eine Stimme dieser Sprache hinzu.	Añade una voz de este idioma en Windows (Voz).

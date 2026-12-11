@@ -16,9 +16,16 @@
 // Sialeeds' unvoiced lines between voiced ones). "all" reads every unvoiced line.
 //
 // Speech uses Windows' own voices (SAPI) on its own thread: the game never waits for it. The voice
-// is the first English one installed (englishVoice), Windows' default voice when there is none. SUIKODEN_SPEECH_LOG=1 prints each decision ([SPEECH]).
+// is the first installed one in the game's language (languageVoice; the European disc's five
+// languages, English on the US disc), chosen again when the language changes (it is picked at the
+// European disc's boot). Without a voice for that language the English one reads, and a message
+// says once how to add one (DEVLOG "Text-to-speech in the game's language"); Windows' default
+// voice when there is no English one either. SUIKODEN_SPEECH_LOG=1 prints each decision ([SPEECH]).
 #include "suikoden5_switch.h"
+#include "suikoden5_i18n.h" // suikodenLanguage, suikodenTr
 #include "../tools/cmake/disc-voices.h" // voice clip counter
+
+void suikodenShowToast(const std::string &text); // runtime/suikoden5_savestate.cpp
 
 bool suikodenMpegPlaying(); // runtime/suikoden5_movie_hd.cpp: a movie picture in the last 0.5 s
 
@@ -122,14 +129,20 @@ namespace
     }
 
 #ifdef _WIN32
-    // The text is English (the US game): a voice of another language reads it with its own
-    // pronunciation (a French Windows' default voice gave a heavy accent; user report). The first
-    // voice whose language is English: US, then UK, then the others, from the SAPI voices and
-    // then Windows' newer OneCore voices (most SAPI programs can use those tokens too).
-    ISpObjectToken *englishVoice()
+    // A voice of another language reads the text with its own pronunciation (a French Windows'
+    // default voice gave English a heavy accent; user report), so the voice follows the game's
+    // language: the first voice of it, main region first, from the SAPI voices and then Windows'
+    // newer OneCore voices (most SAPI programs can use those tokens too). Language ids (LCID, hex).
+    ISpObjectToken *languageVoice(int language)
     {
-        static const wchar_t *const kLanguages[] = {L"Language=409", L"Language=809", L"Language=c09", L"Language=1009",
-                                                    L"Language=4009", L"Language=1409", L"Language=1809", L"Language=1c09"};
+        static const wchar_t *const kEnglish[] = {L"Language=409", L"Language=809", L"Language=c09", L"Language=1009",
+                                                  L"Language=4009", L"Language=1409", L"Language=1809", L"Language=1c09", nullptr};
+        static const wchar_t *const kFrench[] = {L"Language=40c", L"Language=c0c", L"Language=80c", L"Language=100c", nullptr};
+        static const wchar_t *const kItalian[] = {L"Language=410", L"Language=810", nullptr};
+        static const wchar_t *const kGerman[] = {L"Language=407", L"Language=c07", L"Language=807", nullptr};
+        static const wchar_t *const kSpanish[] = {L"Language=c0a", L"Language=40a", L"Language=80a", L"Language=540a", nullptr};
+        static const wchar_t *const *const kByLanguage[] = {kEnglish, kFrench, kItalian, kGerman, kSpanish};
+        const wchar_t *const *languages = kByLanguage[language >= 0 && language <= 4 ? language : 0];
         static const wchar_t *const kCategories[] = {
             SPCAT_VOICES, L"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Speech_OneCore\\Voices"};
         for (const wchar_t *category : kCategories)
@@ -140,10 +153,10 @@ namespace
                 continue;
             ISpObjectToken *found = nullptr;
             if (SUCCEEDED(voices->SetId(category, FALSE)))
-                for (const wchar_t *language : kLanguages)
+                for (const wchar_t *const *language = languages; *language; ++language)
                 {
                     IEnumSpObjectTokens *list = nullptr;
-                    if (SUCCEEDED(voices->EnumTokens(language, nullptr, &list)) && list)
+                    if (SUCCEEDED(voices->EnumTokens(*language, nullptr, &list)) && list)
                     {
                         list->Next(1, &found, nullptr);
                         list->Release();
@@ -182,15 +195,35 @@ namespace
             g_enabled = 0;
             return;
         }
-        if (ISpObjectToken *english = englishVoice())
-        {
-            const HRESULT hr = voice->SetVoice(english);
-            std::fprintf(stderr, "[SPEECH] voice: %s%s\n", tokenName(english).c_str(), FAILED(hr) ? " (could not be used: Windows' default voice)" : "");
-            english->Release();
-        }
-        else
-            std::fprintf(stderr, "[SPEECH] no English voice installed: Windows' default voice reads the text "
-                                 "(add one in Settings > Time & language > Speech)\n");
+        // The voice for the game's language, chosen before the first line read and again when the
+        // language changes; a language without a voice is told once (missing).
+        int voiceLanguage = -1;
+        bool missing[5] = {};
+        const auto chooseVoice = [&](int language) {
+            static const char *const kNames[] = {"English", "French", "Italian", "German", "Spanish"};
+            voiceLanguage = language;
+            ISpObjectToken *token = languageVoice(language);
+            if (!token && language != 0)
+            {
+                std::fprintf(stderr, "[SPEECH] no %s voice installed: the English voice reads the text\n", kNames[language]);
+                if (!missing[language])
+                {
+                    missing[language] = true;
+                    suikodenShowToast(suikodenTr("Add a voice for this language in Windows' Speech settings."));
+                }
+                token = languageVoice(0);
+            }
+            if (token)
+            {
+                const HRESULT hr = voice->SetVoice(token);
+                std::fprintf(stderr, "[SPEECH] voice for %s: %s%s\n", kNames[language], tokenName(token).c_str(),
+                             FAILED(hr) ? " (could not be used: Windows' default voice)" : "");
+                token->Release();
+            }
+            else
+                std::fprintf(stderr, "[SPEECH] no English voice installed: Windows' default voice reads the text "
+                                     "(add one in Settings > Time & language > Speech)\n");
+        };
         uint64_t done = 0;
         int rate = 0;
         bool inMovie = false;
@@ -246,6 +279,8 @@ namespace
                              clips ? (long long)(clipAt - line.at) : 0LL, line.shown.c_str());
             if (read)
             {
+                if (const int language = suikodenLanguage(); language != voiceLanguage)
+                    chooseVoice(language);
                 if (g_rate.load() != rate)
                     voice->SetRate(rate = g_rate.load());
                 const HRESULT hr = voice->Speak(line.say.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr);

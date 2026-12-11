@@ -13218,7 +13218,9 @@ dialogs and pause screen (`runtime/suikoden5_resume.cpp`), the dialogue log in t
 battle speed message (`runtime/suikoden5_turbo.cpp`) and the auto-save messages
 (`runtime/suikoden5_savestate.cpp`). Not translated: what raylib's own font draws (it has no
 accented letters): the F1 overlay menu, the quick-resume prompt, the dialogue log and dialogs when
-the game's window art is missing; development-only messages (state hotkeys, F6/F7).
+the game's window art is missing; development-only messages (state hotkeys, F6/F7). The F1 menu and
+the debug room are in development builds only and the quick-resume prompt is hidden
+(`SUIKODEN_RESUME=1`), so players see none of them in English (user point 2026-12-11).
 
 **Limits found on screen** (European dev build, `--skip-intro --lang L`, the forest save loaded from
 the title, the field menu's Options, R1 through the tabs; `dlog`; `closeask` with
@@ -13321,4 +13323,35 @@ scene's dialogue line by line, and the dialogue log (`eu-dlg-en-93`, `-fr-94`, `
   palace (the disc's own Italian text). The bridge panorama follows in every language.
 - The dialogue log holds the lines in the game's language with their accents and colours
   ("Dialogprotokoll", "Journal des dialogues"). A small mark drawn right after "?" in the log
-  ("Pardon?", "Wie bitte?") is there in English too: our font drawing, not the European disc.
+  ("Pardon?", "Wie bitte?") is there in English too: our font drawing, not the European disc; fixed
+since (DEVLOG "Thin white line after "?": the next HD glyph", commit "Overlay text: no sliver after
+"?"").
+
+## Text-to-speech in the game's language (2026-12-11, ROADMAP section 6 item 5)
+
+*Read dialogue aloud* used the first English Windows voice, chosen once when its thread started. On
+the European disc the lines are French, Italian, German or Spanish, which an English voice reads
+badly, and the thread can start before the player picks the language at boot.
+
+**Change** (`runtime/suikoden5_speech.cpp`). `languageVoice(language)` looks for the first voice of
+the game's language (`suikodenLanguage()`, DEVLOG "Our text in five languages"), main region first:
+French 40c, c0c, 80c, 100c; Italian 410, 810; German 407, c07, 807; Spanish c0a, 40a, 80a, 540a; English as
+before; from the SAPI voices, then the OneCore ones. The worker checks the language before each line
+it reads and chooses again when it changed. Without a voice for the language the English one reads
+and a message says once per language "Add a voice for this language in Windows' Speech settings."
+(in that language, `runtime/i18n.tsv`). The US disc is English as before.
+
+**Toast accents.** The message showed "F gen Sie..." (`eu-speech-de-99`): `suikodenUiToast` kept only
+ASCII, from before messages were translated, so every translated message with an accent lost it (the
+auto-save and battle speed ones too, since "Our text in five languages"). It now keeps Latin-1
+0xA0-0xFF, which the game's font draws (`eu-speech-de-100`: "Fügen Sie...").
+
+**Checks** (European build, the boat scene after New Game with `SUIKODEN_MOVIE_SWAP=MOV1_05E` and a
+settings file with `SUIKODEN_SPEECH=all`, `SUIKODEN_SPEECH_LOG=1`; this PC has English and French
+voices only):
+- `eu-speech-fr-98`: "voice for French: Microsoft Hortense Desktop - French", 37 lines read.
+- `eu-speech-de-99`: "no German voice installed: the English voice reads the text", "voice for
+  German: Microsoft Zira Desktop - English (United States)", 35 lines read, the message once
+  (toast-1.png); `-100` the same with the "ü" drawn.
+- US lane build compiled with both changes; Python tests below. Not heard by a person: the voice
+  choice is from the log.

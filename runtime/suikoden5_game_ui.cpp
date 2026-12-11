@@ -385,9 +385,12 @@ bool suikodenUiToast(int width, int height, const std::string &text)
         g_ui.ok = load();
     if (!g_ui.ok)
         return false;
+    // Messages are Latin-1, translated ones with accents (runtime/suikoden5_i18n.h): the game's
+    // font has 0xA0-0xFF. Control bytes and 0x7F-0x9F show as spaces (eu-speech-de-99 lost its "ü"
+    // when only ASCII was kept).
     std::string latin1;
     for (unsigned char c : text)
-        latin1.push_back(c >= 0x20 && c < 0x7F ? char(c) : ' ');
+        latin1.push_back((c >= 0x20 && c < 0x7F) || c >= 0xA0 ? char(c) : ' ');
     // Top centre: clear of the battle menus and HP boxes (top corners), the battle speed hint and
     // NOW LOADING (bottom right) and the dialogue boxes (bottom); toast-*-2074..2076.
     const float w = std::min(624.0f, suikodenUiTextWidth(latin1) + 36.0f), h = 40.0f;

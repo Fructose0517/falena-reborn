@@ -196,7 +196,7 @@
     "readme": "auto-advance text",
     "launcher": {"id": "auto_advance", "help": "Dialogue goes on by itself after the voice, or after time to read the text."}
   }},
-  {"name": "SUIKODEN_SPEECH", "tier": "player", "about": "1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG \"Text-to-speech\").", "setting": {
+  {"name": "SUIKODEN_SPEECH", "tier": "player", "about": "1 reads dialogue lines with a Windows voice in the game's language in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG \"Text-to-speech\").", "setting": {
     "group": "Accessibility",
     "label": "Read dialogue aloud",
     "choices": [["Off", ""], ["Unvoiced scenes", "1"], ["Every unvoiced line", "all"]],

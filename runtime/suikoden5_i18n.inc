@@ -106,3 +106,4 @@
 {"Resumed from the auto-save", {"Reprise depuis la sauvegarde auto", "Ripreso dal salvataggio automatico", "Von der Sicherung fortgesetzt", "Reanudado desde el autoguardado"}},
 {"Saving your place...", {"Sauvegarde de votre position...", "Salvataggio della posizione...", "Position wird gesichert...", "Guardando tu posici\363n..."}},
 {"Quick resume: the saved place is from another version and was not loaded", {"Reprise rapide : position d'une autre version, non charg\351e", "Ripresa rapida: posizione di un'altra versione, non caricata", "Schnellfortsetzung: Position einer anderen Version, nicht geladen", "Reanudar: posici\363n de otra versi\363n, no cargada"}},
+{"Add a voice for this language in Windows' Speech settings.", {"Ajoutez une voix de cette langue dans Windows (Voix).", "Aggiungi una voce in questa lingua in Windows (Voce).", "F\374gen Sie in Windows eine Stimme dieser Sprache hinzu.", "A\361ade una voz de este idioma en Windows (Voz)."}},

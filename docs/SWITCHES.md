@@ -31,7 +31,7 @@ Every `SUIKODEN_*` environment variable or settings.ini key the game reads, by t
 | `SUIKODEN_VOICES` | Sound > Voices | English (`unset`), Japanese (`ja`) | Japanese voices built from the player's Japanese disc (DEVLOG "Japanese voices"). |
 | `SUIKODEN_COLOUR_BLIND` | Accessibility > Colour blindness | Off (`unset`), Protanopia (`protan`), Deuteranopia (`deutan`), Tritanopia (`tritan`) | Daltonisation for colour-blind players (DEVLOG "Quality of life and accessibility"). |
 | `SUIKODEN_AUTO_ADVANCE` | Accessibility > Auto-advance text | Off (`unset`), Normal (`1`), Fast (`fast`) | Dialogue boxes go on by themselves: after the voice clip, or after a delay that grows with the text (runtime/suikoden5_text.cpp, DEVLOG "Auto-advance text"). |
-| `SUIKODEN_SPEECH` | Accessibility > Read dialogue aloud | Off (`unset`), Unvoiced scenes (`1`), Every unvoiced line (`all`) | 1 reads dialogue lines with a Windows English voice in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG "Text-to-speech"). |
+| `SUIKODEN_SPEECH` | Accessibility > Read dialogue aloud | Off (`unset`), Unvoiced scenes (`1`), Every unvoiced line (`all`) | 1 reads dialogue lines with a Windows voice in the game's language in scenes the game does not voice; all reads every unvoiced line, also between voiced ones (DEVLOG "Text-to-speech"). |
 | `SUIKODEN_SPEECH_RATE` | Accessibility > Speech speed (with `SUIKODEN_SPEECH=1`) | Slow (`slow`), Normal (`unset`), Fast (`fast`), Faster (`faster`) | Speed of the dialogue read aloud: slow, fast or faster (DEVLOG "Text-to-speech"). |
 
 ## Experimental (19): settings.ini only; not shown in any menu

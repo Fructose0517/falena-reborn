@@ -61,8 +61,8 @@ See [ROADMAP.md](ROADMAP.md) for what is planned.
 - **PC Settings** page inside the game's own Options screen (press R1 there).
 - **In your language on the European disc**: PC Settings, the quit, return-to-title and pause
   dialogs, the dialogue log and the battle speed row follow the language you pick at the game's
-  start (English, French, Italian, German, Spanish). The F1 overlay menu, setup and the launcher
-  stay in English for now.
+  start (English, French, Italian, German, Spanish). Setup and the launcher stay in English for
+  now.
 - **Memory card saves** in a plain folder, and import of your saves from a PCSX2 memory card.
 - **Controller and keyboard**, with button prompts matching your device.
 
@@ -207,12 +207,13 @@ dialogue again; the game pauses meanwhile. Scroll with the arrow keys, Page Up/D
 wheel (D-pad, stick or L1/R1 on a controller); L, Esc or Circle closes it.
 
 **Text-to-speech (preview):** with *Read dialogue aloud* on (PC Settings > Accessibility), dialogue the game does not voice
-is read with an English Windows voice, the speaker's name first when it changes. *Unvoiced scenes*
+is read with a Windows voice in the game's language (on the European disc, the language you pick at
+the start; English on the US disc), the speaker's name first when it changes. *Unvoiced scenes*
 reads only scenes without any voice acting; *Every unvoiced line* also reads the silent lines
 between voiced ones in cutscenes. Voiced lines are left to the game's voices, and so are lines shown
 over a movie (the boat scene: its voices are in the movie's soundtrack); the next line, or a movie
-starting, stops the one being read. Windows in another language may need an English voice
-added: Settings > Time & language > Speech > Add voices, English.
+starting, stops the one being read. Without a voice for the game's language the English one reads
+and a message says so once; add one in Windows: Settings > Time & language > Speech > Add voices.
 
 **Settings:** open the game's Options screen and press **R1** for *PC Settings*. It has five tabs;
 L1 and R1 go from one to the next, and past the first or the last back to the game's Options
